@@ -340,7 +340,7 @@ std::uint64_t limiter_reduced_samples(std::span<const double> out, std::span<con
     std::size_t most = out.size();
     most = master_gained.size() > most ? master_gained.size() : most;
     most = limiter_gain.size() > most ? limiter_gain.size() : most;
-    return most == 0 ? 1 : most;
+    return most;
   }
   std::uint64_t count = 0;
   for (std::size_t k = 0; k < out.size(); ++k) {

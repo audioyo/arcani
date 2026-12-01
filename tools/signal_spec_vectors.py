@@ -5567,7 +5567,7 @@ def limiter_ceiling():
     """C: the binary64 nearest 10^(-1/20), from 60-digit decimal arithmetic."""
     with localcontext() as ctx:
         ctx.prec = 60
-        c = Decimal(10) ** (Decimal(int(LIMITER_CEILING_DB)) / Decimal(20))
+        c = Decimal(10) ** (Decimal(str(LIMITER_CEILING_DB)) / Decimal(20))
     return float(c)
 
 
@@ -5644,7 +5644,7 @@ def limiter_constants():
     c = limiter_ceiling()
     with localcontext() as ctx:
         ctx.prec = 60
-        ideal = Decimal(10) ** (Decimal(int(LIMITER_CEILING_DB)) / Decimal(20))
+        ideal = Decimal(10) ** (Decimal(str(LIMITER_CEILING_DB)) / Decimal(20))
     with localcontext() as ctx:
         ctx.prec = DIGITS
         ideal_text = str(+ideal)
