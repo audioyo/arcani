@@ -5292,7 +5292,7 @@ Measure mode never compares the stored hash. So a final compile accepts a recipe
 5. The gain rounding with `T` the recipe's `loudness_target_lufs` (read by the member scanner of step 6 from the accepted bytes and converted by `std::from_chars`, which is correctly rounded, so it is the binary64 the engine parsed). A range rejection prints `rejected: parameter=/loudness_gain_db value=<value> rule=<rule> limit=<limit>` and exits 1.
 6. The file rewrite (File rewrite) of the bytes with the gain text of `k` and `H` from the measure-mode plan (`arc_plan_loudness_hash`).
 7. Compile the new bytes in final mode at the same rate. By construction they are accepted (the same content, a stored gain in the row, and the matching hash). A rejection here is an internal fault: it prints the `rejected:` line and exits 3, and nothing is written.
-8. True peak (Story 4.3; True peak, Store step): render frames `[0, N)` of the final-mode plan of step 7, round every sample to 24 bits, and measure the true peak. Above row `true-peak`, it prints the `rejected: ... rule=true_peak ...` line of that section and exits 1, and nothing is written.
+8. True peak (Story 4.3; True peak, Store step): render frames `[0, N)` of the final-mode plan of step 7, round every sample of the limiter input (the `master_gained` tap, Story 4.5; Limiter, Taps) to 24 bits, and measure the true peak. Above row `true-peak`, it prints the `rejected: ... rule=true_peak ...` line of that section and exits 1, and nothing is written.
 9. When the new bytes equal the old ones, nothing is written. Otherwise they are written to `RECIPE.partial` in the same directory, which is then renamed over RECIPE. On any failure the partial file is removed, RECIPE is unchanged, and the exit is 3.
 10. Print one line to stdout, `stored: loudness_gain_db=<gain text> loudness_hash=<H> window_lufs_i=<L>` (`L` as its shortest round-trip text), and exit 0.
 
@@ -5497,7 +5497,7 @@ A measure-mode render has no `true_peak` member and no `true_peak` assertion: it
 
 ### Store step
 
-`arcani-render RECIPE --store-gain` runs one more step, step 8 of Loudness gain, Store, between the final compile (step 7) and the write (step 9): render frames `[0, N)` of the final-mode plan of step 7, from frame 0 in one pass, round every sample to 24 bits, and measure `TP` and `dBTP`. When `dBTP` is above the ceiling, nothing is written: it prints
+`arcani-render RECIPE --store-gain` runs one more step, step 8 of Loudness gain, Store, between the final compile (step 7) and the write (step 9): render frames `[0, N)` of the final-mode plan of step 7, from frame 0 in one pass, round every sample of the limiter input (the `master_gained` tap, Limiter, Taps) to 24 bits, and measure `TP` and `dBTP`. Since Story 4.5 the render output is clamped by the limiter, so the step meters the unlimited signal, the point it judged before: a gain that drives the limiter is refused here rather than stored and then failed by `limiter_idle`. When `dBTP` is above the ceiling, nothing is written: it prints
 
 ```
 rejected: parameter=/loudness_gain_db value=<gain text> rule=true_peak limit=<= -1 dBTP (row true-peak) target_lufs=<T> true_peak_dbtp=<dBTP>

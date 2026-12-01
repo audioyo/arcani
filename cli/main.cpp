@@ -459,8 +459,14 @@ int run_store(const Args& args) {
 
   // 8. True peak (Story 4.3): the whole session in final mode with the new
   // gain, rounded to 24 bits, against row true-peak. Nothing is written when
-  // it is above the ceiling.
+  // it is above the ceiling. Story 4.5: it meters the limiter input
+  // (master_gained), the unlimited signal, so the limiter cannot hide an
+  // overshoot from the refusal.
   {
+    std::vector<double> limiter_input(kBlockFrames * 2);
+    arc_taps step_taps;
+    std::memset(&step_taps, 0, sizeof step_taps);
+    step_taps.master_gained = limiter_input.data();
     RendererHandle final_renderer;
     if (arc_renderer_create(check.plan, &final_renderer.renderer, &error) != ARC_OK) {
       return file_error(std::string("renderer creation failed: rule=") + error.rule);
@@ -470,11 +476,11 @@ int run_store(const Args& args) {
     for (std::uint64_t done = 0; done < final_frames;) {
       const std::uint64_t left = final_frames - done;
       const std::size_t n = left < kBlockFrames ? static_cast<std::size_t>(left) : kBlockFrames;
-      if (arc_render(final_renderer.renderer, samples.data(), n, nullptr, &error) != ARC_OK) {
+      if (arc_render(final_renderer.renderer, samples.data(), n, &step_taps, &error) != ARC_OK) {
         return file_error(std::string("render failed: rule=") + error.rule);
       }
       for (std::size_t i = 0; i < n; ++i) {
-        true_peak.add(cli::quantize_24(samples[2 * i]), cli::quantize_24(samples[2 * i + 1]));
+        true_peak.add(cli::quantize_24(limiter_input[2 * i]), cli::quantize_24(limiter_input[2 * i + 1]));
       }
       done += n;
     }
