@@ -2,6 +2,7 @@
 
 #include "plan/plan.hpp"
 
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -200,6 +201,8 @@ CompileResult compile(std::string_view utf8, Mode mode, std::uint32_t sample_rat
   p.recipe_hash = rec.hash;
   p.loudness_hash = rec.loudness_hash_computed;
   p.master_gain = mode == Mode::Final ? linear_gain(*rec.loudness_gain_db) : 1.0;
+  // Story 4.5 (Limiter, Ceiling): C in final mode, +infinity in measure mode.
+  p.limiter_ceiling = mode == Mode::Final ? kLimiterCeiling : std::numeric_limits<double>::infinity();
   // Story 4.4: the gain schedules (each 1.0 without its gain member).
   if (rec.theta_reference) {
     p.theta_gain = schedule_of(rec.theta_reference->gain, sample_rate);

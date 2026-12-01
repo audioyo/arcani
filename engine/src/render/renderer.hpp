@@ -36,6 +36,9 @@ struct Taps {
   double* gamma_pac_gained = nullptr;
   double* binaural = nullptr;
   double* binaural_gained = nullptr;
+  // Story 4.5 (docs/signal-spec.md, Limiter, Taps).
+  double* master_gained = nullptr;  // the limiter input
+  double* limiter_gain = nullptr;   // r, the same in both channels; 1.0 past the session end
 };
 
 class Renderer {
@@ -74,6 +77,8 @@ class Renderer {
   Block gamma_gained_{};
   Block binaural_{};
   Block binaural_gained_{};
+  Block master_gained_{};  // Story 4.5: the limiter input
+  Block limiter_gain_{};   // Story 4.5: r
 };
 
 }  // namespace arcani::render

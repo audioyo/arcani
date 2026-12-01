@@ -398,6 +398,8 @@ arc_status arc_render(arc_renderer* renderer, double* out, size_t frames, const 
     t.gamma_pac_gained = taps->gamma_pac_gained;
     t.binaural = taps->binaural;
     t.binaural_gained = taps->binaural_gained;
+    t.master_gained = taps->master_gained;
+    t.limiter_gain = taps->limiter_gain;
   }
   renderer->renderer.render(out, frames, t);
   return ARC_OK;
