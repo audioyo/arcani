@@ -90,6 +90,14 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 ## Entries
 
+### 2026-12-01 (fff): CI headroom trim before the limiter tests (S4.5)
+
+- **What changes:** Story 4.5 decision 8 settles the CI headroom item carried over from Story 4.4 (`_bmad-output/implementation-artifacts/deferred-work.md`, commit 7ad5439) before any limiter test is added. `arcani-tapdump --output-only FRAMES` streams frames `[0, FRAMES)` alone. The superseded-window test of `tests/python/test_gain_ramps_loudness.py` dumps only `[0, O + B)` of `gain-ramp-in-loop.json` at 44.1 kHz (18522000 frames, 296 MB) instead of the whole 20 min session (52920000 frames, 847 MB), and that one dump also gives the Python window reading of the same fixture and rate, so the module renders those frames once in the tap dump, not twice. No assertion, threshold, or fixture changes.
+- **Measured (dev PC, windows-x64, serial):** `test_gain_ramps_loudness.py` 123.9 s before, 110.2 s after; the superseded-window test 12.9 s before, now part of one 14.1 s case that also replaces a 120 s window dump.
+- **Budgets:** unchanged for now. After Story 4.4, full macos-arm64 ran 26.1 of 30 min (87 percent) and fast windows-x64 34.0 of 45 (76 percent). The Story 4.5 PR run measures both after this trim and the new tests; if either is still above 85 percent of its budget, that budget is raised in this entry with the run's numbers. GitHub-hosted runners are free on this public repo (`tools/check_wall_time.py --estimate`: 0 billed minutes), so a raise costs no money.
+- **Source:** Story 4.5 spec, decision 8; entry (eee), Measured in CI.
+- **Status:** engineering default.
+
 ### 2026-11-26 (eee): Gain schedules, the ramp law, the end fade, and the steady loudness window (S4.4)
 
 - **What changes:** `docs/signal-spec.md`, Gain ramps. Each layer (theta reference, gamma PAC, binaural) and a new top-level `master` take an optional `gain`: an `initial` gain and up to 8 `ramps` (`start_s`, `duration_s`, `to`), in time order and never overlapping. An absent `gain` is 1.0 on every sample, so every render without one keeps its bytes and pins.

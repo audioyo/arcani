@@ -3,7 +3,7 @@
 //
 // Usage: arcani-tapdump RECIPE RATE OUT_DIR [EXTRA_FRAMES]
 //        arcani-tapdump RECIPE RATE OUT_DIR --window START FRAMES
-//        arcani-tapdump RECIPE RATE OUT_DIR --output-only
+//        arcani-tapdump RECIPE RATE OUT_DIR --output-only [FRAMES]
 //
 // Compiles the recipe file RECIPE in measure mode at sample rate RATE (decimal
 // digits; the engine refuses any rate but 44100 and 48000), then renders the
@@ -41,6 +41,10 @@
 // --output-only: the whole session in arc_render calls of kChunkFrames frames
 //   with no taps, streamed to out.f64 alone, so a 20 min session needs no
 //   whole-session buffer. Prints "arcani-tapdump: frames N total N".
+//   Story 4.5 adds an optional frame limit: --output-only FRAMES streams
+//   frames [0, FRAMES) alone (past the session end they are +0.0), so a test
+//   that reads only the start of a long session renders only that. Prints
+//   "arcani-tapdump: frames N total T" (T = FRAMES).
 //
 // Story 3.1 adds the component table (docs/signal-spec.md, Components):
 //
@@ -86,7 +90,7 @@ constexpr std::size_t kChunkFrames = 65536;
 const char* const kUsage =
     "usage: arcani-tapdump RECIPE RATE OUT_DIR [EXTRA_FRAMES]\n"
     "       arcani-tapdump RECIPE RATE OUT_DIR --window START FRAMES\n"
-    "       arcani-tapdump RECIPE RATE OUT_DIR --output-only\n"
+    "       arcani-tapdump RECIPE RATE OUT_DIR --output-only [FRAMES]\n"
     "       arcani-tapdump RECIPE RATE OUT_DIR --components [--mute left|right]\n"
     "       arcani-tapdump RECIPE RATE OUT_DIR --spacing [--mute left|right]\n"
     "       (any form above) --final: compile in final mode\n";
@@ -156,7 +160,8 @@ struct Args {
   std::uint64_t rate = 0;
   std::uint64_t extra = 0;   // Whole: frames past the session end
   std::uint64_t start = 0;   // Window: the seek frame
-  std::uint64_t frames = 0;  // Window: the frames rendered
+  std::uint64_t frames = 0;  // Window: the frames rendered; OutputOnly: the frame limit
+  bool limited = false;      // OutputOnly: FRAMES given (Story 4.5)
   arc_mute_ear mute = ARC_MUTE_NONE;  // Components: the muted binaural ear
   bool final_mode = false;            // Story 4.2: --final last
 };
@@ -193,6 +198,11 @@ bool parse_args(int argc, char** argv, Args& a) {
   if (argc == 5 && std::strcmp(argv[4], "--output-only") == 0) {
     a.mode = Mode::OutputOnly;
     return true;
+  }
+  if (argc == 6 && std::strcmp(argv[4], "--output-only") == 0) {
+    a.mode = Mode::OutputOnly;
+    a.limited = true;
+    return parse_u64(argv[5], a.frames);
   }
   if (argc == 5) {
     return parse_u64(argv[4], a.extra);
@@ -315,7 +325,7 @@ int dump_spacing(const arc_plan* plan, const std::string& out_dir, arc_error& er
   return 0;
 }
 
-// Streams the whole session's output, kChunkFrames frames per call, to out.f64.
+// Streams frames [0, frames) of the output, kChunkFrames frames per call, to out.f64.
 int dump_output(arc_renderer* renderer, std::uint64_t frames, const std::string& out_dir, arc_error& error) {
   const std::string path = out_dir + "/out.f64";
   std::FILE* f = std::fopen(path.c_str(), "wb");
@@ -389,7 +399,9 @@ int main(int argc, char** argv) {
   const std::uint64_t frames = arc_plan_frame_count(plan);
   std::uint64_t total = frames;  // OutputOnly
   bool wrapped = false;
-  if (args.mode == Mode::Whole) {
+  if (args.mode == Mode::OutputOnly && args.limited) {
+    total = args.frames;
+  } else if (args.mode == Mode::Whole) {
     total = frames + args.extra;
     wrapped = total < frames;
   } else if (args.mode == Mode::Window) {
@@ -410,7 +422,7 @@ int main(int argc, char** argv) {
   const std::string out_dir = argv[3];
   int status = 0;
   if (args.mode == Mode::OutputOnly) {
-    status = dump_output(renderer, frames, out_dir, error);
+    status = dump_output(renderer, total, out_dir, error);
   } else {
     if (args.mode == Mode::Window && arc_seek(renderer, args.start, &error) != ARC_OK) {
       std::fprintf(stderr, "arcani-tapdump: seek failed: %s\n", error.rule);
