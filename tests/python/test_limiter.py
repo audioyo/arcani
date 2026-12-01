@@ -240,7 +240,8 @@ def test_assertion_fails_one_changed_gain_or_output_bit():
     out[3] = 0.0
     assert mod.check_limiter_idle(out, gained, ones)["result"] == "fail"
     # Both channels of one frame, clamped, fail with 2.
-    loud = gained * 4.0
+    loud = gained.copy()
+    loud[4] = 3.5  # frame 2 (3.5, 0.125) alone peaks above the ceiling
     rr, clamped = harness_frames(loud, ceiling())
     assert int(np.count_nonzero(rr != 1.0)) == 2
     assert mod.reduced_samples(clamped, loud, rr) == 2
