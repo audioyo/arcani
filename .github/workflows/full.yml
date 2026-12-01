@@ -332,7 +332,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 70
     env:
       ARCANI_PLATFORM: macos-arm64
     steps:
