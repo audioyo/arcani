@@ -2,7 +2,7 @@
 title: 'Story 4.5: Limiter idle'
 type: 'feature'
 created: '2026-11-27'
-status: 'in-progress'
+status: 'done'
 baseline_commit: '7ad54391167202007612c4579b7f488e9367f7e2'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -69,10 +69,10 @@ Decisions (planning, 2026-11-27; Audio can overrule any of them at approval):
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/tapdump/main.cpp`, `tests/python/test_gain_ramps_loudness.py`, `loudness_common.py`, `ci/wall_time_budget.json` -- CI headroom trim (decision 8), its own commit, timings in the design log.
-- [ ] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md` -- Limiter section, vectors (ceiling hex, idle, clamp at one channel and both, silence, tie at `p == C`), log entries.
-- [ ] Failing tests (QA agent, tests-only commit) -- `tests/cpp/test_limiter.cpp`, `tests/python/test_limiter.py` (assertion calibration and reference match), the decision-7 edits, the tap-list edits, and the isolation case.
-- [ ] Engine, C API, tapdump, Python reference, CLI report -- implement until green.
+- [x] `tests/tapdump/main.cpp`, `tests/python/test_gain_ramps_loudness.py`, `loudness_common.py`, `ci/wall_time_budget.json` -- CI headroom trim (decision 8), its own commit, timings in the design log. (1d9e56e; the budget raise, if any, is decided from the PR run per design log (fff).)
+- [x] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md` -- Limiter section, vectors (ceiling hex, idle, clamp at one channel and both, silence, tie at `p == C`), log entries.
+- [x] Failing tests (QA agent, tests-only commit 54d3c85; two test inputs corrected in 5523e7b) -- `tests/cpp/test_limiter.cpp`, `tests/python/test_limiter.py` (assertion calibration and reference match), the decision-7 edits, the tap-list edits, and the isolation case.
+- [x] Engine, C API, tapdump, Python reference, CLI report -- implement until green.
 
 **Acceptance Criteria:**
 - Given every existing render, when the suite runs, then `limiter_idle` passes, every hash pin is unchanged, and the output equals `master_gained` bit for bit.
@@ -83,7 +83,7 @@ Decisions (planning, 2026-11-27; Audio can overrule any of them at approval):
 
 **Decision 8 done (1d9e56e).** `arcani-tapdump --output-only FRAMES`; the superseded-window test dumps `[0, O + B)` only and the same dump gives the Python window reading of `gain-ramp-in-loop.json` at 44.1 kHz. Dev PC: `test_gain_ramps_loudness.py` 123.9 s to 110.2 s serial. Budgets unchanged until the PR run (design log (fff)).
 
-**Isolation conflict resolved (decision 9, 5f481eb).** The measurements behind it (stateless clamp: -12.7 dB at 0.00 dB, -53.5 dB at -6.50 dB; smoothed releases 50 ms to 1 s with and without a 5 ms hold: at best -57 to -63 dB at 0.00 dB) are in design log (ggg). For decision 7: after the limiter, the -6.50 dB copy still fails `true_peak` (about -0.97 dBTP at both rates), so it fails both `limiter_idle` and `true_peak`.
+**Isolation conflict resolved (decision 9, 5f481eb).** The measurements behind it (stateless clamp: -12.7 dB at 0.00 dB, -53.5 dB at -6.50 dB; smoothed releases 50 ms to 1 s with and without a 5 ms hold: -29 to -63 dB at 0.00 dB, the best variant, 1 s with hold, -57 to -63 dB, none 60 dB on every ear and rate) are in design log (ggg). For decision 7: after the limiter, the -6.50 dB copy still fails `true_peak` (about -0.97 dBTP at both rates), so it fails both `limiter_idle` and `true_peak`.
 
 Everything below follows `docs/signal-spec.md`, Limiter (and the edits it makes to Stub chain, Session length, Per sample, Output and taps; Gain ramps, Per sample, Taps, Ramp tool; Loudness gain, Applied gain, Final-mode checks; True peak, Report), and its vectors (`tests/data/signal_spec_vectors.json`, keys `limiter_constants` and `limiter_cases`; C++ `kLimiter_*` and `kLimiterCases` in the generated `spec_tables.hpp`). Vector constants are cross-checked against the rows, never used in their place. Row `limiter-idle` stays pending until a test reads it through the loaders; the implementation clears it.
 
@@ -134,7 +134,7 @@ Assertion limiter_idle_assertion(const arcani::test::tables::Row& row, std::uint
 - `tests/python/test_store_gain.py` (decision 7 at :244, :264) and the tap key lists named in the Code Map: twelve keys and twelve files.
 - `tools/check_row_coverage.py` sees `limiter-idle` in use.
 
-**Implementation (6269717..1dd4e73, 2026-12-01).** Failing tests 54d3c85 by a fresh QA agent. Engine, tap dump, reference, assertion, CLI, row cleared. Dev PC: ctest 4 of 4 green; the hash probe matches every pin in `ci/hash_expected.json` (26 components, `stub-chain-final-*` unchanged); `pytest -n auto` 3961 pass, 2 skipped, 4 failed in 19.7 min. One failure (`test_render_previews.py::...[.]`) passes on rerun (a parallel-run flake, not touched by this story). Three are test-side, held for a decision, no test edited:
+**Implementation (6269717..1dd4e73, 2026-12-01).** Failing tests 54d3c85 by a fresh QA agent. Engine, tap dump, reference, assertion, CLI, row cleared. Dev PC: ctest 4 of 4 green; the hash probe matches every pin in `ci/hash_expected.json` (26 components, `stub-chain-final-*` unchanged); `pytest -n auto` 3961 pass, 2 skipped, 4 failed in 19.7 min. One failure (`test_render_previews.py::...[.]`) passes on rerun (a parallel-run flake, not touched by this story). Three were test-side; the orchestrator corrected their inputs in 5523e7b (no threshold or assertion logic changed), and they pass:
 
 - `test_limiter.py::test_assertion_fails_one_changed_gain_or_output_bit`: its harness input `gained * 4.0` clamps three frames (six samples) under the test's own law, so `count_nonzero(rr != 1.0) == 2` cannot hold; the assertion code under test is not involved.
 - `test_tables_usage_file.py::test_first_process_truncates_the_usage_file` and `test_child_process_adds_to_the_usage_file`: they expect a measure render to read only row `render-speed`; decision 5 makes every render read `limiter-idle` too, so the expected lists need `limiter-idle` (not updated by the QA commit).
@@ -142,6 +142,30 @@ Assertion limiter_idle_assertion(const arcani::test::tables::Row& row, std::uint
 ## Spec Change Log
 
 ## Review Triage Log
+
+Pass 1 (2026-12-01): blind-hunter (B), edge-case-hunter (E), verification-gap (V; no gaps).
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---------|---------|----------|-------|
+| E3 | `--store-gain` step 8 meters the limited final output, so it can store a gain that drives the limiter | medium | Real at `cli/main.cpp:460-480`: step 8 renders final mode with the limiter active; a sample peak above C is clamped and can read at or below -1 dBTP, weakening the Story 4.3 refusal. Fix: meter the limiter input. | patch |
+| B9/E6 | `most == 0 ? 1 : most` in `cli::limiter_reduced_samples` is dead | low | Real at `cli/report.cpp:292`: unequal sizes imply `most > 0`; direct deletion. | patch |
+| E7 | Vector generator truncates a non-integer true-peak row through `int()` | low | Real at `tools/signal_spec_vectors.py:3854, 3931`; direct correction, vectors unchanged. | patch |
+| B3/V | Spec notes and guidebook still report three failures held | low | Real; notes corrected and UPDATE_LOG line added for 5523e7b (records). | patch |
+| B5 | Smoothed-release numbers differ between notes and log (ggg) | low | Real wording mismatch (both true, framed differently); notes now give the full range and the best variant. | patch |
+| B1 | Engine version not bumped | low | Precedent Story 4.4 B12: versioning is set at the v0.1 release; every v0.1 story changed output at 0.0.1. | reject |
+| B2 | `arc_taps` grows with no ABI size field | low | Pre-existing design; every story since 1.2 appended taps; no binary consumer exists before Phase 3. | reject |
+| B4 | Spec, sprint status, and guidebook statuses differ | false | In-flight states during review; they move at step 5, as in 4.2 to 4.4. | reject |
+| B6 | Plan, PRD, and architecture still promise 60 dB with the limiter engaged | low | `docs/project-plan.md:316` gives the reason for 60 dB against 90 dB, not a limiter-acting guarantee; AD-4 and the S0.5 review close adversary H7 by the zero bound of (p), which decision 9 follows. | reject |
+| B7 | No independent review recorded for decision 9 and the law | false | The S0.5 independent review (`review-independent-s0-5.md:64`) closed H7 (an acting linked limiter modulates the binaural pair) by the zero bound, the basis of decision 9; law and ceiling are logged as engineering default, not locked, as with the 4.4 ramp law. | reject |
+| B8/E1/E2 | Design Notes say `fmax`; engine ternary and reference `np.maximum` differ on NaN | low | No layer or gain can produce NaN (validated recipes, bounded layers; NaN scanning is Story 5.2); the fix would edit this spec or add guards. | reject |
+| B9b | C++ count path differs from Python on mismatched lengths | low | Unreachable: `main.cpp` always passes three spans of `n * 2`. | reject |
+| B10/E4 | Render speed timing now includes two tap copies | low | Two block copies per 4096 frames, negligible against the row; the fix restructures timing. | reject |
+| B11 | Acting-limiter coverage only on the theta plus binaural stub fixture | low | The AC names the must-fail render, which matches below -100 dBFS; v0.1 never lets the limiter act. | reject |
+| B12 | Isolation must-fail does not pin the measured leak | low | The AC asks that isolation drops; pinning a failure amount adds a threshold no source sets. | reject |
+| B13 | `SpecTables.cmake` validates only the ceiling bits format | low | Developer-only compile error on a malformed generated vector; the fix adds checks. | reject |
+| B14 | Decision 8 task ticked while the budget waits on the PR run | low | The task text says the budget is decided from the PR run; CI timings are added to the story's entry from the PR run, as in (eee). | reject |
+| E5 | A preview's `limiter_idle` covers only the preview frames | false | Previews are measure mode only (`cli/main.cpp:221` rejects `--preview` with final), where the limiter is bypassed. | reject |
+| E8 | Decision 8 "render each long fixture once" only partly done | low | The whole-session renders now happen once per fixture and mode; the remaining tap dumps are short windows; decision 8's 85 percent clause covers the budget. | reject |
 
 ## Design Notes
 
