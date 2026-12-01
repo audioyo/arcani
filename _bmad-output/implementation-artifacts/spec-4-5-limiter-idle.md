@@ -29,6 +29,7 @@ Decisions (planning, 2026-11-27; Audio can overrule any of them at approval):
 6. **Must-fail render.** `stub-chain-1s-beat-6.json` with its stored gain edited in the harness to 0.00 dB (legal: row `loudness-gain` is [-60, 0], and the gain is excluded from the loudness hash). It peaks near +6 dBFS before the limiter, so `limiter_idle` fails.
 7. **Existing tests that now drive the limiter.** The final-mode gain-vector checks (`test_api.cpp:1085-1118`, `test_store_gain.py:244`) move their "0 dB changes nothing" comparison to the `master_gained` tap and also expect the limiter to act there. The -6.50 dB true-peak must-fails (`test_cli.cpp:612`, `test_true_peak_cli.py:168`) expect `limiter_idle` to fail as well. No threshold moves.
 8. **CI headroom first.** Trim Story 4.4 test time before adding tests: render only `[0, O + B)` in the superseded-window test, and render each long gain fixture once per module. If full macos-arm64 or fast windows-x64 is still above 85 percent of its budget, raise that budget with a design log entry.
+9. **Isolation while the limiter acts** (Audio, 2026-12-01, renegotiated after implementation found the conflict). A per-frame linked gain carries one ear's waveform into the other channel: on the 0 dB must-fail the muted ear reads about -12.7 dB, and about -53.5 dB at -6.50 dB. Smoothed release variants (50 ms to 1 s, with and without a 5 ms hold) still miss 60 dB at 0 dB and need invented times. Audio kept the instant limiter. The 60 dB isolation after the master chain (row `binaural-isolation-master`) is guaranteed while the limiter is idle, which `limiter_idle` requires of every passing render. The muted must-fail asserts that isolation drops below 60 dB while the limiter acts, and the spec section states why. No threshold moves.
 
 ## Boundaries & Constraints
 
@@ -44,7 +45,7 @@ Decisions (planning, 2026-11-27; Audio can overrule any of them at approval):
 | Silence | both channels 0 | `r` = 1.0 (no division) | N/A |
 | Measure mode, peak 2.0 | any measure render | `r` = 1.0, output unchanged | N/A |
 | Must-fail | beat-6 at 0.00 dB, final | `r` < 1 on some frames, `limiter_idle` fails, the same `r` both channels | report `fail` |
-| Muted ear, limiter acting | must-fail render with an ear muted | isolation after the master chain at least 60 dB (row `binaural-isolation-master`) | N/A |
+| Muted ear, limiter acting | must-fail render with an ear muted | `r` is the same in both channels; isolation after the master chain drops below row `binaural-isolation-master` (decision 9); the idle muted render still passes it | N/A |
 | Reference | must-fail render | output and taps match the Python reference below -100 dBFS | N/A |
 
 </frozen-after-approval>
@@ -75,7 +76,7 @@ Decisions (planning, 2026-11-27; Audio can overrule any of them at approval):
 
 **Acceptance Criteria:**
 - Given every existing render, when the suite runs, then `limiter_idle` passes, every hash pin is unchanged, and the output equals `master_gained` bit for bit.
-- Given the must-fail render, when rendered and checked, then `limiter_idle` fails, `r` is the same in both channels on every frame, muted-ear isolation after the master chain is at least 60 dB, and output and taps match the reference below -100 dBFS.
+- Given the must-fail render, when rendered and checked, then `limiter_idle` fails, `r` is the same in both channels on every frame, muted-ear isolation after the master chain falls below 60 dB as decision 9 states (and stays at least 60 dB on every idle final render), and output and taps match the reference below -100 dBFS.
 - Given the full suite on the dev PC and in CI, then everything passes and `tools/check_row_coverage.py` sees `limiter-idle` in use.
 
 ## Implementation Notes
