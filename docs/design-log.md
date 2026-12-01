@@ -32,7 +32,8 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Sample rates | Core renders natively at 44.1 and 48 kHz, never resampled; stems use an engine-owned deterministic resampler | proposed | 2026-10-27 (j) |
 | WAV output dither | none in v0.1 (24-bit rounding) | engineering default | 2026-10-27 (j) |
 | Loudness gain | measured at export, stored in the recipe, same live and offline | proposed | 2026-10-27 (k) |
-| Limiter at stored gain | stays idle; v0.1 bound is zero gain reduction (any render where it acts fails) | proposed | 2026-10-27 (k), 2026-10-28 (p) |
+| Limiter at stored gain | stays idle; v0.1 bound is zero gain reduction (any render where it acts fails, assertion `limiter_idle` on every report) | proposed | 2026-10-27 (k), 2026-10-28 (p); 2026-12-01 (ggg) |
+| Limiter law and ceiling | stateless stereo-linked sample-peak clamp, one gain per frame `r = C / p` above `C`, else exactly 1; zero latency, no attack, release, lookahead, or oversampling; `C` = binary64 nearest `10^(-1/20)` (-1 dBFS, from row `true-peak`) in final mode, `+infinity` in measure mode; 60 dB isolation after the master chain guaranteed while idle | engineering default | 2026-12-01 (ggg) |
 | Visualizer | no more than 3 flashes per second; never pulses at theta, gamma, or beat rates; smoothing rate open | proposed | 2026-10-27 (k) |
 | Tone zone time-varying rates (stem motion, effect LFOs, gates) | locked ranges required; values open | open | 2026-10-27 (k) |
 | Seed policy | recipe seed for tooling and tests; fresh seed per play in consumer app, stored on device | proposed | 2026-10-27 (l) |
@@ -89,6 +90,18 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-01 (ggg): The stereo-linked limiter, its ceiling, and isolation while it acts (S4.5)
+
+- **What changes:** `docs/signal-spec.md`, Limiter, replaces the identity stub of the master chain (Stub chain; Gain ramps, Per sample). Per frame, `p` is the larger magnitude of the two limiter inputs (`master_g`, the loudness gain and master gain applied); if `p > C` then `r = C / p`, else `r = 1.0` exactly; each channel's output is its input times the same `r`. No state, no attack or release time, no lookahead, no oversampling: zero latency, and seek needs nothing (decision 1). No value is invented, since the law has no time constant.
+- **Ceiling (decision 2):** `C = 0x1.c8520affa0a4bp-1`, the binary64 nearest `10^(-1/20)` (-1 dBFS sample peak), the -1 of row `true-peak` that entry (p) names as the limiter ceiling; a test cross-checks the engine constant against the row. A zero-latency limiter reads samples only, so it cannot hold the true-peak ceiling; the true-peak assertion still judges every final render.
+- **Mode (decision 3):** final mode only. Measure mode uses `C = +infinity`, so `r = 1.0` on every frame and every measure-mode render, tap, WAV, loudness reading, and pin keeps its bytes. The committed final fixture (`stub-chain-1s-beat-6.json` at -10.00 dB, peak about 0.63) stays idle, so the `stub-chain-final-*` pins do not move.
+- **Taps and assertion (decisions 4, 5):** new taps `master_gained` (the limiter input) and `limiter_gain` (`r`, the same in both channels; 1.0 past the session end); `master` stays the master chain output, equal to the render output. The assertion `limiter_idle` (row `limiter-idle`, 0 samples with gain reduction) counts the channel samples where `r` is not exactly 1.0 or the output is not the limiter input bit for bit; it is on every `arcani-render` report in both modes, right after render speed, and in the Python assertion library.
+- **Isolation while it acts (decision 9, Audio, 2026-12-01):** a per-frame linked gain carries one ear's waveform into the other channel when it acts, because the muted channel is multiplied by a factor that follows the other channel's peaks. Measured with the Python reference and the muted-ear method on `stub-chain-1s-beat-6.json` in final mode: about -12.7 dB at 0.00 dB, about -53.5 dB at -6.50 dB, against the 60 dB row `binaural-isolation-master`. Smoothed releases (50 ms, 200 ms, 1 s, each with and without a 5 ms hold) reach -29 to -63 dB at 0.00 dB, none 60 dB on every ear and rate, and need invented times. Audio kept the instant law: 60 dB isolation after the master chain is guaranteed while the limiter is idle, which `limiter_idle` requires of every passing render; the muted must-fail asserts that isolation falls below 60 dB while it acts. No threshold moves.
+- **Must-fail (decisions 6, 7):** `stub-chain-1s-beat-6.json` at a harness-edited stored gain of 0.00 dB peaks near +6 dBFS before the limiter and fails `limiter_idle`. The Story 4.3 true-peak must-fail copy (-6.50 dB) peaks near -0.48 dBFS before the limiter, so it fails `limiter_idle` as well; after the limiter it still reads about -0.97 dBTP, so it keeps failing `true_peak`.
+- **Source:** Story 4.5 spec, decisions 1 to 7 and 9; entries (k), (p); Python reference measurements above (Story 4.5 spec, Implementation Notes).
+- **Decided by:** Audio, 2026-11-27 (spec approval 2026-12-01) and 2026-12-01 (decision 9).
+- **Status:** engineering default.
 
 ### 2026-12-01 (fff): CI headroom trim before the limiter tests (S4.5)
 

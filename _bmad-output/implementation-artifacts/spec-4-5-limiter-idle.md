@@ -83,22 +83,56 @@ Decisions (planning, 2026-11-27; Audio can overrule any of them at approval):
 
 **Decision 8 done (1d9e56e).** `arcani-tapdump --output-only FRAMES`; the superseded-window test dumps `[0, O + B)` only and the same dump gives the Python window reading of `gain-ramp-in-loop.json` at 44.1 kHz. Dev PC: `test_gain_ramps_loudness.py` 123.9 s to 110.2 s serial. Budgets unchanged until the PR run (design log (fff)).
 
-**Blocked before the spec section (2026-12-01): the approved law cannot meet the isolation row of the I/O matrix and the second acceptance criterion.** Any gain shared by both channels that changes from frame to frame amplitude-modulates the muted channel by the other channel's content. Measured with the Python reference and the muted-ear method of `tests/cpp/isolation.hpp` (Hann single-bin DFT at the active ear's carrier, whole render), decision 1's law at `C = 0x1.c8520affa0a4bp-1`:
+**Isolation conflict resolved (decision 9, 5f481eb).** The measurements behind it (stateless clamp: -12.7 dB at 0.00 dB, -53.5 dB at -6.50 dB; smoothed releases 50 ms to 1 s with and without a 5 ms hold: at best -57 to -63 dB at 0.00 dB) are in design log (ggg). For decision 7: after the limiter, the -6.50 dB copy still fails `true_peak` (about -0.97 dBTP at both rates), so it fails both `limiter_idle` and `true_peak`.
 
-| Render (final mode, `stub-chain-1s-beat-6.json`) | Muted ear | Frames with `r < 1` (44.1 / 48 kHz) | Isolation after the master chain |
-| --- | --- | --- | --- |
-| stored gain 0.00 dB (decision 6 must-fail) | left | 24736 / 26620 | -12.7 dB |
-| stored gain 0.00 dB | right | 23800 / 25400 | -12.8 dB |
-| stored gain -6.50 dB (decision 7 must-fail) | left | 1656 / 1812 | -53.4 dB |
-| stored gain -6.50 dB | right | 2200 / 2400 | -53.7 dB |
+Everything below follows `docs/signal-spec.md`, Limiter (and the edits it makes to Stub chain, Session length, Per sample, Output and taps; Gain ramps, Per sample, Taps, Ramp tool; Loudness gain, Applied gain, Final-mode checks; True peak, Report), and its vectors (`tests/data/signal_spec_vectors.json`, keys `limiter_constants` and `limiter_cases`; C++ `kLimiter_*` and `kLimiterCases` in the generated `spec_tables.hpp`). Vector constants are cross-checked against the rows, never used in their place. Row `limiter-idle` stays pending until a test reads it through the loaders; the implementation clears it.
 
-Row `binaural-isolation-master` needs at least 60 dB. With the left ear muted the left channel is the 300 Hz theta carrier times `r`, and `r` follows the peaks of the 300 Hz plus 406 Hz sum in the right channel, so `r` holds 106 Hz and the product holds 406 Hz, the active ear's carrier. No stateless linked law avoids this; only an idle limiter (`r = 1.0` on every frame) keeps isolation exact. The Never list rules out attack and release smoothing, and AD-4 rules out an unlinked limiter. Options for Audio, recommendation A:
+**Engine (`engine/src/core/limiter.{hpp,cpp}`, plan, renderer).**
 
-- **A (recommended).** Keep the law. Isolation of at least 60 dB after the master chain is guaranteed while the limiter is idle, which `limiter_idle` already requires of every passing render. The muted-ear must-fail case reports its isolation and asserts that it falls below 60 dB, showing why v0.1 requires an idle limiter. Edits: I/O matrix row 5 and AC 2 (frozen; Audio).
-- **B.** A per-channel (unlinked) clamp: isolation stays exact, but the two ears get different gains whenever it acts. Contradicts AD-4 and decision 1.
-- **C.** Smooth `r` with attack and release times: needs invented values, and the Never list forbids it.
+```
+namespace arcani::core {
+// Limiter, Law: r for one frame. a_L = |m_l|, a_R = |m_r|, p = a_L >= a_R ? a_L : a_R;
+// p > ceiling ? ceiling / p : 1.0 (exactly, no division). ceiling = +infinity gives 1.0.
+double limiter_gain(double m_l, double m_r, double ceiling) noexcept;
+}
+namespace arcani::plan {
+inline constexpr double kLimiterCeiling = 0x1.c8520affa0a4bp-1;   // Limiter, Ceiling (row true-peak)
+// Plan gains: double limiter_ceiling;  kLimiterCeiling in final mode, +infinity in measure mode.
+}
+```
 
-For decision 7: after the limiter, the -6.50 dB copy still fails `true_peak` (about -0.97 dBTP at both rates: the clamp flattens the peaks and the oversampled peak overshoots), so its expectation (both `limiter_idle` and `true_peak` fail) holds.
+Renderer: per frame, `master_g[c] = (join[c] * master_gain) * g_master`; `r = core::limiter_gain(master_g[L], master_g[R], plan.limiter_ceiling)`; `out[c] = master_g[c] * r`; the `master` tap and the output are `out`. `render::Taps` gains `master_gained` and `limiter_gain` after `binaural_gained`. Past the session end every tap and the output are `+0.0` except `limiter_gain`, which is `1.0`.
+
+**C API (`engine/include/arcani/arcani.h`).** `arc_taps` gains, after `binaural_gained` and in this order, `double* master_gained;` (the limiter input) and `double* limiter_gain;` (`r`, the same value in both channels). The existing nine keep their names and positions; `master` still equals the render output.
+
+**Tap dump (`tests/tapdump/main.cpp`).** Every form that writes taps writes twelve files: the ten of today plus `master_gained.f64` and `limiter_gain.f64` (same layout). `--output-only [FRAMES]` and the printed lines are unchanged.
+
+**Reference (`reference/limiter.py`, `reference/stub_chain.py`).** `limiter.CEILING = float.fromhex("0x1.c8520affa0a4bp-1")`; `limiter.apply(left, right, final)` takes the two limiter input channels (float64 arrays of equal length) and returns `(out_left, out_right, r)`, with `r = 1.0` everywhere when `final` is false. `stub_chain.render` returns `KEYS = ("output", "theta", "gamma", "bus", "join", "master", "theta_gained", "gamma_gained", "binaural", "binaural_gained", "master_gained", "limiter_gain")`; `master` and `output` are the limiter output; `limiter_gain` is `1.0` on window frames at or past `N`.
+
+**Python assertion (`tests/assertions/limiter.py`, NumPy and standard library).** `ROW = "limiter-idle"`; `reduced_samples(output, master_gained, limiter_gain)` returns the count of channel samples `k` with `limiter_gain[k] != 1.0` or the bits of `output[k]` not equal to the bits of `master_gained[k]` (compared as `view(np.uint64)`, so `-0.0` against `+0.0` counts); `check_limiter_idle(output, master_gained, limiter_gain)` returns the assertion dict (name `limiter_idle`, row, threshold the row's value, unit the row's unit, measured the count as an int, result `pass` when the count is at most the threshold, note `""`). Inputs are 1-D interleaved float64 arrays; different lengths or an odd length raise `ValueError`; empty arrays pass with 0.
+
+**Command line (`cli/report.{hpp,cpp}`, `cli/main.cpp`).**
+
+```
+// Limiter, Assertion: the count of channel samples k of the three interleaved spans (equal sizes) where
+// limiter_gain[k] != 1.0 or the bits of out[k] differ from those of master_gained[k].
+std::uint64_t limiter_reduced_samples(std::span<const double> out, std::span<const double> master_gained,
+                                      std::span<const double> limiter_gain) noexcept;
+// name limiter_idle, row limiter-idle, threshold and unit from the row, measured count, pass when count <= threshold.
+Assertion limiter_idle_assertion(const arcani::test::tables::Row& row, std::uint64_t count);
+```
+
+`run()` reads row `limiter-idle` before anything is opened (a table error exits 3, nothing written), requests `master_gained` and `limiter_gain` with every `arc_render` call of the WAV pass, sums the count before the preview gain and 24-bit rounding, and pushes the assertion right after render speed, in both modes and with every option. `--store-gain` is unchanged (it writes no report). A failed `limiter_idle` exits 4 with the WAV and report written.
+
+**Test contracts (the QA agent may split differently; keep added CI time under 1 min of CPU per platform; the must-fail renders are 1 s):**
+
+- `tests/cpp/test_limiter.cpp` (guarded by `__has_include("core/limiter.hpp")` where it calls internal code): `kLimiter_ceiling` has bits `kLimiter_ceiling_bits`, equals `plan::kLimiterCeiling`, and is the binary64 nearest `10^(v / 20)` for `v` the value of row `true-peak` read through the loader (within one ulp of `std::pow` in the test, and `kLimiter_ceiling_db == v`); `core::limiter_gain` bit for bit on every `kLimiterCases` row (`+infinity` ceiling for measure rows), and `m * r` gives both output bits; through the C API at both rates: the committed final fixture, and measure renders of the fixtures the API tests use today, keep `out == master_gained == master` bit for bit with `limiter_gain` exactly 1.0 on every sample; the must-fail copy (`kLimiter_must_fail_fixture` with `loudness_gain_db` replaced by `kLimiter_must_fail_gain`) in final mode: some frames with `r < 1`, `r` equal in both channels on every frame, `out[c] == master_gained[c] * r` bit for bit, `r == C / p` exactly where `p > C` and `1.0` elsewhere, the peak of `out` at most one ulp above `C`; in measure mode the same copy is idle; past the end (extra frames) every tap and the output are `+0.0` and `limiter_gain` is `1.0`; seek into the must-fail render equals the continuous render; `cli::limiter_reduced_samples` and `cli::limiter_idle_assertion` on harness spans (pass 0; one `r` of 0.5 fails with 1; one `-0.0` against `+0.0` fails with 1; both channels of one frame fail with 2).
+- `tests/cpp/test_api.cpp`, `test_stages.cpp`, `api_helpers.hpp`, `gain_helpers.hpp`: the two new taps exist; on every pre-4.5 fixture `master_gained` equals `(join * g) * gM` and the output bit for bit; decision 7: the final-mode gain-vector checks compare `master_gained` (not the output) with `join * g` bit for bit, keep "0.00 changes nothing" on `master_gained`, and expect the limiter to act (some `r < 1`) where `master_gained` peaks above `C`.
+- `tests/cpp/test_isolation.cpp`: final-mode muted cases: the committed final fixture (idle) at least 60 dB with either ear muted; the must-fail copy with either ear muted: the limiter acts, `r` is the same in both channels, and the isolation assertion against row `binaural-isolation-master` fails (decision 9).
+- `tests/cpp/test_cli.cpp` and the Python CLI tests that list assertions: every report, both modes, has `limiter_idle` right after `render speed`, pass, measured 0, threshold and unit from the row; the must-fail copy in final mode exits 4 with `limiter_idle` fail and measured above 0, the WAV equal to the engine output; decision 7: the -6.50 dB copy fails exactly `limiter_idle` and `true_peak` (`test_cli.cpp:612`, `test_true_peak_cli.py:168, 178`); `true_peak` stays the last assertion; a preview report has `limiter_idle` pass.
+- `tests/python/test_limiter.py`: the assertion on synthesized arrays (identical pass; one `r` changed fails; one output bit changed fails, `-0.0` against `+0.0` included; a length mismatch raises); `reference.limiter.apply` bit for bit on every `limiter_cases` row; the reference must-fail render (`mode="final"`): twelve keys, `output == master`, `output == master_gained * r` bit for bit, `r` below 1 somewhere and 1.0 where idle, the Python assertion fails; the committed final fixture passes it; engine against reference on the must-fail copy at both rates (tap dump `--final`): output, `master`, `master_gained`, and `limiter_gain` below row `reference-match`, and the Python assertion on the engine taps fails.
+- `tests/python/test_store_gain.py` (decision 7 at :244, :264) and the tap key lists named in the Code Map: twelve keys and twelve files.
+- `tools/check_row_coverage.py` sees `limiter-idle` in use.
 
 ## Spec Change Log
 
