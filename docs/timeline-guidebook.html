@@ -772,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-01","1d9e56e","4.5","CI headroom trim (decision 8): tap dump frame limit, superseded-window dump [0, O + B) only and reused for the window reading; test_gain_ramps_loudness.py 123.9 s to 110.2 s on the dev PC; budgets wait on the PR run (design log (fff)). Held before the spec section: a measured conflict between the approved limiter law and the 60 dB isolation AC, raised to Audio"],
   ["2026-12-01","6c7a5a2","4.5","Spec approved by Audio: stateless linked limiter at -1 dBFS in final mode, limiter_idle report assertion, CI headroom trim first; branch story/4-5-limiter-idle; next: implementation"],
   ["2026-11-26","8ce0271","4.4","Implementation committed (ca152a5..8ce0271): schema and parser, validator rules, ramp law and four taps, ten-file tap dump, gain-ramps probe pins (wait on the full run), reference gains, ramp tool, ramp-free loudness window, stored 10 min fixture (-36.13 dB); ctest 551 of 553 and pytest all but 10 pass; the 12 remaining failures are tests that need updating for the gain fields, held for a decision; not pushed"],
   ["2026-11-27","8a275a6","4.4","PR #26 merged: CI green on both tiers (full windows-x64 25.2 min, windows-arm64 24.7, macos-arm64 26.1 of 30, fast linux-x64 22.5, fast windows-x64 34.0 of 45); gain-ramps-* pins confirmed on all four platforms; Story 4.4 done; next: Story 4.5"],

@@ -80,6 +80,25 @@ Decisions (planning, 2026-11-27; Audio can overrule any of them at approval):
 
 ## Implementation Notes
 
+**Decision 8 done (1d9e56e).** `arcani-tapdump --output-only FRAMES`; the superseded-window test dumps `[0, O + B)` only and the same dump gives the Python window reading of `gain-ramp-in-loop.json` at 44.1 kHz. Dev PC: `test_gain_ramps_loudness.py` 123.9 s to 110.2 s serial. Budgets unchanged until the PR run (design log (fff)).
+
+**Blocked before the spec section (2026-12-01): the approved law cannot meet the isolation row of the I/O matrix and the second acceptance criterion.** Any gain shared by both channels that changes from frame to frame amplitude-modulates the muted channel by the other channel's content. Measured with the Python reference and the muted-ear method of `tests/cpp/isolation.hpp` (Hann single-bin DFT at the active ear's carrier, whole render), decision 1's law at `C = 0x1.c8520affa0a4bp-1`:
+
+| Render (final mode, `stub-chain-1s-beat-6.json`) | Muted ear | Frames with `r < 1` (44.1 / 48 kHz) | Isolation after the master chain |
+| --- | --- | --- | --- |
+| stored gain 0.00 dB (decision 6 must-fail) | left | 24736 / 26620 | -12.7 dB |
+| stored gain 0.00 dB | right | 23800 / 25400 | -12.8 dB |
+| stored gain -6.50 dB (decision 7 must-fail) | left | 1656 / 1812 | -53.4 dB |
+| stored gain -6.50 dB | right | 2200 / 2400 | -53.7 dB |
+
+Row `binaural-isolation-master` needs at least 60 dB. With the left ear muted the left channel is the 300 Hz theta carrier times `r`, and `r` follows the peaks of the 300 Hz plus 406 Hz sum in the right channel, so `r` holds 106 Hz and the product holds 406 Hz, the active ear's carrier. No stateless linked law avoids this; only an idle limiter (`r = 1.0` on every frame) keeps isolation exact. The Never list rules out attack and release smoothing, and AD-4 rules out an unlinked limiter. Options for Audio, recommendation A:
+
+- **A (recommended).** Keep the law. Isolation of at least 60 dB after the master chain is guaranteed while the limiter is idle, which `limiter_idle` already requires of every passing render. The muted-ear must-fail case reports its isolation and asserts that it falls below 60 dB, showing why v0.1 requires an idle limiter. Edits: I/O matrix row 5 and AC 2 (frozen; Audio).
+- **B.** A per-channel (unlinked) clamp: isolation stays exact, but the two ears get different gains whenever it acts. Contradicts AD-4 and decision 1.
+- **C.** Smooth `r` with attack and release times: needs invented values, and the Never list forbids it.
+
+For decision 7: after the limiter, the -6.50 dB copy still fails `true_peak` (about -0.97 dBTP at both rates: the clamp flattens the peaks and the oversampled peak overshoots), so its expectation (both `limiter_idle` and `true_peak` fail) holds.
+
 ## Spec Change Log
 
 ## Review Triage Log
