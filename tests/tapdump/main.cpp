@@ -28,6 +28,12 @@
 //   binaural.f64         binaural layer before its gain
 //   binaural_gained.f64  binaural layer after its gain
 //
+// Story 4.5 adds two taps (docs/signal-spec.md, Limiter, Taps), so every
+// form that writes taps writes twelve files:
+//
+//   master_gained.f64    the limiter input
+//   limiter_gain.f64     the limiter gain r (1.0 past the session end)
+//
 // On success prints one line "arcani-tapdump: frames N total T" on stdout
 // (N the session length in frames, T = N + EXTRA_FRAMES) and exits 0. Exit 2
 // on a usage error, 1 when the recipe cannot be read, is rejected, or a file
@@ -36,7 +42,7 @@
 // Story 2.7 adds two modes for long looping sessions:
 //
 // --window START FRAMES: arc_seek to frame START, then FRAMES frames in one
-//   arc_render call with every tap; the same ten files. Prints
+//   arc_render call with every tap; the same twelve files. Prints
 //   "arcani-tapdump: frames N start S total T" (T = FRAMES).
 // --output-only: the whole session in arc_render calls of kChunkFrames frames
 //   with no taps, streamed to out.f64 alone, so a 20 min session needs no
@@ -215,7 +221,7 @@ bool parse_args(int argc, char** argv, Args& a) {
 }
 
 // Renders `count` frames from the renderer's current frame with every tap
-// and writes the ten files.
+// and writes the twelve files.
 int dump_taps(arc_renderer* renderer, std::size_t count, const std::string& out_dir, arc_error& error) {
   struct Buffer {
     const char* name;
@@ -227,6 +233,7 @@ int dump_taps(arc_renderer* renderer, std::size_t count, const std::string& out_
       {"join", std::vector<double>(2 * count)},   {"master", std::vector<double>(2 * count)},
       {"theta_gained", std::vector<double>(2 * count)}, {"gamma_gained", std::vector<double>(2 * count)},
       {"binaural", std::vector<double>(2 * count)},     {"binaural_gained", std::vector<double>(2 * count)},
+      {"master_gained", std::vector<double>(2 * count)}, {"limiter_gain", std::vector<double>(2 * count)},
   };
   arc_taps taps;
   std::memset(&taps, 0, sizeof taps);
@@ -239,6 +246,8 @@ int dump_taps(arc_renderer* renderer, std::size_t count, const std::string& out_
   taps.gamma_pac_gained = buffers[7].samples.data();
   taps.binaural = buffers[8].samples.data();
   taps.binaural_gained = buffers[9].samples.data();
+  taps.master_gained = buffers[10].samples.data();
+  taps.limiter_gain = buffers[11].samples.data();
   if (arc_render(renderer, buffers[0].samples.data(), count, &taps, &error) != ARC_OK) {
     std::fprintf(stderr, "arcani-tapdump: render failed: %s\n", error.rule);
     return 1;
