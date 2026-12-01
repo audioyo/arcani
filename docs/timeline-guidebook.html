@@ -664,9 +664,12 @@ var EPICS = [
       ["x","Loudness window excludes ramps; superseded-window must-fail fails"],
       ["x","Fade to silence ends in exact zeros; matches the reference"]
     ] },
-  { id:"4.5", title:"Limiter idle", status:"backlog",
+  { id:"4.5", title:"Limiter idle", status:"in-progress",
     plain:"Proof that the stereo-linked limiter never acts on any v0.1 render.",
-    steps:S7(), acs:[
+    spec:["spec-4-5-limiter-idle.md"],
+    steps:[true,false,false,false,false,false,false],
+    stepNotes:["6c7a5a2: spec approved 2026-12-01 by Audio; stateless stereo-linked sample-peak limiter at -1 dBFS, zero latency, final mode only; limiter_idle assertion on every report; must-fail at 0 dB on the 1 s final fixture; CI headroom trim first","","","","","",""],
+    acs:[
       [" ","signal-spec limiter section with worked vectors"],
       [" ","Gain-reduction tap exactly unity on every render; output equals input times master gain, bit for bit"],
       [" ","Driven-limiter must-fail fails idle check; both channels get equal reduction; isolation still 60 dB"],
@@ -769,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-01","6c7a5a2","4.5","Spec approved by Audio: stateless linked limiter at -1 dBFS in final mode, limiter_idle report assertion, CI headroom trim first; branch story/4-5-limiter-idle; next: implementation"],
   ["2026-11-26","8ce0271","4.4","Implementation committed (ca152a5..8ce0271): schema and parser, validator rules, ramp law and four taps, ten-file tap dump, gain-ramps probe pins (wait on the full run), reference gains, ramp tool, ramp-free loudness window, stored 10 min fixture (-36.13 dB); ctest 551 of 553 and pytest all but 10 pass; the 12 remaining failures are tests that need updating for the gain fields, held for a decision; not pushed"],
   ["2026-11-27","8a275a6","4.4","PR #26 merged: CI green on both tiers (full windows-x64 25.2 min, windows-arm64 24.7, macos-arm64 26.1 of 30, fast linux-x64 22.5, fast windows-x64 34.0 of 45); gain-ramps-* pins confirmed on all four platforms; Story 4.4 done; next: Story 4.5"],
   ["2026-11-26","79c4c10","4.4","Code review pass 1: 4 patches (store-gain on a ramped recipe test, fixed-size window scan, ramp tool hold window at the signal end, design log status), 18 findings rejected with reasons in the spec, none deferred; ctest green, pytest 3952 pass; sprint-status.yaml review; not pushed"],
