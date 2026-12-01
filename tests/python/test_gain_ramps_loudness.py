@@ -160,6 +160,8 @@ def test_stored_10_min_ramp_fixture_passes_loudness_in_final_mode(render, tmp_pa
     assert member["window_start_frame"] == int(v["start_frame"]) == lc.seconds_to_samples(600, fs)
     assert member["window_body_frames"] == int(v["body_frames"]) == lc.seconds_to_samples(120, fs)
     by_name = {a["name"]: a for a in report["assertions"]}
+    # Story 4.5: limiter_idle right after render speed; the stored copy is idle.
+    assert common.limiter_idle_problems(report) == []
     tol = lc.tolerance_lu()
     target = float(stored["loudness_target_lufs"])
     assert by_name["loudness"]["result"] == "pass", by_name["loudness"]

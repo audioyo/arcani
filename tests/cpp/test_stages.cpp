@@ -623,6 +623,93 @@ TEST_CASE("gain taps: each is optional; an unwanted one is not written and the o
   CHECK(api::same_bytes(old.master, all.master));
 }
 
+// ------------------------------------------------ Story 4.5: the limiter taps
+//
+// docs/signal-spec.md, Limiter, Taps: master_gained (the limiter input) and
+// limiter_gain (r, the same in both channels) after binaural_gained, each
+// optional. Past the session end master_gained is +0.0 and limiter_gain is
+// 1.0, the only tap that is not +0.0 there.
+
+namespace {
+
+// Sets the two limiter taps; a no-op before they exist.
+template <class T>
+void set_limiter(T& t, double* master_gained, double* limiter_gain) {
+  if constexpr (api::HasLimiterTaps<T>) {
+    t.master_gained = master_gained;
+    t.limiter_gain = limiter_gain;
+  } else {
+    (void)t;
+    (void)master_gained;
+    (void)limiter_gain;
+  }
+}
+
+}  // namespace
+
+TEST_CASE("limiter taps: each is optional; an unwanted one is not written and the output does not change",
+          "[stages][limiter][taps]") {
+  if (!api::HasLimiterTaps<arc_taps>) {
+    FAIL(api::kNoLimiterTaps);
+  }
+  auto p = api::compile_ok(api::valid(api::kBeat6), api::options(ARC_MODE_MEASURE, 48000));
+  constexpr std::size_t kFrames = 3000;
+  auto r0 = api::renderer(p.get());
+  const auto plain = api::render(r0.get(), kFrames, nullptr);
+  auto r1 = api::renderer(p.get());
+  api::TapBuffers all(kFrames);
+  const arc_taps t_all = all.taps();
+  CHECK(api::same_bytes(plain, api::render(r1.get(), kFrames, &t_all)));
+  CHECK(api::same_bytes(all.master_gained, plain));
+  for (const double x : all.limiter_gain) {
+    REQUIRE(api::bits(x) == api::bits(1.0));
+  }
+  // Only the two limiter taps.
+  auto r2 = api::renderer(p.get());
+  api::TapBuffers some(kFrames);
+  arc_taps t_new{};
+  set_limiter(t_new, some.master_gained.data(), some.limiter_gain.data());
+  CHECK(api::same_bytes(plain, api::render(r2.get(), kFrames, &t_new)));
+  CHECK(api::same_bytes(some.master_gained, all.master_gained));
+  CHECK(api::same_bytes(some.limiter_gain, all.limiter_gain));
+  for (const double x : some.master) {
+    REQUIRE(x == -7.0);
+  }
+  // Every tap but the two limiter taps.
+  auto r3 = api::renderer(p.get());
+  api::TapBuffers old(kFrames);
+  arc_taps t_old = old.taps();
+  set_limiter(t_old, nullptr, nullptr);
+  CHECK(api::same_bytes(plain, api::render(r3.get(), kFrames, &t_old)));
+  for (const std::vector<double>* tap : {&old.master_gained, &old.limiter_gain}) {
+    for (const double x : *tap) {
+      REQUIRE(x == -7.0);
+    }
+  }
+  CHECK(api::same_bytes(old.master, all.master));
+}
+
+TEST_CASE("limiter taps: past the session end master_gained is +0.0 and limiter_gain is 1.0",
+          "[stages][limiter][taps]") {
+  if (!api::HasLimiterTaps<arc_taps>) {
+    FAIL(api::kNoLimiterTaps);
+  }
+  for (const std::uint32_t fs : {44100u, 48000u}) {
+    INFO(fs);
+    const FullRender f = render_session(api::kBeat6, fs, ARC_MUTE_NONE, 1000);
+    const auto end = static_cast<std::size_t>(2 * f.frames);
+    REQUIRE(f.taps.master_gained.size() == end + 2000);
+    CHECK(api::bits(f.taps.master_gained[end - 2]) != 0);
+    CHECK(api::all_exact_zero(f.taps.master_gained.data() + end, 2000));
+    CHECK(api::all_exact_zero(f.out.data() + end, 2000));
+    std::size_t not_one = 0;
+    for (const double x : f.taps.limiter_gain) {
+      not_one += api::bits(x) != api::bits(1.0);
+    }
+    CHECK(not_one == 0);
+  }
+}
+
 #else  // ARC_ERROR_FIELD_BYTES
 
 TEST_CASE("stage list through the C API: five kinds in order", "[stages][api]") {

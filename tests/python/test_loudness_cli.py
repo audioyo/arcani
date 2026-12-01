@@ -151,6 +151,9 @@ def test_cli_and_python_meters_agree(render, tapdump, tmp_path, group, fs):
         text, report = loudness_report(render, lc.FIXTURES_VALID / fixture, fs, tmp_path / f"cli-{i}")
         assert report["frames"] == int(v["end_frame"]), (fixture, report["frames"])
         assert placement_problems(report) == [], fixture
+        # Story 4.5: limiter_idle right after render speed, idle, in measure mode.
+        assert [a["name"] for a in report["assertions"]] == ["render speed", "limiter_idle"], fixture
+        assert common.limiter_idle_problems(report) == [], fixture
         assert ("loop" in report) == (v["looping"] == "yes"), fixture
         member = report["loudness"]
         assert lc.member_problems(member, v) == [], (fixture, member)

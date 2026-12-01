@@ -136,11 +136,16 @@ FIXTURES = (BEAT_0, BEAT_6)
 RATES = (44100, 48000)
 # Story 4.4 (docs/signal-spec.md, Gain ramps, Taps): four taps more, after
 # master; the tap dump writes ten files.
+# Story 4.5 (docs/signal-spec.md, Limiter, Taps): two taps more, the limiter
+# input and the limiter gain; the tap dump writes twelve files. Past the
+# session end every key is +0.0 except limiter_gain, which is 1.0.
 KEYS = ("output", "theta", "gamma", "bus", "join", "master", "theta_gained", "gamma_gained", "binaural",
-        "binaural_gained")
+        "binaural_gained", "master_gained", "limiter_gain")
 DUMP_FILES = {"output": "out", "theta": "theta", "gamma": "gamma", "bus": "bus", "join": "join",
               "master": "master", "theta_gained": "theta_gained", "gamma_gained": "gamma_gained",
-              "binaural": "binaural", "binaural_gained": "binaural_gained"}
+              "binaural": "binaural", "binaural_gained": "binaural_gained", "master_gained": "master_gained",
+              "limiter_gain": "limiter_gain"}
+ZERO_PAST_END = tuple(k for k in KEYS if k != "limiter_gain")
 MATCHED = ("output", "theta", "bus", "join", "master")
 EXTRA_FRAMES = 64
 CYCLE = 2**64
@@ -464,8 +469,9 @@ def test_reference_is_within_1e_15_of_every_vector_ideal(vectors, reference_rend
         n = int(v["n"])
         where = (v["fixture"], v["fs"], n)
         if v["case"] == "past_end":
-            for key in KEYS:
+            for key in ZERO_PAST_END:
                 assert bits(r[key][2 * n]) == 0 and bits(r[key][2 * n + 1]) == 0, (where, key)
+            assert r["limiter_gain"][2 * n] == 1.0 and r["limiter_gain"][2 * n + 1] == 1.0, where
             continue
         for c, side in ((0, "left"), (1, "right")):
             assert close(r["output"][2 * n + c], v[f"ideal_{side}"]), (where, side)
@@ -511,10 +517,12 @@ def test_reference_follows_the_spec_operations(vectors, reference_renders):
             assert np.array_equal(got["theta"][:frames].view(np.uint64), theta.view(np.uint64)), where
             assert np.array_equal(got["bus"][:frames].view(np.uint64), bus.view(np.uint64)), where
             assert np.array_equal(got["join"][:frames].view(np.uint64), join.view(np.uint64)), where
-            for key in ("master", "output"):
+            for key in ("master", "output", "master_gained"):
                 assert np.array_equal(got[key].view(np.uint64), got["join"].view(np.uint64)), (where, key)
+            # Story 4.5: measure mode, the limiter is idle (r exactly 1.0).
+            assert np.all(got["limiter_gain"] == 1.0), where
             assert not got["gamma"].view(np.uint64).any(), where
-            for key in KEYS:
+            for key in ZERO_PAST_END:
                 assert not got[key][frames:].view(np.uint64).any(), (where, key, "past end")
 
 
@@ -635,9 +643,14 @@ def test_engine_matches_the_reference(fixture, fs, vectors, engine_dumps, refere
 def test_engine_and_reference_are_zero_past_the_end(fixture, fs, vectors, engine_dumps, reference_renders):
     mod = rm()
     frames, _ = fixture_frames(vectors, fixture, fs)
-    for key in KEYS:
+    for key in ZERO_PAST_END:
         assert mod.all_positive_zero(engine_dumps[(fixture, fs)][key][2 * frames:]), (key, "engine")
         assert mod.all_positive_zero(reference_renders[(fixture, fs)][key][2 * frames:]), (key, "reference")
+    # Story 4.5: the limiter gain is 1.0 past the end, and on every frame here.
+    for side, arrays in (("engine", engine_dumps[(fixture, fs)]), ("reference", reference_renders[(fixture, fs)])):
+        assert np.all(arrays["limiter_gain"] == 1.0), side
+        assert np.array_equal(arrays["master_gained"][:2 * frames].view(np.uint64),
+                              arrays["output"][:2 * frames].view(np.uint64)), side
 
 
 def test_engine_dump_follows_the_spec_vectors(vectors, engine_dumps):

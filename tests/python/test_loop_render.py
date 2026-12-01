@@ -103,7 +103,10 @@ SAMPLE_RATES = [int(v) for v in load_tables()["sample-rates"].values]
 PHASE_STEP_S = 0.001
 CLICK_CHUNK_S = 20.0
 DUMP_FILES = ("out", "theta", "gamma", "bus", "join", "master", "theta_gained", "gamma_gained", "binaural",
-              "binaural_gained")  # Story 4.4: ten files
+              "binaural_gained", "master_gained", "limiter_gain")  # Story 4.5: twelve files
+# Story 4.5 (docs/signal-spec.md, Limiter, Taps): past the session end every
+# tap is +0.0 except the limiter gain, which is 1.0.
+PAST_END_ONE = "limiter_gain"
 TAP_KEYS = (("theta", "theta"), ("gamma", "gamma"), ("bus", "bus"), ("output", "out"))
 # Fixtures written before Story 2.7, short and with every layer kind and cycle.
 OLDER_FIXTURES = ("gamma-cycle-swell-theta-cycle.json", "binaural-cycle-sleep.json", "bursts-theta-cycle.json")
@@ -389,12 +392,14 @@ def test_reference_window_render_equals_the_slice_of_the_full_render(name, fs):
             if b <= padded[key].size:
                 want = padded[key][a:b]
             else:
-                want = np.zeros(2 * t)
+                want = np.ones(2 * t) if key == PAST_END_ONE else np.zeros(2 * t)
                 live = max(min(padded[key].size, b) - a, 0)
                 want[:live] = padded[key][a:a + live]
             assert bits_equal(got[key], want), (name, start, frames, key)
             past = max(min(b, 2 * (start + t)) - max(a, 2 * n), 0)
-            if past:
+            if past and key == PAST_END_ONE:
+                assert np.all(np.ascontiguousarray(got[key][-past:]) == 1.0), (name, start, key)
+            elif past:
                 assert not np.ascontiguousarray(got[key][-past:]).view(np.uint64).any(), (name, start, key)
     # Start 0, frames None is the whole session as before.
     again = sc.render(path, fs, start=0)
@@ -509,7 +514,7 @@ def run_dump(exe, args, timeout=300):
 
 
 def engine_window(exe, fixture, fs, start, frames, out_dir, row_fixture=None):
-    """The ten dump files of a --window render, as interleaved stereo arrays by tap key.
+    """The twelve dump files of a --window render, as interleaved stereo arrays by tap key.
     row_fixture names the loop fixture whose frame vectors hold the session end (a harness
     copy of a fixture gives the original's name)."""
     out_dir.mkdir(parents=True, exist_ok=True)

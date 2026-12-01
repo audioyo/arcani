@@ -1082,28 +1082,111 @@ TEST_CASE("applied gain: the final master is the join times g of the -10.00 dB f
   }
 }
 
-TEST_CASE("applied gain: every stored gain vector applies its g bit for bit; a zero gain changes nothing",
-          "[api][loudness-gain]") {
+// Story 4.5 decision 7 (docs/signal-spec.md, Limiter): the final-mode gain
+// vectors now drive the limiter, so "g applied bit for bit" and "0.00
+// changes nothing" are read at the limiter input (master_gained), and the
+// limiter acts (some r < 1) wherever that input peaks above the ceiling C.
+namespace {
+
+// Every master_gained sample is the join sample times g, then times
+// gM = 1.0, bit for bit.
+std::size_t master_gained_mismatches(const TapRender& r, double g) {
+  std::size_t bad = 0;
+  for (std::size_t i = 0; i < r.taps.master_gained.size(); ++i) {
+    if (api::bits(r.taps.master_gained[i]) != api::bits((r.taps.binaural_join[i] * g) * 1.0)) {
+      ++bad;
+    }
+  }
+  return bad;
+}
+
+double peak_of(const std::vector<double>& x) {
+  double p = 0.0;
+  for (const double v : x) {
+    p = std::fmax(p, std::fabs(v));
+  }
+  return p;
+}
+
+// The limiter law (Limiter, Law) on the taps of a final render: for each
+// frame r == C / p where p > C, else 1.0 exactly, the same in both
+// channels; out[c] == master_gained[c] * r and master == out. Returns the
+// mismatching samples (each tap and channel counted).
+std::size_t limiter_law_mismatches(const TapRender& r) {
+  const double c = spec::kLimiter_ceiling;
+  std::size_t bad = 0;
+  const auto& t = r.taps;
+  for (std::size_t n = 0; 2 * n + 1 < r.out.size(); ++n) {
+    const double a_l = std::fabs(t.master_gained[2 * n]);
+    const double a_r = std::fabs(t.master_gained[2 * n + 1]);
+    const double p = a_l >= a_r ? a_l : a_r;
+    const double want = p > c ? c / p : 1.0;
+    for (std::size_t k = 2 * n; k <= 2 * n + 1; ++k) {
+      bad += api::bits(t.limiter_gain[k]) != api::bits(want);
+      bad += api::bits(r.out[k]) != api::bits(t.master_gained[k] * want);
+      bad += api::bits(t.master[k]) != api::bits(r.out[k]);
+    }
+  }
+  return bad;
+}
+
+// Frames whose left limiter gain is below 1.
+std::size_t frames_reduced(const TapRender& r) {
+  std::size_t count = 0;
+  for (std::size_t n = 0; 2 * n < r.taps.limiter_gain.size(); ++n) {
+    count += r.taps.limiter_gain[2 * n] < 1.0;
+  }
+  return count;
+}
+
+}  // namespace
+
+TEST_CASE("applied gain: every stored gain vector applies its g bit for bit at the limiter input; a zero gain "
+          "changes nothing there; the limiter acts above the ceiling",
+          "[api][loudness-gain][limiter]") {
+  if (!api::HasLimiterTaps<arc_taps>) {
+    FAIL(api::kNoLimiterTaps);
+  }
   const std::string base = api::valid(spec::kLoudnessGain_final_fixture);
   const std::uint32_t fs = spec::sample_rates().back();
   const TapRender m = render_taps(base, ARC_MODE_MEASURE, fs);
+  std::size_t acted = 0;
+  std::size_t idle = 0;
   for (const auto& v : spec::kLoudnessGainValues) {
     INFO("stored gain " << v.text);
     CHECK(api::bits(lg::harness_linear_gain(v.k, spec::kLoudnessGain_c)) == v.g_bits);
     const std::string text = with_member(base, "loudness_gain_db", v.text);
     const TapRender f = render_taps(text, ARC_MODE_FINAL, fs);
     CHECK(api::same_bytes(f.taps.binaural_join, m.taps.binaural_join));
-    CHECK(master_mismatches(f, v.g) == 0);
+    CHECK(master_gained_mismatches(f, v.g) == 0);
     if (v.k == 0) {
-      CHECK(api::same_bytes(f.out, m.out));
-      CHECK(api::same_bytes(f.taps.master, m.taps.master));
+      CHECK(api::same_bytes(f.taps.master_gained, m.out));
+      CHECK(api::same_bytes(f.taps.master_gained, m.taps.master_gained));
     } else {
-      CHECK_FALSE(api::same_bytes(f.out, m.out));
+      CHECK_FALSE(api::same_bytes(f.taps.master_gained, m.out));
     }
-    // Measure mode ignores the stored gain.
+    // The limiter: the law on every frame; it acts exactly where its input
+    // peaks above C.
+    CHECK(limiter_law_mismatches(f) == 0);
+    const bool above = peak_of(f.taps.master_gained) > spec::kLimiter_ceiling;
+    CHECK((frames_reduced(f) > 0) == above);
+    if (above) {
+      ++acted;
+      CHECK_FALSE(api::same_bytes(f.out, f.taps.master_gained));
+    } else {
+      ++idle;
+      CHECK(api::same_bytes(f.out, f.taps.master_gained));
+    }
+    // Measure mode ignores the stored gain, and its limiter is idle.
     const TapRender mm = render_taps(text, ARC_MODE_MEASURE, fs);
     CHECK(api::same_bytes(mm.out, m.out));
+    CHECK(api::same_bytes(mm.out, mm.taps.master_gained));
+    CHECK(frames_reduced(mm) == 0);
   }
+  // The fixture at 0.00 dB peaks near +6 dBFS: the loud vectors drive the
+  // limiter, the quiet ones (the -10.00 dB fixture gain among them) do not.
+  CHECK(acted > 0);
+  CHECK(idle > 0);
   // The zero texts at both rates, and the must-fail: a g one ulp off.
   for (const std::uint32_t rate : spec::sample_rates()) {
     INFO("fs " << rate);
@@ -1111,11 +1194,68 @@ TEST_CASE("applied gain: every stored gain vector applies its g bit for bit; a z
     for (const char* zero : {"0.00", "-0.00"}) {
       INFO("stored gain " << zero);
       const TapRender f = render_taps(with_member(base, "loudness_gain_db", zero), ARC_MODE_FINAL, rate);
-      CHECK(api::same_bytes(f.out, mr.out));
+      CHECK(api::same_bytes(f.taps.master_gained, mr.out));
+      CHECK(frames_reduced(f) > 0);
+      CHECK(limiter_law_mismatches(f) == 0);
     }
     const TapRender f = render_taps(base, ARC_MODE_FINAL, rate);
-    CHECK(master_mismatches(f, std::nextafter(gain_value(spec::kTruePeak_final_fixture_gain).g, 1.0)) > 0);
+    CHECK(master_gained_mismatches(f, std::nextafter(gain_value(spec::kTruePeak_final_fixture_gain).g, 1.0)) > 0);
+    // The committed -10.00 dB fixture is idle.
+    CHECK(frames_reduced(f) == 0);
+    CHECK(api::same_bytes(f.out, f.taps.master_gained));
   }
+}
+
+// Story 4.5 (Limiter, Taps): on every fixture written before Story 4.5 the
+// limiter is idle in measure mode: master_gained equals the output and the
+// master tap bit for bit, and limiter_gain is 1.0; without a gain member it
+// is (join * 1.0) * 1.0.
+TEST_CASE("limiter taps: on every fixture written before Story 4.5 the limiter input is the output and r is 1.0",
+          "[api][limiter][taps]") {
+  if (!api::HasLimiterTaps<arc_taps>) {
+    FAIL(api::kNoLimiterTaps);
+  }
+  constexpr std::size_t kFrames = 4096;
+  std::size_t rendered = 0;
+  std::size_t plain = 0;
+  for (const auto& e : std::filesystem::directory_iterator(std::string(ARCANI_RECIPES_DIR) + "/fixtures/valid")) {
+    if (e.path().extension() != ".json") {
+      continue;
+    }
+    const std::string name = e.path().filename().string();
+    const bool has_gain = name.rfind("gain-", 0) == 0;
+    const std::string text = api::valid(name);
+    for (const std::uint32_t fs : spec::sample_rates()) {
+      const api::Compiled c = api::compile(text, api::options(ARC_MODE_MEASURE, fs));
+      if (c.status != ARC_OK) {
+        continue;  // a schema-valid fixture that compile rejects
+      }
+      INFO(name << " at " << fs);
+      const std::size_t frames =
+          static_cast<std::size_t>(std::min<std::uint64_t>(kFrames, arc_plan_frame_count(c.plan.get())));
+      if (frames == 0) {
+        continue;
+      }
+      api::TapBuffers taps(frames);
+      auto r = api::renderer(c.plan.get());
+      const arc_taps t = taps.taps();
+      const auto out = api::render(r.get(), frames, &t);
+      std::size_t bad = 0;
+      for (std::size_t k = 0; k < out.size(); ++k) {
+        bad += api::bits(taps.master_gained[k]) != api::bits(out[k]);
+        bad += api::bits(taps.master[k]) != api::bits(out[k]);
+        bad += api::bits(taps.limiter_gain[k]) != api::bits(1.0);
+        if (!has_gain) {
+          bad += api::bits(taps.master_gained[k]) != api::bits((taps.binaural_join[k] * 1.0) * 1.0);
+        }
+      }
+      CHECK(bad == 0);
+      ++rendered;
+      plain += has_gain ? 0 : 1;
+    }
+  }
+  CHECK(rendered > 20);
+  CHECK(plain > 20);
 }
 
 // ---------------------------------------------- Story 4.4: the gain taps

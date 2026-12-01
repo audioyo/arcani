@@ -235,6 +235,9 @@ def test_short_preview_is_the_whole_session_times_g_byte_for_byte(render, tapdum
     assert wav2.read_bytes() == wav.read_bytes()
     assert text2[:text2.index("  \"assertions\"")] == text[:text.index("  \"assertions\"")]
     assert [a["name"] for a in report2["assertions"]] == [a["name"] for a in report["assertions"]]
+    # Story 4.5: a preview report has limiter_idle right after render speed, pass.
+    assert [a["name"] for a in report["assertions"]] == ["render speed", "limiter_idle"]
+    assert common.limiter_idle_problems(report) == []
 
 
 @pytest.mark.parametrize("fs", SAMPLE_RATES)

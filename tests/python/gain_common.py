@@ -34,12 +34,17 @@ LAYER_GAIN_ROW = "layer-gain"
 RAMP_COUNT_ROW = "gain-ramp-count"
 KEYS = ("gain_constants", "gain_law", "gain_fixture_ramps", "gain_windows", "gain_compile_cases")
 
-# reference/stub_chain.py KEYS after Story 4.4, and the tap dump file of each.
+# reference/stub_chain.py KEYS after Story 4.5 (Story 4.4 added four, Story
+# 4.5 the limiter input and gain, docs/signal-spec.md, Limiter, Taps), and
+# the tap dump file of each: twelve files.
 TAP_KEYS = ("output", "theta", "gamma", "bus", "join", "master", "theta_gained", "gamma_gained", "binaural",
-            "binaural_gained")
+            "binaural_gained", "master_gained", "limiter_gain")
 TAP_FILES = {"output": "out", "theta": "theta", "gamma": "gamma", "bus": "bus", "join": "join",
              "master": "master", "theta_gained": "theta_gained", "gamma_gained": "gamma_gained",
-             "binaural": "binaural", "binaural_gained": "binaural_gained"}
+             "binaural": "binaural", "binaural_gained": "binaural_gained", "master_gained": "master_gained",
+             "limiter_gain": "limiter_gain"}
+# The Story 4.4 gain taps, TAP_KEYS[6:10].
+GAIN_TAP_KEYS = ("theta_gained", "gamma_gained", "binaural", "binaural_gained")
 # Before-gain tap, after-gain tap, schedule, per layer (Gain ramps, Taps).
 LAYER_PAIRS = (("theta", "theta_gained", "theta_reference"), ("gamma", "gamma_gained", "gamma_pac"),
                ("binaural", "binaural_gained", "binaural"))
@@ -233,7 +238,7 @@ def dump_window(tapdump_exe, recipe, fs, start, frames, out_dir, final=False):
     out = {}
     for key in TAP_KEYS:
         path = out_dir / f"{TAP_FILES[key]}.f64"
-        assert path.is_file(), f"arcani-tapdump wrote no {path.name} (Story 4.4: ten files)"
+        assert path.is_file(), f"arcani-tapdump wrote no {path.name} (Story 4.5: twelve files)"
         out[key] = np.fromfile(path, dtype="<f8").astype(np.float64)
         unlink(path)
         assert out[key].size == 2 * int(frames), (key, out[key].size, frames)

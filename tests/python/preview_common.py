@@ -295,3 +295,38 @@ def tapdump_whole(tapdump, recipe_path, fs, out_dir):
     r = run(tapdump, [recipe_path, fs, out_dir, "--output-only"])
     assert r.returncode == 0, r.stdout + r.stderr
     return np.fromfile(out_dir / "out.f64", dtype="<f8")
+
+
+# ------------------------------------------------------------ Story 4.5: limiter_idle in every report
+
+LIMITER_ROW = "limiter-idle"
+
+
+def limiter_idle_problems(report, result="pass"):
+    """docs/signal-spec.md, Limiter, Report: every arcani-render report, both
+    modes and any options, has the assertion limiter_idle right after render
+    speed, on row limiter-idle (threshold and unit from the row), measured an
+    integer count, note empty, with the wanted result: measured 0 on a pass,
+    above 0 on a fail. Returns the problems found."""
+    r = table_row(LIMITER_ROW)
+    c = json.loads(VECTORS.read_text(encoding="utf-8"))["limiter_constants"]
+    names = [a["name"] for a in report["assertions"]]
+    if names[:2] != ["render speed", c["assertion"]]:
+        return [f"assertions {names}: {c['assertion']} is not right after render speed"]
+    a = report["assertions"][1]
+    p = []
+    if c["row"] != r.id or c["unit"] != r.unit:
+        p.append(f"limiter constants {c['row']!r} {c['unit']!r} differ from row {r.id!r} {r.unit!r}")
+    for key, want in (("row", r.id), ("threshold", r.value), ("unit", r.unit), ("result", result), ("note", "")):
+        if a[key] != want:
+            p.append(f"{c['assertion']} {key} {a[key]!r}, want {want!r}")
+    m = a["measured"]
+    if not isinstance(m, (int, float)) or isinstance(m, bool) or m != int(m) or m < 0:
+        return p + [f"{c['assertion']} measured {m!r} is not a count"]
+    if (m <= r.value) != (a["result"] == "pass"):
+        p.append(f"{c['assertion']} measured {m!r} and result {a['result']!r} disagree with the row")
+    if result == "pass" and m != 0:
+        p.append(f"{c['assertion']} measured {m!r} on a pass")
+    if result == "fail" and not m > 0:
+        p.append(f"{c['assertion']} measured {m!r} on a fail")
+    return p

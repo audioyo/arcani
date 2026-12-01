@@ -16,12 +16,16 @@ from the recipe, computes k = round(100.0 * v) (ties away from zero) and g by
 the spec steps in binary64 (Linear gain: binary exponentiation of
 c = 0x1.004b7e9b5ce5dp+0, 1 / p for k < 0), and multiplies the master by g;
 every other key is the measure-mode value. mode="measure" (the default) is
-unchanged.
+unchanged. Story 4.5 (docs/signal-spec.md, Limiter): the master times g is
+the limiter input `master_gained`; `master` and `output` are the limiter
+output, and `limiter_gain` is r. Decision 7: the stored gain vectors drive
+the limiter, so g bit for bit and "0.00 changes nothing" are read at
+`master_gained`, and the limiter acts where that input peaks above C.
 
 Contract with arcani-tapdump: an optional trailing `--final` compiles the
 recipe in final mode; every other mode is unchanged. Here:
 `arcani-tapdump RECIPE RATE OUT_DIR --final` (the whole session with every
-tap).
+tap: twelve files after Story 4.5).
 
 Contract with the hash probe: components `stub-chain-final-44100` and
 `stub-chain-final-48000`, the final-mode render of
@@ -61,8 +65,9 @@ EXPECTED = REPO_ROOT / "ci" / "hash_expected.json"
 GAIN_ROW = "loudness-gain"
 MATCH_ROW = "reference-match"
 SAMPLE_RATES = lc.sample_rates()
-MATCHED = ("output", "theta", "bus", "join", "master")
-DUMP_FILES = {"output": "out", "theta": "theta", "gamma": "gamma", "bus": "bus", "join": "join", "master": "master"}
+MATCHED = ("output", "theta", "bus", "join", "master", "master_gained", "limiter_gain")
+DUMP_FILES = {"output": "out", "theta": "theta", "gamma": "gamma", "bus": "bus", "join": "join", "master": "master",
+              "master_gained": "master_gained", "limiter_gain": "limiter_gain"}
 
 BOTH_LAYERS = "both-layers.json"
 SAME_LOUDNESS_HASH = ["both-layers-metadata-edited.json", "both-layers-seed-changed.json",
@@ -247,10 +252,15 @@ def test_reference_final_mode_applies_every_stored_gain_bit_for_bit(tmp_path):
     fs = SAMPLE_RATES[-1]
     measure = sc.render(fixture, fs)
     assert set(measure) == set(sc.KEYS)
+    assert {"master_gained", "limiter_gain"} <= set(sc.KEYS), "reference has no limiter taps (Story 4.5)"
     default = sc.render(fixture, fs, mode="measure")
     for key in sc.KEYS:
         assert np.array_equal(measure[key].view(np.uint64), default[key].view(np.uint64)), key
     assert np.array_equal(measure["master"].view(np.uint64), measure["join"].view(np.uint64))
+    assert np.array_equal(measure["master_gained"].view(np.uint64), measure["join"].view(np.uint64))
+    assert np.all(measure["limiter_gain"] == 1.0)
+    ceiling = from_hex(vectors()["limiter_constants"]["ceiling_hex"])
+    acted = idle = 0
     for v in vectors()["loudness_gain_values"]:
         path = with_gain_text(fixture, tmp_path / "gain.json", v["text"])
         final = sc.render(path, fs, mode="final")
@@ -258,14 +268,29 @@ def test_reference_final_mode_applies_every_stored_gain_bit_for_bit(tmp_path):
         assert bits(g) == int(v["g_bits"], 16)
         for key in ("theta", "gamma", "bus", "join"):
             assert np.array_equal(final[key].view(np.uint64), measure[key].view(np.uint64)), (v["text"], key)
-        want = final["join"] * g
-        assert np.array_equal(final["master"].view(np.uint64), want.view(np.uint64)), v["text"]
+        # Story 4.5 decision 7: g bit for bit at the limiter input.
+        want = (final["join"] * g) * 1.0
+        assert np.array_equal(final["master_gained"].view(np.uint64), want.view(np.uint64)), v["text"]
         assert np.array_equal(final["output"].view(np.uint64), final["master"].view(np.uint64)), v["text"]
         if int(v["k"]) == 0:
-            assert np.array_equal(final["output"].view(np.uint64), measure["output"].view(np.uint64)), v["text"]
-        # Must fail: g one ulp off changes the master.
+            assert np.array_equal(final["master_gained"].view(np.uint64),
+                                  measure["output"].view(np.uint64)), v["text"]
+        # The limiter: out = master_gained * r, one r per frame, acting
+        # exactly where the limiter input peaks above C.
+        r = final["limiter_gain"]
+        assert np.array_equal(r[0::2].view(np.uint64), r[1::2].view(np.uint64)), v["text"]
+        assert np.array_equal(final["output"].view(np.uint64), (final["master_gained"] * r).view(np.uint64)), v["text"]
+        if np.max(np.abs(final["master_gained"])) > ceiling:
+            acted += 1
+            assert np.any(r < 1.0), v["text"]
+        else:
+            idle += 1
+            assert np.all(r == 1.0), v["text"]
+            assert np.array_equal(final["output"].view(np.uint64), final["master_gained"].view(np.uint64)), v["text"]
+        # Must fail: g one ulp off changes the limiter input.
         off = final["join"] * math.nextafter(g, 2.0)
-        assert not np.array_equal(final["master"].view(np.uint64), off.view(np.uint64)), v["text"]
+        assert not np.array_equal(final["master_gained"].view(np.uint64), off.view(np.uint64)), v["text"]
+    assert acted > 0 and idle > 0, (acted, idle)
 
 
 @pytest.fixture(scope="module")
@@ -306,8 +331,12 @@ def test_engine_final_render_matches_the_reference(tapdump, tmp_path, fs):
     assert fixture.read_text(encoding="utf-8").count(f'"loudness_gain_db": {text},') == 1
     assert int(gain_value(text)["k"]) == -1000
     g = from_hex(gain_value(text)["g_hex"])
-    assert np.array_equal(engine["master"].view(np.uint64), (engine["join"] * g).view(np.uint64))
+    # Story 4.5 decision 7: g at the limiter input; the -10.00 dB fixture is
+    # idle, so the output is the limiter input bit for bit and r is 1.0.
+    assert np.array_equal(engine["master_gained"].view(np.uint64), (engine["join"] * g).view(np.uint64))
     assert np.array_equal(engine["output"].view(np.uint64), engine["master"].view(np.uint64))
+    assert np.array_equal(engine["output"].view(np.uint64), engine["master_gained"].view(np.uint64))
+    assert np.all(engine["limiter_gain"] == 1.0)
     # Must fail: the measure-mode reference master is 10 dB off the final engine output.
     assert any(x["result"] != "pass" for x in match.match_stereo("measure vs final", engine["output"], measure["output"]))
 

@@ -22,7 +22,10 @@ the command-line test (its WAV is about 777 MB).
 Must-fails, doctored here: the 1 s final fixture's samples scaled above the
 ceiling fail `check_true_peak`; a temp copy of it whose stored gain is
 raised to -6.50 dB renders above the ceiling, exits 4, and both meters
-fail it. Every large file is deleted as soon as it is read; every store
+fail it. Story 4.5 decision 7: that copy drives the limiter, so it fails
+`limiter_idle` as well (and still `true_peak`: the clamped peaks overshoot
+between samples); every report has `limiter_idle` right after render
+speed. Every large file is deleted as soon as it is read; every store
 works on a temp copy. The tests skip only when cmake is not on PATH, or
 when Windows application control blocks a binary.
 """
@@ -125,6 +128,9 @@ def test_final_fixture_true_peak_agrees_and_passes(render, tmp_path, fs):
     samples, text, report = final_render(render, tc.FIXTURES_VALID / FINAL_FIXTURE, fs, tmp_path)
     assert report["mode"] == "final"
     assert agreement_problems(meter, samples, fs, text, report) == []
+    # Story 4.5: limiter_idle passes right after render speed; true_peak last.
+    assert [a["name"] for a in report["assertions"]] == ["render speed", "limiter_idle", "true_peak"]
+    assert common.limiter_idle_problems(report) == []
     a = tc.true_peak_assertion(report)
     assert a["result"] == "pass", a
     assert a["measured"] <= tc.ceiling_dbtp()
@@ -173,8 +179,12 @@ def test_raised_gain_copy_fails_true_peak_exit_4(render, tmp_path, fs):
     a = tc.true_peak_assertion(report)
     assert a["result"] == "fail", a
     assert a["measured"] > tc.ceiling_dbtp()
-    # Every other assertion passes or is not applicable: true_peak alone fails.
-    assert [x["name"] for x in report["assertions"] if x["result"] == "fail"] == ["true_peak"]
+    # Story 4.5 decision 7: the copy peaks near -0.48 dBFS before the
+    # limiter, so the limiter acts and limiter_idle fails too; every other
+    # assertion passes or is not applicable.
+    assert [x["name"] for x in report["assertions"] if x["result"] == "fail"] == ["limiter_idle", "true_peak"]
+    assert common.limiter_idle_problems(report, "fail") == []
+    assert report["assertions"][-1]["name"] == "true_peak"
 
 
 @pytest.mark.parametrize("fs", SAMPLE_RATES[:1])
@@ -188,4 +198,5 @@ def test_measure_render_has_no_true_peak(render, tmp_path, fs):
     text = (out / "x.report.json").read_text(encoding="utf-8")
     report = json.loads(text)
     assert "true_peak" not in report and "true_peak" not in text
-    assert [a["name"] for a in report["assertions"]] == ["render speed"]
+    assert [a["name"] for a in report["assertions"]] == ["render speed", "limiter_idle"]
+    assert common.limiter_idle_problems(report) == []

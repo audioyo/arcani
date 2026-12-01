@@ -133,10 +133,12 @@ def click_problems(name, taps, fs):
 # ------------------------------------------------------------ reference/gain.py
 
 
-def test_reference_keys_are_the_ten_taps():
+def test_reference_keys_are_the_twelve_taps():
     sc = gc.stub_chain()
     assert tuple(sc.KEYS) == gc.TAP_KEYS
-    assert tuple(gc.constants()["new_taps"]) == gc.TAP_KEYS[6:]
+    assert tuple(gc.constants()["new_taps"]) == gc.TAP_KEYS[6:10] == gc.GAIN_TAP_KEYS
+    # Story 4.5: the limiter input and gain follow.
+    assert tuple(gc.vectors()["limiter_constants"]["new_taps"]) == gc.TAP_KEYS[10:]
 
 
 @pytest.mark.parametrize("fixture,fs", CASES)
