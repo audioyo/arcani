@@ -134,6 +134,11 @@ Assertion limiter_idle_assertion(const arcani::test::tables::Row& row, std::uint
 - `tests/python/test_store_gain.py` (decision 7 at :244, :264) and the tap key lists named in the Code Map: twelve keys and twelve files.
 - `tools/check_row_coverage.py` sees `limiter-idle` in use.
 
+**Implementation (6269717..1dd4e73, 2026-12-01).** Failing tests 54d3c85 by a fresh QA agent. Engine, tap dump, reference, assertion, CLI, row cleared. Dev PC: ctest 4 of 4 green; the hash probe matches every pin in `ci/hash_expected.json` (26 components, `stub-chain-final-*` unchanged); `pytest -n auto` 3961 pass, 2 skipped, 4 failed in 19.7 min. One failure (`test_render_previews.py::...[.]`) passes on rerun (a parallel-run flake, not touched by this story). Three are test-side, held for a decision, no test edited:
+
+- `test_limiter.py::test_assertion_fails_one_changed_gain_or_output_bit`: its harness input `gained * 4.0` clamps three frames (six samples) under the test's own law, so `count_nonzero(rr != 1.0) == 2` cannot hold; the assertion code under test is not involved.
+- `test_tables_usage_file.py::test_first_process_truncates_the_usage_file` and `test_child_process_adds_to_the_usage_file`: they expect a measure render to read only row `render-speed`; decision 5 makes every render read `limiter-idle` too, so the expected lists need `limiter-idle` (not updated by the QA commit).
+
 ## Spec Change Log
 
 ## Review Triage Log
