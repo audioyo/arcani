@@ -274,9 +274,9 @@
    Update after every completed section plus commit and/or push.
    ===================================================================== */
 
-var LAST_UPDATED = "2026-11-26";
-var CURRENT = "4.5";   // story id being worked on
-var NEXT    = "5.1";   // story id that comes next
+var LAST_UPDATED = "2026-12-02";
+var CURRENT = "5.1";   // story id being worked on
+var NEXT    = "5.2";   // story id that comes next
 
 // Workflow step names, used by every story unless it lists its own "stepNames".
 var STEP_NAMES = [
@@ -664,11 +664,11 @@ var EPICS = [
       ["x","Loudness window excludes ramps; superseded-window must-fail fails"],
       ["x","Fade to silence ends in exact zeros; matches the reference"]
     ] },
-  { id:"4.5", title:"Limiter idle", status:"review",
+  { id:"4.5", title:"Limiter idle", status:"done",
     plain:"Proof that the stereo-linked limiter never acts on any v0.1 render.",
     spec:["spec-4-5-limiter-idle.md"],
-    steps:[true,true,true,true,true,false,false],
-    stepNotes:["6c7a5a2: spec approved 2026-12-01 by Audio; stateless stereo-linked sample-peak limiter at -1 dBFS, zero latency, final mode only; limiter_idle assertion on every report; must-fail at 0 dB on the 1 s final fixture; CI headroom trim first; 1d9e56e CI headroom trim; 5f481eb decision 9 (isolation guaranteed while idle); b898626 signal spec Limiter section, 1 vector table (68 in all), design log (ggg)","54d3c85: failing tests by a fresh QA agent; ctest 41 of 606 cases red, pytest 147 failed and 12 errors, all Story 4.5","6269717..1dd4e73: engine limiter and taps, twelve-file tap dump, reference, Python assertion, CLI limiter_idle, limiter-idle pending cleared; ctest green; pytest 3 test-side failures held for a decision","Review pass 1 (three layers): 5 patches (2fd2d68 store step 8 meters the limiter input, e825322 dead code and vector exponent, records), 14 rejected, none deferred; ctest green, pytest 3965 pass","PR #27 green on 553c700 (fast 46691393589, full 46691442288; macOS re-run twice for runner capacity): hash-compare passes on 4 platforms; macos-arm64 26.8 of 30 min (89 percent), budget raised to 35 min per design log (fff); other jobs at or under 76 percent","",""],
+    steps:[true,true,true,true,true,true,true],
+    stepNotes:["6c7a5a2: spec approved 2026-12-01 by Audio; stateless stereo-linked sample-peak limiter at -1 dBFS, zero latency, final mode only; limiter_idle assertion on every report; must-fail at 0 dB on the 1 s final fixture; CI headroom trim first; 1d9e56e CI headroom trim; 5f481eb decision 9 (isolation guaranteed while idle); b898626 signal spec Limiter section, 1 vector table (68 in all), design log (ggg)","54d3c85: failing tests by a fresh QA agent; ctest 41 of 606 cases red, pytest 147 failed and 12 errors, all Story 4.5","6269717..1dd4e73: engine limiter and taps, twelve-file tap dump, reference, Python assertion, CLI limiter_idle, limiter-idle pending cleared; ctest green; pytest 3 test-side failures held for a decision","Review pass 1 (three layers): 5 patches (2fd2d68 store step 8 meters the limiter input, e825322 dead code and vector exponent, records), 14 rejected, none deferred; ctest green, pytest 3965 pass","PR #27 green on 553c700 (fast 46691393589, full 46691442288; macOS re-run twice for runner capacity): hash-compare passes on 4 platforms; macos-arm64 26.8 of 30 min (89 percent), budget raised to 35 min per design log (fff); other jobs at or under 76 percent; a5e9654 re-run green (fast 46770533056, full 46770540623): macos-arm64 18.3 of 35 min, windows-arm64 32.9 of 40 (82 percent) now the closest","c6f94d9: merged into main 2026-12-02","sprint-status.yaml done (Epic 4 done); design log (fff) CI line; no new hash pins"],
     acs:[
       ["x","signal-spec limiter section with worked vectors"],
       ["x","Gain-reduction tap exactly unity on every render; output equals input times master gain, bit for bit"],
@@ -772,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-02","c6f94d9","4.5","PR #27 merged: CI green on a5e9654 after the macOS budget raise (fast windows-x64 33.9 of 45 min, fast linux-x64 17.7 of 35, full windows-x64 33.2 of 45, windows-arm64 32.9 of 40, macos-arm64 18.3 of 35); hash-compare passes on all four platforms; Story 4.5 and Epic 4 done; next: Story 5.1 (Epic 4 retrospective optional)"],
   ["2026-12-01","553c700","4.5","CI green on PR #27 (fast 46691393589, full 46691442288 attempt 3; attempts 1 and 2 failed on macOS runner download and capacity, no code fault); hash-compare passes; full macos-arm64 26.8 of 30 min, budget raised to 35 min and timeout to 70 in design log (fff); other jobs under 85 percent"],
   ["2026-12-01","e825322","4.5","Code review pass 1: 5 patches (store step 8 meters the limiter input so the 4.3 refusal is unchanged, dead code, vector exponent, stale records), 14 rejected, none deferred; 5523e7b corrected two test inputs; ctest green, pytest 3965 pass; sprint-status.yaml review; not pushed"],
   ["2026-12-01","1dd4e73","4.5","Failing tests 54d3c85 (fresh QA agent); implementation in 6 commits (engine limiter and taps, tap dump, reference, assertion, CLI report, row cleared); ctest green, hash pins unchanged on the dev PC probe; pytest 3961 pass, 3 test-side failures held for a decision (a harness case in test_limiter.py, two usage-file tests that list the rows a render reads); not pushed"],
