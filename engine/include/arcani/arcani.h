@@ -89,13 +89,17 @@ typedef struct arc_taps {
   double* gamma_pac;
   double* stereo_bus;
   double* binaural_join; /* the engine output point */
-  double* master;        /* equals the render output */
+  double* master;        /* the master chain (limiter) output; equals the render output */
   /* Story 4.4 (docs/signal-spec.md, Gain ramps, Taps). The theta_reference
      and gamma_pac taps above are before each layer's gain. */
   double* theta_reference_gained; /* theta reference after its gain */
   double* gamma_pac_gained;       /* gamma PAC layer after its gain */
   double* binaural;               /* binaural layer before its gain, ear c in channel c */
   double* binaural_gained;        /* binaural layer after its gain (one gain for both ears) */
+  /* Story 4.5 (docs/signal-spec.md, Limiter, Taps). master above is the
+     limiter output and equals the render output. */
+  double* master_gained; /* the limiter input: (join * loudness gain) * master gain */
+  double* limiter_gain;  /* the limiter gain r, the same in both channels; 1.0 past the session end */
 } arc_taps;
 
 typedef struct arc_plan arc_plan;         /* opaque, immutable, reference-counted */

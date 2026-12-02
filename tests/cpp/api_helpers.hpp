@@ -139,12 +139,27 @@ concept HasGainTaps = requires(T t) {
   { t.binaural_gained } -> std::convertible_to<double*>;
 };
 
+// Story 4.5 (docs/signal-spec.md, Limiter, Taps): arc_taps gains two taps
+// after binaural_gained, the limiter input (master_gained) and the limiter
+// gain (limiter_gain, r in both channels). Reached through this concept, so
+// the suite builds before they exist.
+template <class T>
+concept HasLimiterTaps = requires(T t) {
+  { t.master_gained } -> std::convertible_to<double*>;
+  { t.limiter_gain } -> std::convertible_to<double*>;
+};
+
+inline constexpr const char* kNoLimiterTaps =
+    "not implemented: arc_taps has no master_gained, limiter_gain (Story 4.5)";
+
 // One buffer per tap, each interleaved stereo over the same frames as the
-// render output. The four Story 4.4 buffers are wired only once arc_taps
-// has their members; until then they keep their sentinel.
+// render output. The four Story 4.4 buffers and the two Story 4.5 buffers
+// are wired only once arc_taps has their members; until then they keep
+// their sentinel.
 struct TapBuffers {
   std::vector<double> theta_reference, gamma_pac, stereo_bus, binaural_join, master;
   std::vector<double> theta_gained, gamma_gained, binaural, binaural_gained;  // Story 4.4
+  std::vector<double> master_gained, limiter_gain;                            // Story 4.5
 
   explicit TapBuffers(std::size_t frames)
       : theta_reference(2 * frames, -7.0),
@@ -155,7 +170,9 @@ struct TapBuffers {
         theta_gained(2 * frames, -7.0),
         gamma_gained(2 * frames, -7.0),
         binaural(2 * frames, -7.0),
-        binaural_gained(2 * frames, -7.0) {}
+        binaural_gained(2 * frames, -7.0),
+        master_gained(2 * frames, -7.0),
+        limiter_gain(2 * frames, -7.0) {}
 
   arc_taps taps() { return make_taps<arc_taps>(); }
 
@@ -172,6 +189,10 @@ struct TapBuffers {
       t.gamma_pac_gained = gamma_gained.data();
       t.binaural = binaural.data();
       t.binaural_gained = binaural_gained.data();
+    }
+    if constexpr (HasLimiterTaps<T>) {
+      t.master_gained = master_gained.data();
+      t.limiter_gain = limiter_gain.data();
     }
     return t;
   }

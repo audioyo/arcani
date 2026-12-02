@@ -334,6 +334,38 @@ Assertion true_peak_assertion(const arcani::test::tables::Row& row, double linea
   return a;
 }
 
+std::uint64_t limiter_reduced_samples(std::span<const double> out, std::span<const double> master_gained,
+                                      std::span<const double> limiter_gain) noexcept {
+  if (out.size() != master_gained.size() || out.size() != limiter_gain.size()) {
+    std::size_t most = out.size();
+    most = master_gained.size() > most ? master_gained.size() : most;
+    most = limiter_gain.size() > most ? limiter_gain.size() : most;
+    return most;
+  }
+  std::uint64_t count = 0;
+  for (std::size_t k = 0; k < out.size(); ++k) {
+    std::uint64_t a = 0;
+    std::uint64_t b = 0;
+    std::memcpy(&a, &out[k], sizeof a);
+    std::memcpy(&b, &master_gained[k], sizeof b);
+    if (limiter_gain[k] != 1.0 || a != b) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+Assertion limiter_idle_assertion(const arcani::test::tables::Row& row, std::uint64_t count) {
+  Assertion a;
+  a.name = "limiter_idle";
+  a.row = row.id;
+  a.threshold = row.value();
+  a.unit = row.unit;
+  a.measured = static_cast<double>(count);
+  a.result = static_cast<double>(count) <= a.threshold ? Result::pass : Result::fail;
+  return a;
+}
+
 int assertions_exit_code(const std::vector<Assertion>& assertions) noexcept {
   for (const Assertion& a : assertions) {
     if (a.result == Result::fail) {

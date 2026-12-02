@@ -19,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -170,6 +171,10 @@ struct GainSchedule {
   std::array<GainRamp, kMaxGainRamps> ramps{};
 };
 
+// Limiter, Ceiling (Story 4.5): C, the binary64 nearest 10^(-1/20), -1 dBFS
+// sample peak, the -1 of row true-peak; tests cross-check it against the row.
+inline constexpr double kLimiterCeiling = 0x1.c8520affa0a4bp-1;
+
 // Gain ramps, Law: the gain at frame n, by exact integer comparisons.
 double gain_at(const GainSchedule& s, std::uint64_t n) noexcept;
 
@@ -201,6 +206,10 @@ struct Plan {
   GainSchedule gamma_gain;
   GainSchedule binaural_gain;
   GainSchedule master_ramp;
+  // Story 4.5 (docs/signal-spec.md, Limiter): the limiter ceiling C,
+  // kLimiterCeiling in final mode and +infinity in measure mode, so the
+  // render path has no mode branch.
+  double limiter_ceiling = std::numeric_limits<double>::infinity();
 };
 
 struct CompileResult {

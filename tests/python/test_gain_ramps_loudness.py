@@ -29,7 +29,11 @@ Checks:
 
 Cost: each WAV and dump is deleted as soon as it is read; the 20 min
 fixtures are read through windows, the superseded window through one
-output-only dump read with np.memmap (44.1 kHz only).
+output-only dump of frames [0, O + B) alone (Story 4.5: --output-only
+FRAMES), read with np.memmap (44.1 kHz only). That one dump also gives the
+Python window reading of gain-ramp-in-loop.json at 44.1 kHz, so the module
+renders that fixture's frames once in the tap dump, not twice (Story 4.5,
+decision 8).
 """
 
 import json
@@ -69,6 +73,38 @@ def report_of(render, recipe, fs, out_dir, extra=()):
     return r, wav, out_dir / "x.report.json"
 
 
+LOOP_DUMP_KEY = (gc.constants()["loop_window_fixture"], SAMPLE_RATES[0])
+
+
+@pytest.fixture(scope="module")
+def loop_dump(tapdump, tmp_path_factory):
+    """A function returning the readings of the one output-only dump of
+    frames [0, O + B) of the loop window fixture at the first rate: the body
+    [O, O + B) as an array and the Python meter's readings of the body, of
+    [0, O + B), and of [0, B). The dump is made on the first call only, so a
+    worker that runs neither caller never makes it."""
+    cache = {}
+
+    def readings():
+        if not cache:
+            meter = lc.meter()
+            fixture, fs = LOOP_DUMP_KEY
+            v = gc.window(fixture, fs)
+            o, b, end = int(v["start_frame"]), int(v["body_frames"]), int(v["end_frame"])
+            assert v["looping"] == "yes" and o > 0 and o + b <= end
+            out_dir = tmp_path_factory.mktemp("loop-dump")
+            path = lc.tapdump(tapdump, gc.FIXTURES_VALID / fixture, fs, out_dir, frames=o + b)
+            with lc.f64_frames(path, frames=o + b) as mm:
+                body = np.array(mm[o:o + b])
+                superseded = meter.integrated_lufs(mm[0:o + b], fs)
+                first = meter.integrated_lufs(mm[0:b], fs)
+            cache.update({"fs": fs, "fixture": fixture, "body": body, "window": meter.integrated_lufs(body, fs),
+                          "superseded": superseded, "first": first})
+        return cache
+
+    return readings
+
+
 def python_window(meter, tapdump_exe, recipe, fs, start, frames, out_dir):
     path = lc.tapdump(tapdump_exe, recipe, fs, out_dir, window=(start, frames))
     with lc.f64_frames(path, frames=frames) as mm:
@@ -76,7 +112,7 @@ def python_window(meter, tapdump_exe, recipe, fs, start, frames, out_dir):
 
 
 @pytest.mark.parametrize("fixture,fs", CASES)
-def test_both_meters_agree_on_every_gain_fixture_window(render, tapdump, tmp_path, fixture, fs):
+def test_both_meters_agree_on_every_gain_fixture_window(render, tapdump, loop_dump, tmp_path, fixture, fs):
     meter = lc.meter()
     v = gc.window(fixture, fs)
     recipe = gc.FIXTURES_VALID / fixture
@@ -92,7 +128,11 @@ def test_both_meters_agree_on_every_gain_fixture_window(render, tapdump, tmp_pat
     assert member["window_repeats"] == int(v["repeats"])
     assert member["window_frames"] == int(v["window_frames"])
     assert int(v["repeats"]) == 1
-    py = python_window(meter, tapdump, recipe, fs, int(v["start_frame"]), int(v["body_frames"]), tmp_path / "dump")
+    if (fixture, fs) == LOOP_DUMP_KEY:
+        py = loop_dump()["window"]   # the same frames [O, O + B), read from the module's one dump
+    else:
+        py = python_window(meter, tapdump, recipe, fs, int(v["start_frame"]), int(v["body_frames"]),
+                           tmp_path / "dump")
     tol = lc.agreement_lu()
     assert lc.agreement_problems(member["window_lufs_i"], py, tol) == [], (member, py)
     assert lc.agreement_problems(member["window_lufs_i"] + DOCTOR_LU, py, tol)
@@ -120,6 +160,8 @@ def test_stored_10_min_ramp_fixture_passes_loudness_in_final_mode(render, tmp_pa
     assert member["window_start_frame"] == int(v["start_frame"]) == lc.seconds_to_samples(600, fs)
     assert member["window_body_frames"] == int(v["body_frames"]) == lc.seconds_to_samples(120, fs)
     by_name = {a["name"]: a for a in report["assertions"]}
+    # Story 4.5: limiter_idle right after render speed; the stored copy is idle.
+    assert common.limiter_idle_problems(report) == []
     tol = lc.tolerance_lu()
     target = float(stored["loudness_target_lufs"])
     assert by_name["loudness"]["result"] == "pass", by_name["loudness"]
@@ -130,21 +172,13 @@ def test_stored_10_min_ramp_fixture_passes_loudness_in_final_mode(render, tmp_pa
     assert member["whole_lufs_i"] < member["window_lufs_i"], member
 
 
-def test_superseded_window_must_fail_and_the_window_starts_at_O(tapdump, tmp_path):
+def test_superseded_window_must_fail_and_the_window_starts_at_O(loop_dump):
     meter = lc.meter()
-    fs = SAMPLE_RATES[0]
-    fixture = gc.constants()["loop_window_fixture"]
-    recipe = gc.FIXTURES_VALID / fixture
-    target = float(gc.load_recipe(fixture)["loudness_target_lufs"])
-    v = gc.window(fixture, fs)
-    o, b, end = int(v["start_frame"]), int(v["body_frames"]), int(v["end_frame"])
-    assert v["looping"] == "yes" and o > 0
-    path = lc.tapdump(tapdump, recipe, fs, tmp_path / "dump")
-    with lc.f64_frames(path, frames=end) as mm:
-        body = np.array(mm[o:o + b])
-        superseded = meter.integrated_lufs(mm[0:o + b], fs)
-        first = meter.integrated_lufs(mm[0:b], fs)
-    window = meter.integrated_lufs(body, fs)
+    loop_dump = loop_dump()
+    fs = loop_dump["fs"]
+    target = float(gc.load_recipe(loop_dump["fixture"])["loudness_target_lufs"])
+    body, window = loop_dump["body"], loop_dump["window"]
+    superseded, first = loop_dump["superseded"], loop_dump["first"]
     tol = lc.tolerance_lu()
     # The gain from the body window plays the body at the target.
     good = 10.0 ** ((target - window) / 20.0)

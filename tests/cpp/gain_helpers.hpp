@@ -64,6 +64,25 @@ void set_gain_taps(T& t, double* theta_gained, double* gamma_gained, double* bin
   }
 }
 
+// Story 4.5 (docs/signal-spec.md, Limiter, Taps): the limiter input and the
+// limiter gain after binaural_gained, through the concept HasLimiterTaps.
+using arcani::test::api::HasLimiterTaps;  // api_helpers.hpp
+
+inline constexpr bool kHaveLimiterTaps = HasLimiterTaps<arc_taps>;
+
+// Sets the two Story 4.5 taps; a no-op before they exist.
+template <class T>
+void set_limiter_taps(T& t, double* master_gained, double* limiter_gain) {
+  if constexpr (HasLimiterTaps<T>) {
+    t.master_gained = master_gained;
+    t.limiter_gain = limiter_gain;
+  } else {
+    (void)t;
+    (void)master_gained;
+    (void)limiter_gain;
+  }
+}
+
 // ------------------------------------------------------------ the ramp API
 
 struct GainRampRead {

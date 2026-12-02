@@ -973,7 +973,7 @@ So that every render is exactly the sound the recipe describes, with no hidden g
 **Given** a must-fail recipe whose stored gain is raised far enough to drive the limiter
 **When** it is rendered
 **Then** the limiter idle assertion fails
-**And** the limiter applies the same gain reduction to both channels on every sample, and muted-ear binaural isolation after the master chain is still at least 60 dB
+**And** the limiter applies the same gain reduction to both channels on every sample; muted-ear binaural isolation after the master chain is at least 60 dB while the limiter is idle, and the must-fail shows it drops while the limiter acts (Audio, 2026-12-01, Story 4.5 decision 9)
 
 **Given** the must-fail limiter render
 **When** compared with the reference

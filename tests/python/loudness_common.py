@@ -283,13 +283,20 @@ def f64_frames(path, frames=None):
         unlink(path)
 
 
-def tapdump(tapdump_exe, recipe, fs, out_dir, window=None, timeout=900):
+def tapdump(tapdump_exe, recipe, fs, out_dir, window=None, frames=None, timeout=900):
     """Runs arcani-tapdump RECIPE fs out_dir --output-only, or with
+    frames=F --output-only F (frames [0, F) only; Story 4.5), or with
     window=(start, frames) --window START FRAMES; returns the out.f64 path."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     args = [recipe, fs, out_dir]
-    args += ["--output-only"] if window is None else ["--window", window[0], window[1]]
+    if window is not None:
+        assert frames is None, "window and frames are exclusive"
+        args += ["--window", window[0], window[1]]
+    elif frames is not None:
+        args += ["--output-only", int(frames)]
+    else:
+        args += ["--output-only"]
     r = common.run(tapdump_exe, args, timeout=timeout)
     assert r.returncode == 0, r.stdout + r.stderr
     path = out_dir / "out.f64"

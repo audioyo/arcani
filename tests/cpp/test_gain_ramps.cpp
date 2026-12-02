@@ -148,6 +148,14 @@ std::size_t per_sample_mismatches(const Window& w, const gain::FixtureSchedules&
       bad += bits(t.binaural_join[k]) != bits(t.stereo_bus[k] + t.binaural_gained[k]);
       bad += bits(t.master[k]) != bits((t.binaural_join[k] * g) * gM);
       bad += bits(w.out[k]) != bits(t.master[k]);
+      // Story 4.5 (Limiter, Taps): the limiter input is (join * g) * gM and,
+      // idle, equals the output, with r exactly 1.0. Checked once arc_taps
+      // has the two taps (test_limiter.cpp fails until then).
+      if constexpr (gain::kHaveLimiterTaps) {
+        bad += bits(t.master_gained[k]) != bits((t.binaural_join[k] * g) * gM);
+        bad += bits(w.out[k]) != bits(t.master_gained[k]);
+        bad += bits(t.limiter_gain[k]) != bits(1.0);
+      }
     }
   }
   return bad;
@@ -561,7 +569,8 @@ TEST_CASE("arc_taps: the four Story 4.4 taps follow master in order", "[gain-ram
   for (std::size_t i = 1; i < off.size(); ++i) {
     CHECK(off[i] == off[i - 1] + static_cast<std::ptrdiff_t>(sizeof(double*)));
   }
-  CHECK(sizeof(arc_taps) == 9 * sizeof(double*));
+  // Story 4.5 adds two taps after these nine; test_limiter.cpp checks the
+  // size of arc_taps.
 }
 
 TEST_CASE("unity schedule: the output equals the render without gain; every after-gain tap equals its partner",

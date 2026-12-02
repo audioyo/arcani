@@ -7,9 +7,11 @@ approximation.
 
 render(recipe_path, fs, frames=None, start=0, mode="measure") reads the recipe JSON with the
 standard library and returns a dict with the keys "output", "theta",
-"gamma", "bus", "join", "master", and (Story 4.4) "theta_gained",
+"gamma", "bus", "join", "master", (Story 4.4) "theta_gained",
 "gamma_gained", "binaural", and "binaural_gained" (theta and gamma are
-before each layer's gain). Each value is a 1-D C-contiguous
+before each layer's gain), and (Story 4.5) "master_gained" (the limiter
+input) and "limiter_gain" (the limiter gain r, both channels; 1.0 at every
+window frame at or past N, where every other key is +0.0). Each value is a 1-D C-contiguous
 float64 array of 2 * T samples, interleaved stereo (left, right per frame),
 for the frames [start, start + T), where T is `frames` when given and else
 max(N - start, 0), N = seconds_to_samples(length_s, fs). Every sample at
@@ -34,8 +36,9 @@ For 0 <= n < N and each channel c, in the spec's order:
     bin[c][n]    = binaural.render(...)[c][n]   ear c (left, right)
     bin_g[c][n]  = bin[c][n] * gB[n]          one gain for both ears
     join[c][n]   = bus[c][n] + bin_g[c][n]
-    master[c][n] = (join[c][n] * g) * gM[n]
-    out[c][n]    = master[c][n]
+    master_g     = (join[c][n] * g) * gM[n]   the limiter input
+    r[n]         = limiter.apply(...)          Story 4.5: one r per frame from both channels
+    out[c][n]    = master_g * r[n]             master and output are the limiter output
 
 with g = 1.0 in mode "measure" (the default) and, in mode "final" (Story
 4.2; docs/signal-spec.md, Loudness gain, Linear gain), the linear gain of the
@@ -66,10 +69,10 @@ from fractions import Fraction
 
 import numpy as np
 
-from . import binaural as binaural_layer, gain as gain_layer, gamma as gamma_layer, ideal, theta as theta_layer
+from . import binaural as binaural_layer, gain as gain_layer, gamma as gamma_layer, ideal, limiter, theta as theta_layer
 
 KEYS = ("output", "theta", "gamma", "bus", "join", "master", "theta_gained", "gamma_gained", "binaural",
-        "binaural_gained")
+        "binaural_gained", "master_gained", "limiter_gain")
 MODES = ("measure", "final")
 GAIN_STEP = float.fromhex("0x1.004b7e9b5ce5dp+0")  # the binary64 nearest 10^(1/2000)
 
@@ -176,12 +179,20 @@ def render(recipe_path, fs, frames=None, start=0, mode="measure"):
         joins.append(join_c)
         masters.append((join_c * g) * g_master)
 
+    # Story 4.5 (Limiter): one r per frame from both limiter inputs, final
+    # mode only; past the session end r is 1.0 (the law on silence).
+    out_l, out_r, r = limiter.apply(masters[0], masters[1], mode == "final")
+    r_full = np.ones(total, dtype=np.float64)
+    r_full[:r.size] = r
+
     out = {
         "theta": _interleave(theta, theta, total),
         "gamma": _interleave(gamma, gamma, total),
         "bus": _interleave(bus, bus, total),
         "join": _interleave(joins[0], joins[1], total),
-        "master": _interleave(masters[0], masters[1], total),
+        "master_gained": _interleave(masters[0], masters[1], total),
+        "master": _interleave(out_l, out_r, total),
+        "limiter_gain": _interleave(r_full, r_full, total),
         "theta_gained": _interleave(theta_g, theta_g, total),
         "gamma_gained": _interleave(gamma_g, gamma_g, total),
         "binaural": _interleave(ears[0], ears[1], total),

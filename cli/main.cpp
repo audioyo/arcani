@@ -25,7 +25,13 @@
 // Every final-mode render (Story 4.3; docs/signal-spec.md, True peak)
 // meters the 24-bit samples it writes with the BS.1770 Annex 2 true-peak
 // meter and adds the report member "true_peak" and the assertion true_peak
-// (row true-peak), the last one. Measure-mode reports are unchanged.
+// (row true-peak), the last one.
+//
+// Every render (Story 4.5; docs/signal-spec.md, Limiter, Report) requests
+// the limiter input and limiter gain taps with each block, counts the
+// samples with gain reduction before the preview gain and 24-bit rounding,
+// and adds the assertion limiter_idle (row limiter-idle) right after render
+// speed, in both modes.
 //
 // --store-gain (Story 4.2; docs/signal-spec.md, Loudness gain, Store)
 // compiles RECIPE in measure mode, renders only the loudness window,
@@ -453,8 +459,14 @@ int run_store(const Args& args) {
 
   // 8. True peak (Story 4.3): the whole session in final mode with the new
   // gain, rounded to 24 bits, against row true-peak. Nothing is written when
-  // it is above the ceiling.
+  // it is above the ceiling. Story 4.5: it meters the limiter input
+  // (master_gained), the unlimited signal, so the limiter cannot hide an
+  // overshoot from the refusal.
   {
+    std::vector<double> limiter_input(kBlockFrames * 2);
+    arc_taps step_taps;
+    std::memset(&step_taps, 0, sizeof step_taps);
+    step_taps.master_gained = limiter_input.data();
     RendererHandle final_renderer;
     if (arc_renderer_create(check.plan, &final_renderer.renderer, &error) != ARC_OK) {
       return file_error(std::string("renderer creation failed: rule=") + error.rule);
@@ -464,11 +476,11 @@ int run_store(const Args& args) {
     for (std::uint64_t done = 0; done < final_frames;) {
       const std::uint64_t left = final_frames - done;
       const std::size_t n = left < kBlockFrames ? static_cast<std::size_t>(left) : kBlockFrames;
-      if (arc_render(final_renderer.renderer, samples.data(), n, nullptr, &error) != ARC_OK) {
+      if (arc_render(final_renderer.renderer, samples.data(), n, &step_taps, &error) != ARC_OK) {
         return file_error(std::string("render failed: rule=") + error.rule);
       }
       for (std::size_t i = 0; i < n; ++i) {
-        true_peak.add(cli::quantize_24(samples[2 * i]), cli::quantize_24(samples[2 * i + 1]));
+        true_peak.add(cli::quantize_24(limiter_input[2 * i]), cli::quantize_24(limiter_input[2 * i + 1]));
       }
       done += n;
     }
@@ -504,6 +516,8 @@ int run(const Args& args) {
   const std::string report_path = args.report ? *args.report : default_report_path(args.out);
   // Read before any output is opened, so a missing table writes nothing.
   const arcani::test::tables::Row& speed_row = arcani::test::tables::row("render-speed");
+  // Story 4.5: the limiter idle row, read before any output is opened.
+  const arcani::test::tables::Row& limiter_row = arcani::test::tables::row("limiter-idle");
   // Story 3.3: the preview rows, read and checked before anything is opened,
   // so a table error (a TableError, exit 3 through main) writes nothing.
   std::optional<cli::PreviewRows> preview_rows;
@@ -644,6 +658,14 @@ int run(const Args& args) {
     return file_error("cannot write " + partial);
   }
   std::vector<double> samples(kBlockFrames * 2);
+  // Story 4.5: the limiter input and limiter gain of every block.
+  std::vector<double> limiter_input(kBlockFrames * 2);
+  std::vector<double> limiter_gain(kBlockFrames * 2);
+  arc_taps limiter_taps;
+  std::memset(&limiter_taps, 0, sizeof limiter_taps);
+  limiter_taps.master_gained = limiter_input.data();
+  limiter_taps.limiter_gain = limiter_gain.data();
+  std::uint64_t reduced_samples = 0;
   std::vector<std::uint8_t> bytes;
   bytes.reserve(samples.size() * 3);
   // Story 4.3: every sample written, after 24-bit rounding, in final mode.
@@ -656,11 +678,14 @@ int run(const Args& args) {
     const std::uint64_t left = out_frames - done;
     const std::size_t n = left < kBlockFrames ? static_cast<std::size_t>(left) : kBlockFrames;
     const auto start = std::chrono::steady_clock::now();
-    const arc_status s = arc_render(renderer.renderer, samples.data(), n, nullptr, &error);
+    const arc_status s = arc_render(renderer.renderer, samples.data(), n, &limiter_taps, &error);
     render_time += std::chrono::steady_clock::now() - start;
     if (s != ARC_OK) {
       return file_error(std::string("render failed: rule=") + error.rule);
     }
+    reduced_samples += cli::limiter_reduced_samples(std::span<const double>(samples.data(), n * 2),
+                                                    std::span<const double>(limiter_input.data(), n * 2),
+                                                    std::span<const double>(limiter_gain.data(), n * 2));
     if (whole_meter) {
       whole_meter->add(std::span<const double>(samples.data(), n * 2));
     }
@@ -758,6 +783,8 @@ int run(const Args& args) {
   report.assertions.push_back(cli::render_speed(
       speed_row, out_frames, args.rate, cli::elapsed_seconds(render_time),
       cli::is_reference_machine(std::getenv("ARCANI_REFERENCE_MACHINE"))));
+  // Story 4.5: the limiter idle check, right after render speed, both modes.
+  report.assertions.push_back(cli::limiter_idle_assertion(limiter_row, reduced_samples));
   // Story 4.2: in final mode, the loudness checks against the recipe target.
   if (tolerance_row != nullptr && loudness) {
     const std::optional<double> target = cli::top_level_number(*text, "loudness_target_lufs");

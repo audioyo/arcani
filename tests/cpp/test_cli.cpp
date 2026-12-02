@@ -293,6 +293,47 @@ void require_wav(const fs::path& wav, const Expected& want, std::uint32_t rate) 
   CHECK(std::equal(want.data.begin(), want.data.end(), bytes->begin() + static_cast<std::ptrdiff_t>(header.size())));
 }
 
+// Story 4.5 (docs/signal-spec.md, Limiter, Report): every report, in both
+// modes and with any options, has the assertion limiter_idle right after
+// render speed: row limiter-idle, threshold and unit from the row, measured
+// the count of samples with gain reduction, pass when at most the row
+// value, note empty. Returns the assertion.
+const json::Value& limiter_assertion(const json::Value& report) {
+  namespace spec = arcani::test::spec;
+  const auto& list = report.find("assertions")->array();
+  REQUIRE(list.size() >= 2);
+  CHECK(list[0].find("name")->string() == "render speed");
+  const json::Value& a = list[1];
+  const tables::Row& row = tables::row(spec::kLimiter_row);
+  CHECK(row.unit == spec::kLimiter_unit);
+  CHECK(a.find("name")->string() == spec::kLimiter_assertion);
+  CHECK(a.find("row")->string() == row.id);
+  CHECK(a.find("threshold")->number() == row.value());
+  CHECK(a.find("unit")->string() == row.unit);
+  REQUIRE(a.find("measured")->kind() == json::Kind::Number);
+  const double measured = a.find("measured")->number();
+  CHECK(measured >= 0.0);
+  CHECK(std::floor(measured) == measured);
+  CHECK(a.find("note")->string().empty());
+  CHECK((a.find("result")->string() == "pass") == (measured <= row.value()));
+  return a;
+}
+
+// The limiter_idle assertion with the wanted result; measured 0 on a pass,
+// above 0 on a fail. Returns measured.
+double check_limiter_idle(const json::Value& report, const std::string& want_result) {
+  const json::Value& a = limiter_assertion(report);
+  CHECK(a.find("result")->string() == want_result);
+  const json::Value* m = a.find("measured");
+  REQUIRE(m->kind() == json::Kind::Number);
+  if (want_result == "pass") {
+    CHECK(m->number() == 0.0);
+  } else {
+    CHECK(m->number() > 0.0);
+  }
+  return m->number();
+}
+
 json::Value require_report(const fs::path& report) {
   INFO("report " << report.string());
   REQUIRE(fs::exists(report));
@@ -301,6 +342,7 @@ json::Value require_report(const fs::path& report) {
     UNSCOPED_INFO("report problem: " << p);
   }
   REQUIRE(h::report_problems(v).empty());
+  limiter_assertion(v);
   return v;
 }
 
@@ -321,20 +363,22 @@ void check_report_members(const json::Value& v, const std::string& fixture, cons
   CHECK(key.find("sample_rate")->number() == static_cast<double>(rate));
   const auto& list = v.find("assertions")->array();
   // Story 4.3: a final-mode render adds the true_peak member and, last, the
-  // true_peak assertion; a measure-mode report has neither.
+  // true_peak assertion; a measure-mode report has neither. Story 4.5:
+  // limiter_idle follows render speed in both modes and passes.
   if (mode == "final") {
     CHECK(v.find("true_peak") != nullptr);
-    REQUIRE(list.size() == 2);
-    CHECK(list[1].find("name")->string() == "true_peak");
+    REQUIRE(list.size() == 3);
+    CHECK(list[2].find("name")->string() == "true_peak");
   } else {
     CHECK(v.find("true_peak") == nullptr);
-    REQUIRE(list.size() == 1);
+    REQUIRE(list.size() == 2);
   }
   const tables::Row& row = tables::row("render-speed");
   CHECK(list[0].find("name")->string() == "render speed");
   CHECK(list[0].find("row")->string() == row.id);
   CHECK(list[0].find("threshold")->number() == row.value());
   CHECK(list[0].find("unit")->string() == row.unit);
+  check_limiter_idle(v, "pass");
 }
 
 // Story 4.3 (docs/signal-spec.md, True peak, Report): the true_peak member
@@ -634,6 +678,75 @@ TEST_CASE("final render must-fail: the 1 s final fixture at -6.50 dB fails true_
     const double db = check_true_peak(report, "fail", &samples);
     CHECK(db > tables::row("true-peak").value());
     CHECK(speed(report).find("result")->string() != "fail");
+    // Story 4.5 decision 7: the copy peaks near -0.48 dBFS before the
+    // limiter, so the limiter acts and limiter_idle fails too; the clamped
+    // peaks still overshoot between samples, so true_peak still fails.
+    check_limiter_idle(report, "fail");
+    std::vector<std::string> failed;
+    for (const json::Value& a : report.find("assertions")->array()) {
+      if (a.find("result")->string() == "fail") {
+        failed.push_back(a.find("name")->string());
+      }
+    }
+    CHECK(failed == std::vector<std::string>{arcani::test::spec::kLimiter_assertion, "true_peak"});
+  }
+}
+
+// Story 4.5 decision 6 (docs/signal-spec.md, Limiter, Must-fail): the final
+// fixture with its stored gain replaced in the harness by 0.00 dB peaks near
+// +6 dBFS before the limiter. In final mode the limiter acts: limiter_idle
+// fails with the count of reduced samples, exit 4, and the WAV is the engine
+// output. In measure mode the same copy is idle and passes.
+TEST_CASE("final render must-fail: the 1 s final fixture at 0.00 dB fails limiter_idle, exit 4",
+          "[cli][limiter][mustfail]") {
+  namespace api = arcani::test::api;
+  namespace spec = arcani::test::spec;
+  ScopedEnv env(kEnv, nullptr);
+  std::string text = api::valid(spec::kLimiter_must_fail_fixture);
+  REQUIRE(arcani::test::loudness::replace_member_value(text, "loudness_gain_db", spec::kLimiter_must_fail_gain));
+  for (const std::uint32_t rate : spec::sample_rates()) {
+    INFO("rate " << rate);
+    const fs::path dir = case_dir("limiter-must-fail-" + std::to_string(rate));
+    const fs::path recipe = dir / "loud.json";
+    write_text(recipe, text);
+    const fs::path wav = dir / "x.wav";
+    const RunResult r =
+        run_cli({recipe.string(), "--out", wav.string(), "--rate", std::to_string(rate), "--mode", "final"});
+    INFO("stdout: " << r.out << "\nstderr: " << r.err);
+    REQUIRE(r.exit_code == 4);
+    const Expected want = engine_render(text, ARC_MODE_FINAL, rate);
+    require_wav(wav, want, rate);
+    fs::remove(wav);
+    const json::Value report = require_report(dir / "x.report.json");
+    const double measured = check_limiter_idle(report, "fail");
+    CHECK(report.find("assertions")->array().back().find("name")->string() == "true_peak");
+    // The count is the engine's own: samples whose r is not 1.0 or whose
+    // output is not the limiter input, from the taps of the same render.
+    if (!api::HasLimiterTaps<arc_taps>) {
+      FAIL(api::kNoLimiterTaps);
+    }
+    api::PlanPtr plan = api::compile_ok(text, api::options(ARC_MODE_FINAL, rate));
+    const auto frames = static_cast<std::size_t>(arc_plan_frame_count(plan.get()));
+    api::RendererPtr renderer = api::renderer(plan.get());
+    api::TapBuffers taps(frames);
+    const arc_taps t = taps.taps();
+    const std::vector<double> out = api::render(renderer.get(), frames, &t);
+    double count = 0.0;
+    for (std::size_t k = 0; k < out.size(); ++k) {
+      if (api::bits(taps.limiter_gain[k]) != api::bits(1.0) || api::bits(out[k]) != api::bits(taps.master_gained[k])) {
+        count += 1.0;
+      }
+    }
+    CHECK(measured == count);
+    // The same copy in measure mode is idle.
+    const fs::path mdir = case_dir("limiter-must-fail-measure-" + std::to_string(rate));
+    const fs::path mwav = mdir / "x.wav";
+    const RunResult m = run_cli({recipe.string(), "--out", mwav.string(), "--rate", std::to_string(rate)});
+    INFO("stdout: " << m.out << "\nstderr: " << m.err);
+    REQUIRE(m.exit_code == 0);
+    require_wav(mwav, engine_render(text, ARC_MODE_MEASURE, rate), rate);
+    fs::remove(mwav);
+    check_report_members(require_report(mdir / "x.report.json"), "", text, rate, "measure", want.frames);
   }
 }
 
@@ -1752,12 +1865,14 @@ void check_final_loudness(const json::Value& report, double target, const std::s
   const tables::Row& row = tables::row("loudness-tolerance");
   REQUIRE(row.unit == "LU");
   const auto& list = report.find("assertions")->array();
-  REQUIRE(list.size() == 4);
+  REQUIRE(list.size() == 5);
   CHECK(list[0].find("name")->string() == "render speed");
-  CHECK(list[1].find("name")->string() == "loudness");
-  CHECK(list[2].find("name")->string() == "loudness_whole");
+  // Story 4.5: limiter_idle right after render speed, idle on every stored copy.
+  check_limiter_idle(report, "pass");
+  CHECK(list[2].find("name")->string() == "loudness");
+  CHECK(list[3].find("name")->string() == "loudness_whole");
   // Story 4.3: true_peak is the last assertion of every final render.
-  CHECK(list[3].find("name")->string() == "true_peak");
+  CHECK(list[4].find("name")->string() == "true_peak");
   const json::Value* l = report.find("loudness");
   REQUIRE(l != nullptr);
   REQUIRE(l->find("window_lufs_i")->kind() == json::Kind::Number);
@@ -1769,7 +1884,7 @@ void check_final_loudness(const json::Value& report, double target, const std::s
     double measured;
     const std::string& result;
   };
-  for (const Want& w : {Want{list[1], window - target, want_loudness}, Want{list[2], whole - target, want_whole}}) {
+  for (const Want& w : {Want{list[2], window - target, want_loudness}, Want{list[3], whole - target, want_whole}}) {
     INFO("assertion " << w.a.find("name")->string());
     CHECK(w.a.find("row")->string() == row.id);
     CHECK(w.a.find("threshold")->number() == row.value());
@@ -1920,8 +2035,9 @@ TEST_CASE("--store-gain reads the window_lufs_i of a measure-mode --loudness ren
     fs::remove(wav);
     const json::Value report = require_report(dir / "m.report.json");
     const auto& list = report.find("assertions")->array();
-    REQUIRE(list.size() == 1);
+    REQUIRE(list.size() == 2);
     CHECK(list[0].find("name")->string() == "render speed");
+    check_limiter_idle(report, "pass");
     CHECK(assertion_named(report, "loudness") == nullptr);
     CHECK(assertion_named(report, "loudness_whole") == nullptr);
     const double window = report.find("loudness")->find("window_lufs_i")->number();

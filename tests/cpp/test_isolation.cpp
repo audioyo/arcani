@@ -34,6 +34,12 @@
 // -89, -60 dB). The new pieces are reached through a lookup probe and
 // requires-expressions, so the suite builds before they exist.
 //
+// Story 4.5 (decision 9): final-mode muted renders. The committed final
+// fixture is idle and keeps the master row; the limiter must-fail copy (its
+// stored gain replaced by 0.00 in the harness) drives the limiter, whose one
+// gain per frame carries the active ear into the muted channel, so the
+// master row fails there while the limiter input still passes it.
+//
 // Engine renders: binaural-beat-0, -6, -29 (bin mode at the active carrier)
 // and binaural-cycle-sleep (band mode: the active right ear spans f_C - s to
 // f_C + s, the active left ear its own carrier) at both rates pass both rows;
@@ -324,6 +330,8 @@ TEST_CASE("assertion fails as silent when the active carrier measures zero", "[i
 #ifdef ARC_ERROR_FIELD_BYTES
 
 #include "api_helpers.hpp"
+#include "loudness_gain_helpers.hpp"
+#include "spec_tables.hpp"
 
 namespace api = arcani::test::api;
 
@@ -550,6 +558,110 @@ TEST_CASE("isolation: 0.1 % crosstalk on the beat rate cycle fixture fails the e
       CHECK_FALSE(engine.silent);
       CHECK_FALSE(engine.pass);
       CHECK(std::fabs(engine.measured_db - -60.0) <= kCalibrationToleranceDb);
+    }
+  }
+}
+
+// ------------------------------------------- the limiter (Story 4.5, decision 9)
+//
+// docs/signal-spec.md, Limiter, Isolation: binaural isolation after the
+// master chain (row binaural-isolation-master) holds while the limiter is
+// idle. The committed final fixture (stub-chain-1s-beat-6.json at its stored
+// -10.00 dB) is idle and passes with either ear muted. The must-fail copy
+// (the same fixture with loudness_gain_db replaced in the harness by
+// 0.00) drives the limiter: its one gain per frame, the same in both
+// channels, carries the active ear's waveform into the muted channel, so
+// the master row fails there (about -12.7 dB, design log (ggg)).
+
+namespace {
+
+struct FinalMutedRender {
+  std::vector<double> master;  // render output
+  api::TapBuffers taps{0};
+};
+
+FinalMutedRender render_final_muted(const std::string& text, std::uint32_t fs, arc_mute_ear mute) {
+  auto p = api::compile_ok(text, api::options(ARC_MODE_FINAL, fs, mute));
+  const auto frames = static_cast<std::size_t>(arc_plan_frame_count(p.get()));
+  auto r = api::renderer(p.get());
+  FinalMutedRender m;
+  m.taps = api::TapBuffers(frames);
+  const arc_taps t = m.taps.taps();
+  m.master = api::render(r.get(), frames, &t);
+  return m;
+}
+
+std::string limiter_must_fail_text() {
+  std::string text = api::valid(spec::kLimiter_must_fail_fixture);
+  REQUIRE(arcani::test::loudness::replace_member_value(text, "loudness_gain_db", spec::kLimiter_must_fail_gain));
+  return text;
+}
+
+// Frames whose limiter gain is below 1, and frames whose two channels hold
+// different limiter gains.
+std::pair<std::size_t, std::size_t> limiter_frames(const FinalMutedRender& m) {
+  std::size_t acting = 0;
+  std::size_t split = 0;
+  const auto& r = m.taps.limiter_gain;
+  for (std::size_t n = 0; 2 * n + 1 < r.size(); ++n) {
+    acting += r[2 * n] < 1.0 ? 1 : 0;
+    split += api::bits(r[2 * n]) != api::bits(r[2 * n + 1]) ? 1 : 0;
+  }
+  return {acting, split};
+}
+
+}  // namespace
+
+TEST_CASE("isolation: the idle final fixture keeps the master row with either ear muted",
+          "[isolation][engine][limiter]") {
+  if (!api::HasLimiterTaps<arc_taps>) {
+    FAIL(api::kNoLimiterTaps);
+  }
+  const std::string text = api::valid(spec::kLimiter_must_fail_fixture);
+  for (const std::uint32_t fs : {44100u, 48000u}) {
+    const auto& v = carriers(spec::kLimiter_must_fail_fixture, fs);
+    for (const arc_mute_ear mute : {ARC_MUTE_LEFT, ARC_MUTE_RIGHT}) {
+      const iso::Channel active = mute == ARC_MUTE_LEFT ? iso::Channel::Right : iso::Channel::Left;
+      const double carrier = active == iso::Channel::Left ? v.carrier_left_hz : v.carrier_right_hz;
+      INFO("final at " << fs << ", active " << iso::name(active) << " ear, carrier " << carrier << " Hz");
+      const FinalMutedRender m = render_final_muted(text, fs, mute);
+      const auto [acting, split] = limiter_frames(m);
+      CHECK(acting == 0);
+      CHECK(split == 0);
+      CHECK(api::same_bytes(m.master, m.taps.master_gained));
+      const iso::Verdict master = iso::judge(iso::measure(m.master, active, carrier, fs), kMasterRow);
+      INFO(iso::describe(master));
+      CHECK(master.pass);
+      CHECK(master.measured_db <= -spec::db_row(kMasterRow).value());
+    }
+  }
+}
+
+TEST_CASE("isolation must-fail: while the limiter acts the master row fails with either ear muted",
+          "[isolation][engine][limiter][mustfail]") {
+  if (!api::HasLimiterTaps<arc_taps>) {
+    FAIL(api::kNoLimiterTaps);
+  }
+  const std::string text = limiter_must_fail_text();
+  for (const std::uint32_t fs : {44100u, 48000u}) {
+    const auto& v = carriers(spec::kLimiter_must_fail_fixture, fs);
+    for (const arc_mute_ear mute : {ARC_MUTE_LEFT, ARC_MUTE_RIGHT}) {
+      const iso::Channel active = mute == ARC_MUTE_LEFT ? iso::Channel::Right : iso::Channel::Left;
+      const double carrier = active == iso::Channel::Left ? v.carrier_left_hz : v.carrier_right_hz;
+      INFO("0.00 dB copy at " << fs << ", active " << iso::name(active) << " ear, carrier " << carrier << " Hz");
+      const FinalMutedRender m = render_final_muted(text, fs, mute);
+      const auto [acting, split] = limiter_frames(m);
+      CHECK(acting > 0);
+      CHECK(split == 0);
+      // Before the limiter the muted channel holds no binaural carrier: the
+      // limiter input passes the master row, the limiter output fails it.
+      const iso::Verdict before = iso::judge(iso::measure(m.taps.master_gained, active, carrier, fs), kMasterRow);
+      const iso::Verdict master = iso::judge(iso::measure(m.master, active, carrier, fs), kMasterRow);
+      INFO(iso::describe(before));
+      INFO(iso::describe(master));
+      CHECK(before.pass);
+      CHECK_FALSE(master.silent);
+      CHECK_FALSE(master.pass);
     }
   }
 }

@@ -6,7 +6,7 @@ ARCANI_ROW_USAGE_INHERITED=1 for its children; a process that starts with
 ARCANI_ROW_USAGE_INHERITED set keeps the file and adds its ids to it.
 
 Runs the arcani-render already built by the platform preset
-(build/<preset>/cli/), which reads row `render-speed`. Skips when that binary
+(build/<preset>/cli/), which reads rows `render-speed` and `limiter-idle` (Story 4.5). Skips when that binary
 is missing, or when Windows application control blocks it (OSError winerror
 4551 or 1260).
 """
@@ -55,8 +55,8 @@ def render_with_usage(tmp_path, inherited):
 
 
 def test_first_process_truncates_the_usage_file(tmp_path):
-    assert render_with_usage(tmp_path, inherited=False) == ["render-speed"]
+    assert sorted(render_with_usage(tmp_path, inherited=False)) == ["limiter-idle", "render-speed"]
 
 
 def test_child_process_adds_to_the_usage_file(tmp_path):
-    assert sorted(render_with_usage(tmp_path, inherited=True)) == ["render-speed", "stale-id"]
+    assert sorted(render_with_usage(tmp_path, inherited=True)) == ["limiter-idle", "render-speed", "stale-id"]

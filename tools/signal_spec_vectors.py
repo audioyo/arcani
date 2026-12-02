@@ -1,4 +1,4 @@
-"""Writes the worked test vectors of docs/signal-spec.md: core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer and rate curve, loop, components, spacing, preview, gain ramps, loudness, loudness gain, true peak, 24-bit rounding.
+"""Writes the worked test vectors of docs/signal-spec.md: core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer and rate curve, loop, components, spacing, preview, gain ramps, limiter, loudness, loudness gain, true peak, 24-bit rounding.
 
 Usage:
   python tools/signal_spec_vectors.py            write tests/data/signal_spec_vectors.json
@@ -5551,6 +5551,113 @@ def gain_compile_rows():
     return rows
 
 
+# ------------------------------------------------------------ limiter (Story 4.5)
+
+LIMITER_ROW = "limiter-idle"            # thresholds row: 0 samples with gain reduction
+LIMITER_CEILING_ROW = TRUE_PEAK_ROW     # the -1 of row true-peak, read as a sample-peak ceiling
+LIMITER_CEILING_DB = TRUE_PEAK_CEILING_DBTP
+LIMITER_ASSERTION = "limiter_idle"
+LIMITER_UNIT = "samples with gain reduction"
+LIMITER_NEW_TAPS = ("master_gained", "limiter_gain")
+LIMITER_MUST_FAIL_GAIN = "0.00"         # Story 4.5 decision 6: stub-chain-1s-beat-6.json at 0.00 dB
+LIMITER_RAISED_GAIN = "-6.50"           # Story 4.5 decision 7: the true-peak must-fail copy
+
+
+def limiter_ceiling():
+    """C: the binary64 nearest 10^(-1/20), from 60-digit decimal arithmetic."""
+    with localcontext() as ctx:
+        ctx.prec = 60
+        c = Decimal(10) ** (Decimal(str(LIMITER_CEILING_DB)) / Decimal(20))
+    return float(c)
+
+
+def limiter_frame(mode, m_l, m_r):
+    """The spec's law for one frame (Limiter, Law), binary64 in its order."""
+    c = limiter_ceiling() if mode == "final" else math.inf
+    a_l, a_r = abs(m_l), abs(m_r)
+    p = a_l if a_l >= a_r else a_r
+    if p > c:
+        r = c / p
+        acts = True
+    else:
+        r = 1.0
+        acts = False
+    return c, p, acts, r, m_l * r, m_r * r
+
+
+def _limiter_overshoot_input():
+    """The first m = 1 + k * 2^-20 (k >= 1) whose clamped value m * (C / m) is above C."""
+    c = limiter_ceiling()
+    for k in range(1, 1 << 20):
+        m = 1.0 + k * 2.0 ** -20
+        if m * (c / m) > c:
+            return m
+    raise AssertionError("no overshoot input found")
+
+
+def limiter_case_inputs():
+    c = limiter_ceiling()
+    return (
+        ("idle", "final", 0.625, -0.3),
+        ("silence", "final", 0.0, 0.0),
+        ("negative_zero", "final", -0.0, 0.25),
+        ("tie", "final", c, -0.5),
+        ("tie_both", "final", -c, c),
+        ("one_ulp_above", "final", math.nextafter(c, math.inf), 0.125),
+        ("clamp_left", "final", 1.5, 0.5),
+        ("clamp_right", "final", 0.25, -1.25),
+        ("clamp_both", "final", -1.9, 2.0),
+        ("overshoot", "final", _limiter_overshoot_input(), 0.0),
+        ("measure_peak_2", "measure", 2.0, -1.0),
+        ("measure_silence", "measure", 0.0, 0.0),
+    )
+
+
+def _limiter_peak_vs_c(out_l, out_r, c):
+    q = max(abs(out_l), abs(out_r))
+    if q < c:
+        return "below"
+    if q == c:
+        return "equal"
+    # Positive finite binary64 values order as their bit patterns.
+    n = struct.unpack(">q", struct.pack(">d", q))[0] - struct.unpack(">q", struct.pack(">d", c))[0]
+    return f"above by {n} ulp" if n <= 4 else "above"
+
+
+def limiter_case_rows():
+    rows = []
+    cf = limiter_ceiling()
+    for name, mode, m_l, m_r in limiter_case_inputs():
+        c, p, acts, r, out_l, out_r = limiter_frame(mode, m_l, m_r)
+        if acts:
+            assert 0.0 < r < 1.0 and r == c / p
+        else:
+            assert r == 1.0 and bits(out_l) == bits(m_l) and bits(out_r) == bits(m_r)
+        rows.append({"case": name, "mode": mode, "m_l_hex": hexf(m_l), "m_r_hex": hexf(m_r), "c_hex": hexf(c),
+                     "p_hex": hexf(p), "acts": "yes" if acts else "no", "r_hex": hexf(r), "r_bits": bits(r),
+                     "out_l_hex": hexf(out_l), "out_r_hex": hexf(out_r), "out_l_bits": bits(out_l),
+                     "out_r_bits": bits(out_r), "peak_vs_c": _limiter_peak_vs_c(out_l, out_r, cf)})
+    return rows
+
+
+def limiter_constants():
+    c = limiter_ceiling()
+    with localcontext() as ctx:
+        ctx.prec = 60
+        ideal = Decimal(10) ** (Decimal(str(LIMITER_CEILING_DB)) / Decimal(20))
+    with localcontext() as ctx:
+        ctx.prec = DIGITS
+        ideal_text = str(+ideal)
+    return {
+        "row": LIMITER_ROW, "ceiling_row": LIMITER_CEILING_ROW, "ceiling_db": dec(LIMITER_CEILING_DB),
+        "ceiling_hex": hexf(c), "ceiling_bits": bits(c), "ceiling_ideal": ideal_text,
+        "measure_ceiling": "inf", "assertion": LIMITER_ASSERTION, "unit": LIMITER_UNIT,
+        "new_taps": list(LIMITER_NEW_TAPS), "must_fail_fixture": LOUDNESS_FINAL_FIXTURE,
+        "must_fail_gain": LIMITER_MUST_FAIL_GAIN, "raised_gain": LIMITER_RAISED_GAIN,
+        "final_fixture_gain": TRUE_PEAK_FINAL_FIXTURE_GAIN,
+    }
+
+
 GAIN_COMPILE_CASES_DICT = {name: change for name, _, change in GAIN_COMPILE_CASES}
 
 
@@ -5579,7 +5686,7 @@ def gain_constants():
 
 def build():
     return {
-        "spec": "docs/signal-spec.md (sections core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer, rate curve (the beat rate, Story 2.5; the theta and gamma rates, Story 2.6), loop (Story 2.7), components (Story 3.1), spacing (Story 3.2), preview (Story 3.3), gain ramps (Story 4.4), loudness (Story 4.1), loudness gain (Story 4.2), true peak (Story 4.3), and 24-bit rounding)",
+        "spec": "docs/signal-spec.md (sections core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer, rate curve (the beat rate, Story 2.5; the theta and gamma rates, Story 2.6), loop (Story 2.7), components (Story 3.1), spacing (Story 3.2), preview (Story 3.3), gain ramps (Story 4.4), limiter (Story 4.5), loudness (Story 4.1), loudness gain (Story 4.2), true peak (Story 4.3), and 24-bit rounding)",
         "generator": "tools/signal_spec_vectors.py",
         "cycle": str(CYCLE),
         "sine_coefficients": sine_coefficients(),
@@ -5687,6 +5794,8 @@ def build():
         "gain_fixture_ramps": gain_fixture_rows(),
         "gain_windows": gain_window_rows(),
         "gain_compile_cases": gain_compile_rows(),
+        "limiter_constants": limiter_constants(),
+        "limiter_cases": limiter_case_rows(),
         "loudness_constants": loudness_constants(),
         "loudness_prototype": loudness_prototype_rows(),
         "loudness_coefficients": loudness_coefficient_rows(),
@@ -6152,6 +6261,14 @@ def tables(data):
         recipe = r["recipe"] if r["recipe"] == "fixture" else f"`{r['recipe']}`"
         out.append(f"| {r['case']} | {recipe} | {r['result']} | {r['parameter']} | {r['value']} | {r['rule']} "
                    f"| {r['limit']} |")
+    out.append("")
+    out.append("| Case | Mode | m_L (hex) | m_R (hex) | C (hex) | p (hex) | Acts | r (hex) | r bits | out_L (hex) "
+               "| out_R (hex) | out_L bits | out_R bits | Peak of out against C |")
+    out.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for r in data["limiter_cases"]:
+        out.append(f"| {r['case']} | {r['mode']} | `{r['m_l_hex']}` | `{r['m_r_hex']}` | `{r['c_hex']}` | `{r['p_hex']}` "
+                   f"| {r['acts']} | `{r['r_hex']}` | `{r['r_bits']}` | `{r['out_l_hex']}` | `{r['out_r_hex']}` "
+                   f"| `{r['out_l_bits']}` | `{r['out_r_bits']}` | {r['peak_vs_c']} |")
     out.append("")
     out.append("| Stage | Parameter | Ideal | Binary64 (hex) |")
     out.append("| --- | --- | --- | --- |")

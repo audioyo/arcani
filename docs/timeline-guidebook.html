@@ -664,13 +664,16 @@ var EPICS = [
       ["x","Loudness window excludes ramps; superseded-window must-fail fails"],
       ["x","Fade to silence ends in exact zeros; matches the reference"]
     ] },
-  { id:"4.5", title:"Limiter idle", status:"backlog",
+  { id:"4.5", title:"Limiter idle", status:"review",
     plain:"Proof that the stereo-linked limiter never acts on any v0.1 render.",
-    steps:S7(), acs:[
-      [" ","signal-spec limiter section with worked vectors"],
-      [" ","Gain-reduction tap exactly unity on every render; output equals input times master gain, bit for bit"],
-      [" ","Driven-limiter must-fail fails idle check; both channels get equal reduction; isolation still 60 dB"],
-      [" ","Driven-limiter render matches the reference"]
+    spec:["spec-4-5-limiter-idle.md"],
+    steps:[true,true,true,true,true,false,false],
+    stepNotes:["6c7a5a2: spec approved 2026-12-01 by Audio; stateless stereo-linked sample-peak limiter at -1 dBFS, zero latency, final mode only; limiter_idle assertion on every report; must-fail at 0 dB on the 1 s final fixture; CI headroom trim first; 1d9e56e CI headroom trim; 5f481eb decision 9 (isolation guaranteed while idle); b898626 signal spec Limiter section, 1 vector table (68 in all), design log (ggg)","54d3c85: failing tests by a fresh QA agent; ctest 41 of 606 cases red, pytest 147 failed and 12 errors, all Story 4.5","6269717..1dd4e73: engine limiter and taps, twelve-file tap dump, reference, Python assertion, CLI limiter_idle, limiter-idle pending cleared; ctest green; pytest 3 test-side failures held for a decision","Review pass 1 (three layers): 5 patches (2fd2d68 store step 8 meters the limiter input, e825322 dead code and vector exponent, records), 14 rejected, none deferred; ctest green, pytest 3965 pass","PR #27 green on 553c700 (fast 46691393589, full 46691442288; macOS re-run twice for runner capacity): hash-compare passes on 4 platforms; macos-arm64 26.8 of 30 min (89 percent), budget raised to 35 min per design log (fff); other jobs at or under 76 percent","",""],
+    acs:[
+      ["x","signal-spec limiter section with worked vectors"],
+      ["x","Gain-reduction tap exactly unity on every render; output equals input times master gain, bit for bit"],
+      ["x","Driven-limiter must-fail fails idle check; both channels get equal reduction; 60 dB isolation holds while idle (Audio, 2026-12-01)"],
+      ["x","Driven-limiter render matches the reference"]
     ] }
   ]
 },
@@ -769,6 +772,12 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-01","553c700","4.5","CI green on PR #27 (fast 46691393589, full 46691442288 attempt 3; attempts 1 and 2 failed on macOS runner download and capacity, no code fault); hash-compare passes; full macos-arm64 26.8 of 30 min, budget raised to 35 min and timeout to 70 in design log (fff); other jobs under 85 percent"],
+  ["2026-12-01","e825322","4.5","Code review pass 1: 5 patches (store step 8 meters the limiter input so the 4.3 refusal is unchanged, dead code, vector exponent, stale records), 14 rejected, none deferred; 5523e7b corrected two test inputs; ctest green, pytest 3965 pass; sprint-status.yaml review; not pushed"],
+  ["2026-12-01","1dd4e73","4.5","Failing tests 54d3c85 (fresh QA agent); implementation in 6 commits (engine limiter and taps, tap dump, reference, assertion, CLI report, row cleared); ctest green, hash pins unchanged on the dev PC probe; pytest 3961 pass, 3 test-side failures held for a decision (a harness case in test_limiter.py, two usage-file tests that list the rows a render reads); not pushed"],
+  ["2026-12-01","b898626","4.5","Signal spec Limiter section: law, ceiling 0x1.c8520affa0a4bp-1 in final mode, taps master_gained and limiter_gain, limiter_idle on every report, decision 9 isolation statement; 12 vector frames; design log (ggg); next: failing tests by a fresh QA agent"],
+  ["2026-12-01","1d9e56e","4.5","CI headroom trim (decision 8): tap dump frame limit, superseded-window dump [0, O + B) only and reused for the window reading; test_gain_ramps_loudness.py 123.9 s to 110.2 s on the dev PC; budgets wait on the PR run (design log (fff)). Held before the spec section: a measured conflict between the approved limiter law and the 60 dB isolation AC, raised to Audio"],
+  ["2026-12-01","6c7a5a2","4.5","Spec approved by Audio: stateless linked limiter at -1 dBFS in final mode, limiter_idle report assertion, CI headroom trim first; branch story/4-5-limiter-idle; next: implementation"],
   ["2026-11-26","8ce0271","4.4","Implementation committed (ca152a5..8ce0271): schema and parser, validator rules, ramp law and four taps, ten-file tap dump, gain-ramps probe pins (wait on the full run), reference gains, ramp tool, ramp-free loudness window, stored 10 min fixture (-36.13 dB); ctest 551 of 553 and pytest all but 10 pass; the 12 remaining failures are tests that need updating for the gain fields, held for a decision; not pushed"],
   ["2026-11-27","8a275a6","4.4","PR #26 merged: CI green on both tiers (full windows-x64 25.2 min, windows-arm64 24.7, macos-arm64 26.1 of 30, fast linux-x64 22.5, fast windows-x64 34.0 of 45); gain-ramps-* pins confirmed on all four platforms; Story 4.4 done; next: Story 4.5"],
   ["2026-11-26","79c4c10","4.4","Code review pass 1: 4 patches (store-gain on a ramped recipe test, fixed-size window scan, ramp tool hold window at the signal end, design log status), 18 findings rejected with reasons in the spec, none deferred; ctest green, pytest 3952 pass; sprint-status.yaml review; not pushed"],

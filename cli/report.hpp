@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -158,6 +159,18 @@ Assertion loudness_whole_assertion(const arcani::test::tables::Row& row, double 
 // measured <= threshold. linear 0 (silent): measured null, pass, note
 // "silent".
 Assertion true_peak_assertion(const arcani::test::tables::Row& row, double linear);
+
+// Story 4.5 (docs/signal-spec.md, Limiter, Assertion): the count of
+// channel samples k of three interleaved spans of equal size where
+// limiter_gain[k] is not exactly 1.0 or the bits of out[k] differ from the
+// bits of master_gained[k]. Spans of different sizes count every sample of
+// the longest one, so a caller error never passes.
+std::uint64_t limiter_reduced_samples(std::span<const double> out, std::span<const double> master_gained,
+                                      std::span<const double> limiter_gain) noexcept;
+
+// Story 4.5: name limiter_idle on `row` (limiter-idle), measured the count,
+// pass when count <= threshold, note empty.
+Assertion limiter_idle_assertion(const arcani::test::tables::Row& row, std::uint64_t count);
 
 // 4 when any assertion failed, else 0.
 int assertions_exit_code(const std::vector<Assertion>& assertions) noexcept;

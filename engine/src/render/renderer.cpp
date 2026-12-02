@@ -12,6 +12,7 @@
 #include <limits>
 
 #include "core/envelope.hpp"
+#include "core/limiter.hpp"
 #include "core/rate_cycle.hpp"
 #include "core/sine.hpp"
 
@@ -126,7 +127,7 @@ void Renderer::render_block(std::size_t count) noexcept {
         const double bin = ears.amplitude[c] * core::sine(ear_phase[c]);  // binaural ear c before gain, a pure sine
         const double bin_g = bin * g_binaural;                   // after gain: one gain for both ears
         const double join = bus + bin_g;                         // binaural join, ear c to channel c only
-        const double master = (join * plan_.master_gain) * g_master;  // loudness gain (Story 4.2), then the master gain
+        const double master_g = (join * plan_.master_gain) * g_master;  // loudness gain (Story 4.2), then the master gain
         theta_[k] = theta;
         theta_gained_[k] = theta_g;
         gamma_[k] = gamma;
@@ -135,7 +136,7 @@ void Renderer::render_block(std::size_t count) noexcept {
         binaural_[k] = bin;
         binaural_gained_[k] = bin_g;
         join_[k] = join;
-        master_[k] = master;  // stereo-linked limiter stub: identity
+        master_gained_[k] = master_g;  // the limiter input (Story 4.5)
       } else {
         theta_[k] = 0.0;
         theta_gained_[k] = 0.0;
@@ -145,9 +146,18 @@ void Renderer::render_block(std::size_t count) noexcept {
         binaural_[k] = 0.0;
         binaural_gained_[k] = 0.0;
         join_[k] = 0.0;
-        master_[k] = 0.0;
+        master_gained_[k] = 0.0;
       }
       phase_[c] += ears.increment[c];
+    }
+    // Stereo-linked limiter (Story 4.5; Limiter, Law): one r from both
+    // channels' limiter inputs, applied to each channel alone. Past the
+    // session end the input is +0.0, so r = 1.0 and the output +0.0.
+    const std::size_t left = 2 * i;
+    const double r = core::limiter_gain(master_gained_[left], master_gained_[left + 1], plan_.limiter_ceiling);
+    for (std::size_t c = 0; c < 2; ++c) {
+      limiter_gain_[left + c] = r;
+      master_[left + c] = master_gained_[left + c] * r;
     }
     theta_phase_ += osc.increment;
     envelope_phase_ += osc.envelope_increment;
@@ -175,10 +185,12 @@ void Renderer::render(double* out, std::size_t frames, Taps taps) noexcept {
     copy_out(taps.gamma_pac_gained, gamma_gained_.data(), count);
     copy_out(taps.binaural, binaural_.data(), count);
     copy_out(taps.binaural_gained, binaural_gained_.data(), count);
+    copy_out(taps.master_gained, master_gained_.data(), count);
+    copy_out(taps.limiter_gain, limiter_gain_.data(), count);
     out += 2 * count;
     for (double** tap : {&taps.theta_reference, &taps.gamma_pac, &taps.stereo_bus, &taps.binaural_join,
                          &taps.master, &taps.theta_reference_gained, &taps.gamma_pac_gained, &taps.binaural,
-                         &taps.binaural_gained}) {
+                         &taps.binaural_gained, &taps.master_gained, &taps.limiter_gain}) {
       if (*tap != nullptr) {
         *tap += 2 * count;
       }
