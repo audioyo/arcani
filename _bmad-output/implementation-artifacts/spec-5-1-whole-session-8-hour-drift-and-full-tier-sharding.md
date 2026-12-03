@@ -32,7 +32,7 @@ Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
    - Starting budgets are 3 times the dev PC time, rounded up to 5 min. They are set from the PR run with a design log entry, sized for 50 percent runner variance (retro action 4).
    - This overrides the older ledger plan of nightly and manual runs only (deferred-work :101, design log (yy)). The renders run in parallel jobs, hosted runners are free on this public repo, and PR wall time grows only if a long job is slower than today's 35 min jobs.
 6. **Windows-arm64 (retro action 4).** If the PR run puts full windows-arm64 above 85 percent of its budget, split its pytest into two named jobs with a deterministic `--ci-shard i/2` conftest option. Otherwise log the measurement and leave it.
-7. **Store step 8 end to end.** A second CLI binary, `arcani-render-hooks`, is built only with tests (compile definition `ARCANI_CLI_TEST_HOOKS`). In it, env var `ARCANI_TEST_STEP8_GAIN_DB` raises the gain that step 8 compiles, staying within row `loudness-gain`. Case A: a 60 s or longer fixture refuses with exit 1, the `rule=true_peak` line, unchanged recipe bytes, and no `.partial`. Case B: a gain where the Python true-peak tool reads the clamped output at or below -1 dBTP and the limiter input above it (the test asserts this precondition), and the refusal still happens. A test proves the product `arcani-render` ignores the variable and no preset or workflow sets it (precedent: `ARCANI_REFERENCE_MACHINE`).
+7. **Store step 8 end to end.** A second CLI binary, `arcani-render-hooks`, is built only with tests (compile definition `ARCANI_CLI_TEST_HOOKS`). In it, env var `ARCANI_TEST_STEP8_GAIN_DB` raises the gain that step 8 compiles, staying within row `loudness-gain`. Case A: a 60 s or longer fixture refuses with exit 1, the `rule=true_peak` line, unchanged recipe bytes, and no `.partial`. Case B (restated by Audio, 2026-12-02, after the QA agent found the original case impossible: the true-peak filter has two phases whose coefficients sum to 8205/8192, +0.014 dB, so any frame the limiter clamps to -1 dBFS reads about -0.98 dBTP, and an idle limiter leaves output equal to input): a hooked gain that drives the limiter input to about +6 dBTP. The refusal line's `true_peak_dbtp` must match the Python true-peak reading of the limiter input (`master_gained`) and sit well above the reading of the clamped output (about -1 dBTP), so metering the output would show. No threshold moves. A test proves the product `arcani-render` ignores the variable and no preset or workflow sets it (precedent: `ARCANI_REFERENCE_MACHINE`).
 
 8. **Must-fail drift fault (Audio, 2026-12-02).** The AC's "lose one sample per hour" loses only 8 samples (about 0.17 ms at 48 kHz) by hour eight, which is under row `drift-8h`, so it could not fail. The doctored theta tap instead loses one sample per minute: 480 samples (10 ms at 48 kHz, 10.9 ms at 44.1 kHz) by hour eight, which fails, and 1 sample (about 0.02 ms) at minute one, which passes. No threshold moves. The epics.md AC is reworded to match.
 
@@ -84,17 +84,35 @@ Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `cli/main.cpp`: extract the block-render helper. Own commit; bytes and reports unchanged.
-- [ ] `_bmad-output/planning-artifacts/epics.md`, `epic-5-context.md`: reword the must-fail drift AC (decision 8).
-- [ ] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md`: the Drift passage and vectors, decisions 1 to 7, and the dev PC timing.
-- [ ] `recipes/fixtures/valid/drift-8h-all-layers.json` with hash vectors.
-- [ ] Failing tests (QA agent, tests-only commit): analytic drift for every recipe, session length, window checks and reference match, the must-fail drift, longrun shard and continuous equality on a short range, CI structure tests for the new jobs, and hooked step 8 cases A and B.
+- [x] `cli/main.cpp`: extract the block-render helper. Own commit; bytes and reports unchanged. (137a62e)
+- [x] `_bmad-output/planning-artifacts/epics.md`, `epic-5-context.md`: reword the must-fail drift AC (decision 8).
+- [x] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md`: the Drift passage and vectors, decisions 1 to 7, and the dev PC timing. (e8396c2; the dev PC long-run timing line is still to add)
+- [x] `recipes/fixtures/valid/drift-8h-all-layers.json` with hash vectors. (3dee6ec)
+- [x] Failing tests (QA agent, tests-only commit): analytic drift for every recipe, session length, window checks and reference match, the must-fail drift, longrun shard and continuous equality on a short range, CI structure tests for the new jobs, and hooked step 8 cases A and B. (3ddf64a; Case B tests to be rewritten to the restated decision 7)
 - [ ] `tests/longrun/`, `cli/` hooks target, probe components, `.github/workflows/full.yml`, `tools/ci_verdict.py`, `tools/hash_compare.py`, `ci/wall_time_budget.json`: implement until green.
 - [ ] After the PR run: set the budgets, apply decision 6, and record the timings in the design log.
 
 **Acceptance Criteria:**
 - Given the full suite on the dev PC and in CI, when it runs, then everything passes, every hash pin is unchanged, and `tools/check_row_coverage.py` sees `drift-8h` and `session-length` in use.
 - Given a PR into main, when the full tier runs, then every long job is within its budget, the joined shard hashes equal the continuous render on all four platforms, and a deliberately broken shard fails the verdict.
+
+## Implementation Notes
+
+**State on 2026-12-02 after the first implementation pass (handed back partway).** Commits: 137a62e helper (`cli/block_render.{hpp,cpp}` in `arcani_cli_core`, timer supplied by the caller; all CLI bytes and reports unchanged), e8396c2 Drift passage, vectors (`drift`, `drift_worst`, `drift_constants`) and design log (hhh), 3dee6ec fixture (spacing margins 34.0 Hz left, 32.4 Hz right), 3ddf64a failing tests (QA). Worst analytic drift on the fixture: 6.6e-10 s at 44.1 kHz, 2.0e-10 s at 48 kHz (beat rate).
+
+**Ready in the scratchpad, not yet applied** (`C:\Users\goegl\AppData\Local\Temp\claude\095c7e58b6991b19\52986e5b-dc6c-4f00-a22d-c77b10f7ef59\scratchpad`): `longrun` (main.cpp, sha256_stream.hpp, CMakeLists.txt; goes to `tests/longrun/` with `add_subdirectory(tests/longrun)` after `tests/hashprobe`; hashing on two threads, about 90 to 100 times real time); `patch_probe.py REPO` (probe components `drift-8h-44100`, 264600 samples, sha256 a5869e14c35e8de10215e2a4e60625064b81ff19858de0a3d5583b45576ccdc4, and `drift-8h-48000`, 288000 samples, sha256 e742695e300ab696d03f5ba8befab3c55ca222b38c016b2ae794b0e48c87d7ab, both scope engine; pins still to add to `ci/hash_expected.json` with a source note); `patch_hooks.py REPO` (the `arcani-render-hooks` target, untested); `patch_ci.py REPO 20` (10 long jobs via `gen_long_jobs.py`, `longrun_compare.py`, android-build artifact with the longrun binary, hash-compare and verdict needs, REQUIRED_JOBS, budgets 20 min and timeout 40, `hash_compare.py --longrun`). These were written before the QA tests: adapt them to the tests, never the reverse. The tests expect, among others, a literal `--job <id>`, artifact `longrun-<job id>`, and `--rate`, `--start-s`, `--end-s` options matching the `drift_constants` shard bounds.
+
+**Dev PC 8 h check (worktree, machine shared with QA):** both shards of each rate equal the continuous render on all eight 1 h segments, float64 and 24-bit; each shard (4 h, both rates) about 5.3 min; continuous 5.1 min at 44.1 kHz, 5.5 min at 48 kHz. Add this as the dev PC timing line in the design log.
+
+**Case B (decision 7 restated by Audio).** First rewrite `test_case_b_precondition_*` and `test_case_b_hooked_store_still_refuses` in `tests/python/test_store_step8_hooks.py` to the restated case as their own tests-only commit, then implement.
+
+**Cleanup:** remove the worktree at `C:\Users\goegl\AppData\Local\Temp\claude\095c7e58b6991b19\52986e5b-dc6c-4f00-a22d-c77b10f7ef59\scratchpad\wt` with `git worktree remove --force` when done. Leave `wt-main` (another session's) alone.
+
+## Spec Change Log
+
+- 2026-12-02: decision 7 Case B restated by Audio (the original precondition is unreachable with the true-peak filter's +0.014 dB phases; see the decision text). Avoids a test that can never pass. KEEP: Case A and the product-binary checks.
+
+## Review Triage Log
 
 ## Design Notes
 
