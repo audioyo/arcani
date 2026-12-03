@@ -86,10 +86,10 @@ Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
 **Execution:**
 - [x] `cli/main.cpp`: extract the block-render helper. Own commit; bytes and reports unchanged. (137a62e)
 - [x] `_bmad-output/planning-artifacts/epics.md`, `epic-5-context.md`: reword the must-fail drift AC (decision 8).
-- [x] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md`: the Drift passage and vectors, decisions 1 to 7, and the dev PC timing. (e8396c2; the dev PC long-run timing line is still to add)
+- [x] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md`: the Drift passage and vectors, decisions 1 to 7, and the dev PC timing. (e8396c2; the dev PC long-run timing, budgets, probe pins and Case B measurement in entry (iii))
 - [x] `recipes/fixtures/valid/drift-8h-all-layers.json` with hash vectors. (3dee6ec)
-- [x] Failing tests (QA agent, tests-only commit): analytic drift for every recipe, session length, window checks and reference match, the must-fail drift, longrun shard and continuous equality on a short range, CI structure tests for the new jobs, and hooked step 8 cases A and B. (3ddf64a; Case B tests to be rewritten to the restated decision 7)
-- [ ] `tests/longrun/`, `cli/` hooks target, probe components, `.github/workflows/full.yml`, `tools/ci_verdict.py`, `tools/hash_compare.py`, `ci/wall_time_budget.json`: implement until green.
+- [x] Failing tests (QA agent, tests-only commit): analytic drift for every recipe, session length, window checks and reference match, the must-fail drift, longrun shard and continuous equality on a short range, CI structure tests for the new jobs, and hooked step 8 cases A and B. (3ddf64a; Case B rewritten to the restated decision 7 in e63e636)
+- [x] `tests/longrun/`, `cli/` hooks target, probe components, `.github/workflows/full.yml`, `tools/ci_verdict.py`, `tools/hash_compare.py`, `ci/wall_time_budget.json`: implement until green. (see Implementation Notes, second pass)
 - [ ] After the PR run: set the budgets, apply decision 6, and record the timings in the design log.
 
 **Acceptance Criteria:**
@@ -107,6 +107,8 @@ Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
 **Case B (decision 7 restated by Audio).** First rewrite `test_case_b_precondition_*` and `test_case_b_hooked_store_still_refuses` in `tests/python/test_store_step8_hooks.py` to the restated case as their own tests-only commit, then implement.
 
 **Cleanup:** remove the worktree at `C:\Users\goegl\AppData\Local\Temp\claude\095c7e58b6991b19\52986e5b-dc6c-4f00-a22d-c77b10f7ef59\scratchpad\wt` with `git worktree remove --force` when done. Leave `wt-main` (another session's) alone.
+
+**Second pass (2026-12-02).** The scratchpad patches were applied and adapted to the QA tests: `hash_compare.py --longrun` names the job and rate on every recipe-hash, engine-version, missing-segment, and cross-platform range problem (the most common value is the reference). Long-job budgets: shard jobs 35 min, continuous jobs 20 min (3 times the dev PC render time, rounded up to 5 min), design log (iii). Case B: Audio's "about +6 dBTP" at the limiter input is not reachable through step 8, which rounds the limiter input to 24 bits and so clips at full scale: at hooked gain 0.00 (top of row `loudness-gain`) the rounded input reads +0.012 dBTP and the clamped output -0.967 dBTP. The test asserts the refusal value is the input reading (within 1e-12 dB) and not the output reading; Audio to confirm. Still open: the PR run (budgets, decision 6, confirm the drift probe pins on four platforms).
 
 ## Spec Change Log
 

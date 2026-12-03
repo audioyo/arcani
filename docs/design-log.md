@@ -91,6 +91,17 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 ## Entries
 
+### 2026-12-02 (iii): Long-job budgets, the drift probe pins, the dev PC 8 h check, and the restated Case B (S5.1)
+
+- **Dev PC 8 h check (2026-12-02):** `arcani-longrun` on `drift-8h-all-layers.json`, both shards of each rate against the continuous render: all eight 1 h segments equal, binary64 and 24-bit, at 44.1 and 48 kHz. Each shard (4 h) about 5.3 min per rate; the continuous render 5.1 min at 44.1 kHz and 5.5 min at 48 kHz.
+- **Starting budgets (decision 5):** 3 times the dev PC render time, rounded up to 5 min. Shard jobs `long-<platform>-1` and `-2` render 4 h at both rates (about 10.6 min on the dev PC): 35 min, timeout 70. `long-continuous-44k` and `long-continuous-48k` (5.1 and 5.5 min): 20 min, timeout 40. Provisional: they are set again from the PR run with a follow-up entry (sized for 50 percent runner variance), and decision 6 is applied then.
+- **Cost (`tools/check_wall_time.py --estimate`):** billed-equivalent if private rises from 39975 to 90825 min/month (macos-15 15750 to 47250, windows-2025 14850 to 24750, windows-11-arm 3600 to 9900, ubuntu-24.04-arm 675 to 3825). Billed minutes stay 0: the repo is public and the runners are GitHub-hosted.
+- **Probe pins:** `drift-8h-44100` (264600 samples, sha256 a5869e14c35e8de10215e2a4e60625064b81ff19858de0a3d5583b45576ccdc4) and `drift-8h-48000` (288000 samples, sha256 e742695e300ab696d03f5ba8befab3c55ca222b38c016b2ae794b0e48c87d7ab), scope engine, from the windows-x64 dev PC probe: 1 s output windows after a seek to frame 0, hour four, and the last second of the 8 h fixture. To be confirmed on all four platforms by the next full run. No earlier pin moves.
+- **Case B (decision 7, as restated by Audio):** at hooked gain 0.00 (the top of row `loudness-gain`) on `theta-cycle-sine.json`, the 24-bit limiter input reads +0.012 dBTP and the clamped output -0.967 dBTP; the refusal line reports the limiter input reading. The restatement expected about +6 dBTP at the limiter input. That is not reachable through step 8: the step rounds the limiter input to 24 bits (docs/signal-spec.md, 24-bit rounding), which clips at full scale, so no gain reads much above 0 dBTP there (`both-layers.json`, peaking near 2.0 before rounding, also reads +0.05 dBTP at 0.00). The test asserts the order and the equality (the refusal value is the input reading within 1e-12 dB and not the output reading), not the +6 figure. For Audio to confirm.
+- **Source:** Story 5.1 spec, decisions 5 and 7; dev PC measurements 2026-12-02; entry (hhh).
+- **Decided by:** engineering, under the spec rule (budgets); Audio to confirm Case B.
+- **Status:** provisional (budgets until the PR run).
+
 ### 2026-12-02 (hhh): Whole-session 8-hour drift, the 8 h fixture, and full-tier sharding (S5.1)
 
 - **What changes:** `docs/signal-spec.md`, Drift, writes the worst-case timing error of a whole session from its integer increments: per carrier `e(f) * T / f`; per rate and the beat rate the center term plus `s * P * e_P * T` cycles, over the center rate; per rate cycle `tau_P = e_P * T * P`; `T = length_s` (the max run time for a looping recipe, Loop rule 2). No engine formula or sample changes, and no threshold, range, or hash pin moves.
