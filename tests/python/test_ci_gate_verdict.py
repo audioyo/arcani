@@ -23,8 +23,11 @@ Contract with tools/ci_verdict.py:
 - `python tools/ci_verdict.py --needs FILE`. FILE is `toJSON(needs)` from the
   verdict job: {"<job>": {"result": "success|failure|cancelled|skipped",
   "outputs": {...}}}. Required jobs: gate, windows-x64, windows-arm64,
-  macos-arm64, android-build, android-arm64, contract-mustfail, hash-compare.
-  The gate's outputs carry `run` ("true" or "false") and `reason`.
+  macos-arm64, android-build, android-arm64, contract-mustfail, hash-compare,
+  and (Story 5.1) the long-run jobs long-<platform>-1 and long-<platform>-2
+  for windows-x64, windows-arm64, macos-arm64, and android-arm64, and
+  long-continuous-44k and long-continuous-48k. The gate's outputs carry
+  `run` ("true" or "false") and `reason`.
 - Pass (exit 0) when gate is success, its run output is `true`, and every
   other required job is `success`.
 - Nightly skip pass (exit 0): gate success, run `false`, every other
@@ -47,8 +50,10 @@ GATE = REPO_ROOT / "tools" / "nightly_gate.py"
 VERDICT = REPO_ROOT / "tools" / "ci_verdict.py"
 MAIN = "a" * 40
 OLD = "b" * 40
+LONG_JOBS = [f"long-{p}-{i}" for p in ("windows-x64", "windows-arm64", "macos-arm64", "android-arm64")
+             for i in (1, 2)] + ["long-continuous-44k", "long-continuous-48k"]
 REQUIRED = ["gate", "windows-x64", "windows-arm64", "macos-arm64", "android-build",
-            "android-arm64", "contract-mustfail", "hash-compare"]
+            "android-arm64", "contract-mustfail", "hash-compare"] + LONG_JOBS
 SKIP_REASON = f"skipped: main unchanged since run 111 ({MAIN})"
 
 
@@ -283,3 +288,20 @@ def test_gate_without_run_output_fails(tmp_path):
 def test_malformed_needs_fail(tmp_path, raw):
     code, out = verdict(tmp_path, None, raw=raw)
     assert code == 1, out
+
+
+# ------------------------------------------------ long-run jobs (Story 5.1)
+
+
+@pytest.mark.parametrize("job", LONG_JOBS)
+def test_a_failing_long_job_fails_the_verdict(tmp_path, job):
+    code, out = verdict(tmp_path, needs({job: "failure"}))
+    assert code == 1, out
+    assert_one_line_names(out, job, "failure")
+
+
+@pytest.mark.parametrize("job", ["long-windows-x64-2", "long-continuous-48k"])
+def test_a_missing_long_job_fails_the_verdict(tmp_path, job):
+    code, out = verdict(tmp_path, needs(drop=(job,)))
+    assert code == 1, out
+    assert_one_line_names(out, job, "missing")

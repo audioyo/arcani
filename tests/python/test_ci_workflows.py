@@ -81,6 +81,36 @@ Reference machine (Story 1.4): ARCANI_REFERENCE_MACHINE appears in no
 workflow file (.github/workflows/*.yml and *.yaml) and not in
 CMakePresets.json, so no CI job is ever the render speed reference machine.
 
+Long-run jobs (Story 5.1, decision 5), all in full.yml:
+
+- Jobs `long-<platform>-1` and `long-<platform>-2` for windows-x64
+  (runs-on windows-2025), windows-arm64 (windows-11-arm), macos-arm64
+  (macos-15), and android-arm64 (ubuntu-24.04-arm), and
+  `long-continuous-44k` and `long-continuous-48k` (windows-2025).
+- Every long job runs `arcani-longrun` on
+  recipes/fixtures/valid/drift-8h-all-layers.json with `--manifest` and
+  `--job <job id>`; a shard job runs it with both `--rate 44100` and
+  `--rate 48000` and the shard bounds (drift_constants shard_bounds_s:
+  shard 1 from bound 0 to bound 1, shard 2 from bound 1 to bound 2); a
+  continuous job runs it with `--no-seek`, only its own rate, from 0 to the
+  last bound. It uploads artifact `longrun-<job id>`, runs no pytest and no
+  ctest, and is not a matrix job (no `strategy`).
+- The android long jobs need android-build and download the
+  `android-probe-binary` artifact, whose upload path in android-build
+  includes tests/longrun/arcani-longrun. Every other long job needs gate
+  directly, with the usual `if:` on needs.gate.outputs.run.
+- hash-compare needs every probe job and every long job and runs
+  `hash_compare.py --longrun`. verdict needs every job.
+- Every long job is in ci/wall_time_budget.json tier full on its runner,
+  its budget a positive multiple of 5 min (3 times the dev PC time, rounded
+  up to 5 min) and its timeout-minutes twice the budget.
+- ARCANI_TEST_STEP8_GAIN_DB (the store step 8 test hook, decision 7)
+  appears in no workflow file and not in CMakePresets.json.
+- Must-fails, on synthetic jobs and texts: a wrong shard, one rate, a
+  seek-free shard, a seeked or half-session continuous render, a missing or
+  off-grid budget, a timeout not twice it, and a workflow that sets the
+  step 8 hook are each caught.
+
 YAML 1.1 parses the `on:` key as Python True; both spellings are handled.
 """
 
@@ -93,8 +123,18 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+BUDGET = REPO_ROOT / "ci" / "wall_time_budget.json"
+LONG_PLATFORM_RUNNERS = {
+    "windows-x64": "windows-2025",
+    "windows-arm64": "windows-11-arm",
+    "macos-arm64": "macos-15",
+    "android-arm64": "ubuntu-24.04-arm",
+}
+LONG_SHARD_JOBS = [f"long-{p}-{i}" for p in LONG_PLATFORM_RUNNERS for i in (1, 2)]
+LONG_CONTINUOUS_JOBS = {"long-continuous-44k": 44100, "long-continuous-48k": 48000}
+LONG_JOBS = LONG_SHARD_JOBS + list(LONG_CONTINUOUS_JOBS)
 FULL_JOBS = ["gate", "windows-x64", "windows-arm64", "macos-arm64", "android-build",
-             "android-arm64", "contract-mustfail", "hash-compare", "verdict"]
+             "android-arm64", "contract-mustfail", "hash-compare", "verdict"] + LONG_JOBS
 RUNS_ON = {
     "gate": "ubuntu-24.04",
     "windows-x64": "windows-2025",
@@ -105,6 +145,9 @@ RUNS_ON = {
     "contract-mustfail": "ubuntu-24.04-arm",
     "hash-compare": "ubuntu-24.04",
     "verdict": "ubuntu-24.04",
+    **{f"long-{p}-{i}": label for p, label in LONG_PLATFORM_RUNNERS.items() for i in (1, 2)},
+    "long-continuous-44k": "windows-2025",
+    "long-continuous-48k": "windows-2025",
 }
 PROBE_JOBS = ["windows-x64", "windows-arm64", "macos-arm64", "android-arm64"]
 TIERS = {"fast.yml": "fast", "full.yml": "full"}
@@ -514,3 +557,205 @@ def test_no_workflow_or_preset_sets_the_reference_machine():
 ])
 def test_reference_machine_check_catches_a_workflow_that_sets_it(addition):
     assert sets_reference_machine(raw("fast.yml") + addition)
+
+
+# ------------------------------------------------ long-run jobs (Story 5.1)
+
+DRIFT = json.loads((REPO_ROOT / "tests" / "data" / "signal_spec_vectors.json").read_text(encoding="utf-8"))[
+    "drift_constants"]
+LONG_FIXTURE = "recipes/fixtures/valid/drift-8h-all-layers.json"
+STEP8_ENV = "ARCANI_TEST_STEP8_GAIN_DB"
+
+
+def longrun_runs(job):
+    return [r for r in runs(job) if "arcani-longrun" in r]
+
+
+def option_values(text, option):
+    return [float(v) for v in re.findall(rf"{re.escape(option)}[ =]+([0-9.]+)", text)]
+
+
+def test_long_job_lists_match_the_drift_constants():
+    assert DRIFT["fixture_8h"] == Path(LONG_FIXTURE).name
+    assert len(DRIFT["shard_bounds_s"]) == 3
+    assert set(LONG_CONTINUOUS_JOBS.values()) == {44100, 48000}
+
+
+@pytest.mark.parametrize("job_id", LONG_JOBS)
+def test_long_job_runs_the_longrun_tool_with_a_manifest(job_id):
+    jobs = load("full.yml")["jobs"]
+    assert job_id in jobs, f"full.yml has no job {job_id}"
+    job = jobs[job_id]
+    found = longrun_runs(job)
+    assert found, (job_id, runs(job))
+    text = "\n".join(found)
+    assert LONG_FIXTURE in text or Path(LONG_FIXTURE).name in text, text
+    assert "--manifest" in text, text
+    assert re.search(rf"--job[ =]+{re.escape(job_id)}(?![\w-])", text), text
+
+
+def shard_problems(job, shard):
+    """Problems of a shard job: both rates, the shard bounds of drift_constants, seek."""
+    text = "\n".join(longrun_runs(job))
+    bounds = [float(b) for b in DRIFT["shard_bounds_s"]]
+    p = []
+    if sorted(set(option_values(text, "--rate"))) != [44100.0, 48000.0]:
+        p.append(f"rates {option_values(text, '--rate')}")
+    if set(option_values(text, "--start-s")) != {bounds[shard - 1]}:
+        p.append(f"start {option_values(text, '--start-s')}")
+    if set(option_values(text, "--end-s")) != {bounds[shard]}:
+        p.append(f"end {option_values(text, '--end-s')}")
+    if "--no-seek" in text:
+        p.append("--no-seek in a shard job")
+    return p
+
+
+def continuous_problems(job, rate):
+    """Problems of a continuous job: no seek, its own rate only, the whole session."""
+    text = "\n".join(longrun_runs(job))
+    bounds = [float(b) for b in DRIFT["shard_bounds_s"]]
+    p = []
+    if "--no-seek" not in text:
+        p.append("no --no-seek")
+    if set(option_values(text, "--rate")) != {float(rate)}:
+        p.append(f"rates {option_values(text, '--rate')}")
+    if set(option_values(text, "--start-s")) != {bounds[0]}:
+        p.append(f"start {option_values(text, '--start-s')}")
+    if set(option_values(text, "--end-s")) != {bounds[-1]}:
+        p.append(f"end {option_values(text, '--end-s')}")
+    return p
+
+
+def synthetic_long_job(lines):
+    return {"steps": [{"run": line} for line in lines]}
+
+
+def longrun_line(rate, start, end, *extra):
+    return (f"build/x/tests/longrun/arcani-longrun {LONG_FIXTURE} --rate {rate} --start-s {start} --end-s {end} "
+            + " ".join(extra) + " --manifest out/manifest-%d.json --job long-x" % rate)
+
+
+@pytest.mark.parametrize("job_id", LONG_SHARD_JOBS)
+def test_long_shard_job_renders_its_shard_at_both_rates(job_id):
+    job = load("full.yml")["jobs"][job_id]
+    assert not shard_problems(job, int(job_id.rsplit("-", 1)[1])), (job_id, longrun_runs(job))
+
+
+@pytest.mark.parametrize("job_id", sorted(LONG_CONTINUOUS_JOBS))
+def test_long_continuous_job_renders_the_whole_session_without_seek(job_id):
+    job = load("full.yml")["jobs"][job_id]
+    assert not continuous_problems(job, LONG_CONTINUOUS_JOBS[job_id]), (job_id, longrun_runs(job))
+
+
+def test_shard_and_continuous_checks_pass_good_jobs_and_catch_doctored_ones():
+    b = DRIFT["shard_bounds_s"]
+    good = synthetic_long_job([longrun_line(44100, b[1], b[2]), longrun_line(48000, b[1], b[2])])
+    assert not shard_problems(good, 2)
+    # Must fail: the wrong shard, one rate only, a seek-free shard.
+    assert shard_problems(good, 1)
+    assert shard_problems(synthetic_long_job([longrun_line(44100, b[1], b[2])]), 2)
+    assert shard_problems(synthetic_long_job([longrun_line(44100, b[1], b[2], "--no-seek"),
+                                              longrun_line(48000, b[1], b[2], "--no-seek")]), 2)
+    cont = synthetic_long_job([longrun_line(48000, b[0], b[2], "--no-seek")])
+    assert not continuous_problems(cont, 48000)
+    # Must fail: the other rate, a seeked render, half the session.
+    assert continuous_problems(cont, 44100)
+    assert continuous_problems(synthetic_long_job([longrun_line(48000, b[0], b[2])]), 48000)
+    assert continuous_problems(synthetic_long_job([longrun_line(48000, b[0], b[1], "--no-seek")]), 48000)
+
+
+@pytest.mark.parametrize("job_id", LONG_JOBS)
+def test_long_job_uploads_its_manifest_and_runs_no_tests(job_id):
+    job = load("full.yml")["jobs"][job_id]
+    uploads = [s for s in job.get("steps", []) if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+    assert any((s.get("with") or {}).get("name") == f"longrun-{job_id}" for s in uploads), uploads
+    for r in runs(job):
+        assert "pytest" not in r, (job_id, r)
+        assert "ctest" not in r, (job_id, r)
+    assert "strategy" not in job, (job_id, job.get("strategy"))
+
+
+@pytest.mark.parametrize("job_id", [j for j in LONG_SHARD_JOBS if "android" in j])
+def test_android_long_jobs_use_the_static_binary(job_id):
+    jobs = load("full.yml")["jobs"]
+    job = jobs[job_id]
+    assert "android-build" in as_list(job.get("needs")), job.get("needs")
+    downloads = [s for s in job.get("steps", []) if str(s.get("uses", "")).startswith("actions/download-artifact@")]
+    assert any((s.get("with") or {}).get("name") == "android-probe-binary" for s in downloads), downloads
+    build = jobs["android-build"]
+    uploads = [s for s in build.get("steps", [])
+               if (s.get("with") or {}).get("name") == "android-probe-binary"]
+    assert len(uploads) == 1, uploads
+    assert "tests/longrun/arcani-longrun" in str(uploads[0]["with"].get("path", "")), uploads[0]
+
+
+@pytest.mark.parametrize("job_id", [j for j in LONG_JOBS if "android" not in j])
+def test_other_long_jobs_need_gate(job_id):
+    job = load("full.yml")["jobs"][job_id]
+    assert "gate" in as_list(job.get("needs")), job.get("needs")
+    assert "needs.gate.outputs.run" in str(job.get("if", "")), job.get("if")
+
+
+def test_hash_compare_joins_the_long_jobs():
+    job = load("full.yml")["jobs"]["hash-compare"]
+    assert set(PROBE_JOBS + LONG_JOBS) <= set(as_list(job.get("needs"))), job.get("needs")
+    assert any("hash_compare.py" in r and "--longrun" in r for r in runs(job)), runs(job)
+
+
+def names_step8_hook(text):
+    return STEP8_ENV in text
+
+
+def test_no_workflow_or_preset_names_the_step8_hook():
+    texts = workflow_texts()
+    assert {"fast.yml", "full.yml"} <= set(texts), sorted(texts)
+    for name, text in texts.items():
+        assert not names_step8_hook(text), f"{name} mentions {STEP8_ENV}"
+    presets = (REPO_ROOT / "CMakePresets.json").read_text(encoding="utf-8")
+    assert not names_step8_hook(presets), f"CMakePresets.json mentions {STEP8_ENV}"
+
+
+@pytest.mark.parametrize("addition", [
+    f"\nenv:\n  {STEP8_ENV}: '0.00'\n",
+    f"\n      - run: echo \"{STEP8_ENV}=0.00\" >> \"$GITHUB_ENV\"\n",
+])
+def test_step8_hook_check_catches_a_workflow_that_sets_it(addition):
+    assert names_step8_hook(raw("full.yml") + addition)
+
+
+def budget_problems(table, jobs, job_ids):
+    """Each job in the full budget table on its runner, its budget a multiple of 5 min, its timeout twice it."""
+    p = []
+    for job_id in job_ids:
+        entry = table.get(job_id)
+        if entry is None:
+            p.append(f"{job_id}: not in ci/wall_time_budget.json tier full")
+            continue
+        if entry.get("budget_minutes", 0) <= 0 or entry["budget_minutes"] % 5 != 0:
+            p.append(f"{job_id}: budget {entry.get('budget_minutes')} not a positive multiple of 5 min")
+        if job_id in jobs:
+            if entry.get("runner") != jobs[job_id].get("runs-on"):
+                p.append(f"{job_id}: runner {entry.get('runner')} vs {jobs[job_id].get('runs-on')}")
+            if jobs[job_id].get("timeout-minutes") != 2 * entry.get("budget_minutes", 0):
+                p.append(f"{job_id}: timeout {jobs[job_id].get('timeout-minutes')} is not twice the budget")
+        else:
+            p.append(f"{job_id}: not in full.yml")
+    return p
+
+
+def test_long_jobs_have_budgets_and_twice_timeouts():
+    table = json.loads(BUDGET.read_text(encoding="utf-8"))["tiers"]["full"]
+    jobs = load("full.yml")["jobs"]
+    assert not budget_problems(table, jobs, LONG_JOBS)
+
+
+def test_budget_check_catches_a_missing_or_mismatched_long_job():
+    good_table = {"long-x": {"budget_minutes": 25, "runner": "windows-2025"}}
+    good_jobs = {"long-x": {"runs-on": "windows-2025", "timeout-minutes": 50}}
+    assert not budget_problems(good_table, good_jobs, ["long-x"])
+    # Must fail: no entry, a budget off the 5 min grid, a timeout not twice it, another runner.
+    assert budget_problems({}, good_jobs, ["long-x"])
+    assert budget_problems({"long-x": {"budget_minutes": 23, "runner": "windows-2025"}},
+                           {"long-x": {"runs-on": "windows-2025", "timeout-minutes": 46}}, ["long-x"])
+    assert budget_problems(good_table, {"long-x": {"runs-on": "windows-2025", "timeout-minutes": 25}}, ["long-x"])
+    assert budget_problems(good_table, {"long-x": {"runs-on": "macos-15", "timeout-minutes": 50}}, ["long-x"])
