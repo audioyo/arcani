@@ -1609,6 +1609,12 @@ jobs:
             long-windows-x64-1, long-windows-x64-2, long-windows-arm64-1, long-windows-arm64-2,
             long-macos-arm64-1, long-macos-arm64-2, long-android-arm64-1, long-android-arm64-2,
             long-continuous-44k, long-continuous-48k]
+    # Runs when the four probe jobs succeeded, whatever the long jobs did, so
+    # a slow or failed long job never hides the probe compare (Story 5.1
+    # review 1); a failed long job still fails verdict.
+    if: >-
+      ${{ !cancelled() && needs.windows-x64.result == 'success' && needs.windows-arm64.result == 'success'
+      && needs.macos-arm64.result == 'success' && needs.android-arm64.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -1644,6 +1650,7 @@ jobs:
           uv run --no-project python tools/hash_compare.py --longrun longrun-artifacts | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Compare hashes (exact mode against windows-x64 and ci/hash_expected.json)
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           uv run --no-project python tools/hash_compare.py artifacts | tee -a "$GITHUB_STEP_SUMMARY"

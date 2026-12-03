@@ -702,6 +702,23 @@ def test_hash_compare_joins_the_long_jobs():
     assert any("hash_compare.py" in r and "--longrun" in r for r in runs(job)), runs(job)
 
 
+def test_a_long_job_failure_does_not_hide_the_probe_compare():
+    # Story 5.1 review 1 (E12, E13): hash-compare runs whenever the four probe
+    # jobs succeeded, whatever the long jobs did, and each compare step runs
+    # even when the other one failed. verdict still fails the run.
+    job = load("full.yml")["jobs"]["hash-compare"]
+    cond = str(job.get("if", ""))
+    assert "!cancelled()" in cond, cond
+    for probe in PROBE_JOBS:
+        assert f"needs.{probe}.result == 'success'" in cond, (probe, cond)
+    for long_job in LONG_JOBS:
+        assert long_job not in cond, (long_job, cond)
+    compares = [s for s in job["steps"] if "hash_compare.py" in str(s.get("run", ""))]
+    assert len(compares) == 2, compares
+    later = compares[1]
+    assert "!cancelled()" in str(later.get("if", "")), later
+
+
 def names_step8_hook(text):
     return STEP8_ENV in text
 

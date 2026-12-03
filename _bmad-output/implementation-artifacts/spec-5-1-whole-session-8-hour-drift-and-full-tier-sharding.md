@@ -2,10 +2,10 @@
 title: 'Story 5.1: Whole-session 8-hour drift and full-tier sharding'
 type: 'feature'
 created: '2026-12-02'
-status: 'in-progress'
+status: 'done'
 baseline_commit: 'fcd32ceff306eee387dd66cbcdf367f32f0e120c'
 route: 'dispatch'
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
   - '{project-root}/CLAUDE.md'
@@ -32,7 +32,7 @@ Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
    - Starting budgets are 3 times the dev PC time, rounded up to 5 min. They are set from the PR run with a design log entry, sized for 50 percent runner variance (retro action 4).
    - This overrides the older ledger plan of nightly and manual runs only (deferred-work :101, design log (yy)). The renders run in parallel jobs, hosted runners are free on this public repo, and PR wall time grows only if a long job is slower than today's 35 min jobs.
 6. **Windows-arm64 (retro action 4).** If the PR run puts full windows-arm64 above 85 percent of its budget, split its pytest into two named jobs with a deterministic `--ci-shard i/2` conftest option. Otherwise log the measurement and leave it.
-7. **Store step 8 end to end.** A second CLI binary, `arcani-render-hooks`, is built only with tests (compile definition `ARCANI_CLI_TEST_HOOKS`). In it, env var `ARCANI_TEST_STEP8_GAIN_DB` raises the gain that step 8 compiles, staying within row `loudness-gain`. Case A: a 60 s or longer fixture refuses with exit 1, the `rule=true_peak` line, unchanged recipe bytes, and no `.partial`. Case B (restated by Audio, 2026-12-02, after the QA agent found the original case impossible: the true-peak filter has two phases whose coefficients sum to 8205/8192, +0.014 dB, so any frame the limiter clamps to -1 dBFS reads about -0.98 dBTP, and an idle limiter leaves output equal to input): a hooked gain that drives the limiter input to about +6 dBTP. The refusal line's `true_peak_dbtp` must match the Python true-peak reading of the limiter input (`master_gained`) and sit well above the reading of the clamped output (about -1 dBTP), so metering the output would show. No threshold moves. A test proves the product `arcani-render` ignores the variable and no preset or workflow sets it (precedent: `ARCANI_REFERENCE_MACHINE`).
+7. **Store step 8 end to end.** A second CLI binary, `arcani-render-hooks`, is built only with tests (compile definition `ARCANI_CLI_TEST_HOOKS`). In it, env var `ARCANI_TEST_STEP8_GAIN_DB` raises the gain that step 8 compiles, staying within row `loudness-gain`. Case A: a 60 s or longer fixture refuses with exit 1, the `rule=true_peak` line, unchanged recipe bytes, and no `.partial`. Case B (restated by Audio, 2026-12-02, after the QA agent found the original case impossible: the true-peak filter has two phases whose coefficients sum to 8205/8192, +0.014 dB, so any frame the limiter clamps to -1 dBFS reads about -0.98 dBTP, and an idle limiter leaves output equal to input): a hooked gain that drives the limiter input to about +6 dBTP. The refusal line's `true_peak_dbtp` must match the Python true-peak reading of the limiter input (`master_gained`) and sit well above the reading of the clamped output (about -1 dBTP), so metering the output would show. No threshold moves. Accepted by Audio 2026-12-03 (review 1, B11): +6 dBTP cannot be reached, because step 8 rounds the limiter input to 24 bits and so clips at full scale; the test asserts the refusal reports the input reading (+0.012 dBTP at hooked gain 0.00) and not the output reading (-0.967 dBTP). A test proves the product `arcani-render` ignores the variable and no preset or workflow sets it (precedent: `ARCANI_REFERENCE_MACHINE`).
 
 8. **Must-fail drift fault (Audio, 2026-12-02).** The AC's "lose one sample per hour" loses only 8 samples (about 0.17 ms at 48 kHz) by hour eight, which is under row `drift-8h`, so it could not fail. The doctored theta tap instead loses one sample per minute: 480 samples (10 ms at 48 kHz, 10.9 ms at 44.1 kHz) by hour eight, which fails, and 1 sample (about 0.02 ms) at minute one, which passes. No threshold moves. The epics.md AC is reworded to match.
 
@@ -112,9 +112,42 @@ Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
 
 ## Spec Change Log
 
+- 2026-12-03: review 1 finding B11. Decision 7 Case B amended with Audio's acceptance: the +6 dBTP case cannot be reached through step 8 (24-bit rounding clips the limiter input at full scale), so the test asserts the input reading (+0.012 dBTP) over the output reading (-0.967 dBTP). Avoids a test that can never pass or a product change to step 8. KEEP: every code and test change of the first pass; only the review patches (E12, B2, V1) follow.
 - 2026-12-02: decision 7 Case B restated by Audio (the original precondition is unreachable with the true-peak filter's +0.014 dB phases; see the decision text). Avoids a test that can never pass. KEEP: Case A and the product-binary checks.
 
 ## Review Triage Log
+
+Review 1 (2026-12-03): blind hunter (B), edge case hunter (E), verification gap (V), on the diff since the baseline. Build, ctest (4 of 4) and pytest (4194 passed, 2 NDK-only skips) green before review.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---------|---------|----------|-------|
+| E1 | `render_blocks` overruns a buffer under 2 * kBlockFrames | false | The header states the precondition and all five callers (four in `cli/main.cpp`, one in `tests/longrun/main.cpp`) allocate exactly 2 * kBlockFrames | reject |
+| E2 | `seek_to` different from `first` misreports `Block::first` | false | Every caller that seeks passes the same value for both | reject |
+| E3 | A throwing `std::thread` constructor in longrun calls `std::terminate` | low | Real only when thread creation fails; test tool; fix adds a try/join wrapper | reject |
+| E4, B12 | An exception in a longrun hashing thread terminates without exit 3 | low | Real only on `bad_alloc` in a test tool; the job still fails red; fix adds exception_ptr plumbing | reject |
+| E5 | `arc_plan_recipe_hash` or `arc_engine_version` may return null | false | `arcani.h:108-124`: a static string and "" for NULL; the plan is non-null there | reject |
+| E6, E7 | Malformed manifest field types give a Python traceback | low | Manifests come from our tool only; a traceback still exits non-zero and fails the job | reject |
+| E8 | An empty `--platforms` passes on zero platforms | low | The workflow passes no `--platforms`; misuse only; fix adds a guard | reject |
+| E9 | A missing continuous manifest skips the cross-platform shard range check | low | The missing manifest is already reported, so the run is red; only an extra diagnostic is lost | reject |
+| E10, B15 | A 2-to-2 tie names the wrong platforms | low | Real, but the run is red either way and a tie needs two simultaneous platform faults; fix adds a branch | reject |
+| E11, B3 | The longrun compare never pins the session length or the recipe | false | `tests/python/test_ci_workflows.py:566-625` pins the fixture path and the `--start-s`/`--end-s` shard bounds of every long job to `drift_constants` | reject |
+| E12, E13, V other | A long-run failure hides the four-platform probe compare (step order under `set -e`; job skipped when any long job fails) | medium | `full.yml` hash-compare: the long-run step precedes the probe compare with no `if:`, and the job has no `if:`, so one slow macOS shard drops the AD-9 compare and the drift-8h pin confirmation for that run | patch |
+| E14, B13 | The step 8 hook passes the gain text through unnormalized | low | Test-only binary; tests set canonical text; a non-JSON form fails loudly at compile | reject |
+| E15 | NaN tau escapes `recipe_drift` | false | Only compile-accepted recipes reach it, and compile rejects period 0 and missing members | reject |
+| E16 | `inc_c - inc_l` wraps when the right carrier is below the left | false | `f_c = f_l + r` with r >= 0 (row beat-rate), and the must-fail doctors theta, not the left carrier | reject |
+| E17 | Vector generator asserts on a 0 Hz center with a rate cycle | false | A cycle needs swing <= center, so a 0 Hz center has no cycle; no recipe in the repo reaches it | reject |
+| B1 | The hour-eight seek window is never compared with the continuous render | low | Shard 2 ties seek at 4 h to the real render; seek purity is proven by the existing seek and loop tests; fix adds a new tool output | reject |
+| B2 | The design log says drift at 8 h is "proven by sharded 8 h renders" | low | `docs/design-log.md:51`: the shards prove seek equals the real render, not timing; direct wording fix | patch |
+| B4 | = E12 | medium | see E12 | patch |
+| B5 | The gamma rate is not measured to 0.01 Hz along its curve at hour eight | low | Covered by the reference match on the gamma tap (first 10 s of each window) and by the analytic increment bound; a direct measure needs a tool feature | reject |
+| B6 | Drift divides a rate's phase error by the center rate, which understates deep curves | low | Margin is about 1e6 (6.6e-10 s against 1 ms); for the beat rate trough at 0 Hz, time error has no meaning; raised to Audio as a science note | reject |
+| B7 | Ten hand-copied long jobs; generator not committed | low | Pins are read from `toolchain.json` at run time, and the structure tests check every job; repo convention (no matrix, decision 5) | reject |
+| B8 | Long jobs skip the toolchain checks | low | The platform jobs run them on the same runner images in the same run | reject |
+| B9 | The CI usage increase was not raised with Audio | false | Decision 5 (Audio-approved) sets the long jobs; billed cost stays $0 on the public repo and design log (iii) logs the estimate | reject |
+| B10 | The spec carries session residue and a status mismatch | low | Fix edits this build's spec | reject |
+| B11 | Case B (frozen decision 7: about +6 dBTP at the limiter input) is not met: +0.012 dBTP input against -0.967 dBTP output | high | Step 8 rounds the limiter input to 24 bits, which clamps at full scale, so no gain in row loudness-gain reaches +6 dBTP; the frozen decision cannot be met as written | intent_gap: resolved by Audio 2026-12-03, accept the current test; no code change |
+| B14 | Dead `#ifdef ARC_ERROR_FIELD_BYTES` fallback and duplicate test name | false | Repo convention in ten C++ test files; only one branch compiles | reject |
+| V1 | Render speed timing is now opt-in through `RenderOptions::timer`, and no test checks the wiring | medium | Pre-verified: dropping `wav_pass.timer` leaves `timer.total` at 0 and both reference-machine tests still pass | patch |
 
 ## Design Notes
 
