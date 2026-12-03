@@ -96,6 +96,35 @@ Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
 - Given the full suite on the dev PC and in CI, when it runs, then everything passes, every hash pin is unchanged, and `tools/check_row_coverage.py` sees `drift-8h` and `session-length` in use.
 - Given a PR into main, when the full tier runs, then every long job is within its budget, the joined shard hashes equal the continuous render on all four platforms, and a deliberately broken shard fails the verdict.
 
+### Review Findings
+
+Review 2 (2026-12-03): blind hunter, edge case hunter, verification gap, acceptance auditor, on the branch diff against main.
+
+- [x] [Review][Decision] The gamma rate is never measured against its schedule in the seek windows. Decision 2 and the I/O matrix ask for "every carrier and rate" within 0.01 Hz (row `frequency-accuracy`), including along rate curves. `tests/python/test_drift_windows.py:37-39` covers the gamma rate only by the reference match and coupling timing, because the frequency tool's envelope phase mode needs an uncoupled gamma tap. Review 1 rejected this as B5, but it departs from frozen intent with no Audio acceptance on record, and the guidebook ticks "rates within 0.01 Hz". Choose: add a direct gamma-rate measure, or accept the substitution and record it. Resolved by Audio 2026-12-03: accept the indirect check, recorded in design log (iii); no new test.
+- [x] [Review][Patch] The drift-8h pin note puts "Design log 2026-12-02 (iii)" before `drift-8h-*:`, so it reads as part of the gain-ramps sentence, and the drift-8h sentence ends with no design log reference [ci/hash_expected.json:2]
+- [x] [Review][Patch] The generator's `spec` field still lists sections up to 24-bit rounding, without Drift, so the generated vectors file under-reports its contents [tools/signal_spec_vectors.py:5873]
+- [x] [Review][Patch] Review 1 finding B6 (a rate's timing error is divided by its center rate, which understates deep curves; the fixture's beat rate reaches 0 Hz) was "raised to Audio as a science note" but sits in no design log entry or deferred-work row. Add a deferred-work row so it outlives this spec [_bmad-output/implementation-artifacts/deferred-work.md]
+- [x] [Review][Defer] The WAV pass's `RenderStatus::stopped` mapping to "cannot write <partial>" is not tested through the CLI. Dropping or reordering the branch would print an empty `error:` message, though exit 3 and cleanup are unchanged [cli/main.cpp] Deferred: the path was untested before the refactor too; forcing a mid-render write failure needs fault injection
+- [x] [Review][Defer] `epic-5-context.md` (Store step 8) still asks for a case where the clamped output is under -1 dBTP and the limiter input is over it. That contradicts decision 7 as Audio accepted it (B11) [_bmad-output/implementation-artifacts/epic-5-context.md] Deferred: the fix edits a planning context doc
+
+Rejected:
+- E1: `hash_compare.py --longrun` skips the cross-platform shard range check when a continuous manifest is missing. low: the missing manifest is already reported, so the run is red (= review 1 E9).
+- E2: a manifest segment with no `index` makes `sorted()` raise TypeError. low: manifests come only from our tool, and a traceback still fails the job (= review 1 E6, E7).
+- E3: a thread constructor or worker that throws in longrun calls `std::terminate`. low: test tool, `bad_alloc` only, the job still fails (= review 1 E3, E4).
+- E4: `render_blocks` overruns a buffer under 2 * kBlockFrames. false: the header states the precondition and every caller allocates exactly that (= review 1 E1).
+- E5: commit 4b546ef claims every shard is checked across platforms. low: same root cause as E1.
+- A3, B1: spec `status: 'done'` against sprint `review`, and AC 2 not yet shown. Rejected: the fix edits the spec under review, and AC 2 waits on the open "After the PR run" task.
+- A4: long-job budgets count render time only, not install and build overhead. low: the budgets are provisional and reset from the PR run (open task).
+- A5: the hook replaces the step 8 gain instead of raising it. low: test-only binary; wording only.
+- A6: looping recipes are judged at `length_s`, not explicitly at `max_run_time_min`. false: Loop rule 2 makes the two equal for every compile-accepted looping recipe, and only compile-accepted recipes are judged.
+- B2: session paths and a stale scratchpad paragraph remain in the spec. Rejected: the fix edits the spec under review (= review 1 B10).
+- B4: the analytic must-fail never doctors the beat-rate or gamma paths. false: `test_drift.cpp:281` and `test_drift_analytic.py:200, 224` cross-check every increment and the worst signal (the beat rate) against the independent generator's vectors, so a wrong beat-rate formula fails.
+- B7: the 8 h proof covers measure mode only, with no gain ramp, fade or limiter. Rejected: the fixture is set by decision 1, so the fix edits the spec.
+- B8: no one measured what the new window checks cost the fast tier. low: the CI wall-time budget gate fails a breach, and the PR-run task records timings.
+- B10: the longrun chunk `memcpy` assumes kChunkFrames is a multiple of kBlockFrames. low: holds today; the fix adds guards for a change nobody plans.
+- B11: Case B uses the same input as Case A, and `case_b_readings` renders twice. low: Audio accepted Case B (B11, review 1); the duplicate render costs seconds.
+- B12: `hash-compare` now waits for the slowest long job before reporting the probe compare. low: the verdict waits on every long job anyway, so merge time is unchanged; the fix restructures jobs.
+
 ## Implementation Notes
 
 **State on 2026-12-02 after the first implementation pass (handed back partway).** Commits: 137a62e helper (`cli/block_render.{hpp,cpp}` in `arcani_cli_core`, timer supplied by the caller; all CLI bytes and reports unchanged), e8396c2 Drift passage, vectors (`drift`, `drift_worst`, `drift_constants`) and design log (hhh), 3dee6ec fixture (spacing margins 34.0 Hz left, 32.4 Hz right), 3ddf64a failing tests (QA). Worst analytic drift on the fixture: 6.6e-10 s at 44.1 kHz, 2.0e-10 s at 48 kHz (beat rate).
