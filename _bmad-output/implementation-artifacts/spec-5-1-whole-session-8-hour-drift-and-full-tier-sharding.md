@@ -1,0 +1,109 @@
+---
+title: 'Story 5.1: Whole-session 8-hour drift and full-tier sharding'
+type: 'feature'
+created: '2026-12-02'
+status: 'in-progress'
+baseline_commit: 'fcd32ceff306eee387dd66cbcdf367f32f0e120c'
+route: 'dispatch'
+review_loop_iteration: 0
+context:
+  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/CLAUDE.md'
+---
+
+<frozen-after-approval reason="human-owned intent - do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** The 8 h session length (range row `session-length`, design log (u)) is declared, not proven. No render longer than 45 min exists, drift is checked only on fixed frequencies (`tests/cpp/test_phase.cpp:166`), and no rate curve is checked at all. A full 8 h render takes about 5.5 min per rate on the dev PC (measured 2026-12-02: a 1 h, three-layer render at 48 kHz ran at 88 times real time), so it cannot fit in today's full jobs, which already run 27 to 35 min.
+
+**Approach:** Add one 8 h fixture with all three layers on rate curves. Prove drift three ways: analytically for every fixture, by seek windows at the start, hour four and hour eight, and by real 8 h renders split into shards in new full-tier jobs and hash-joined against one continuous render. First extract the single block-render helper in `cli/main.cpp` (retro action 3), and add the end-to-end store step 8 test that Audio folded in (retro action 1).
+
+Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
+
+1. **Fixture.** `recipes/fixtures/valid/drift-8h-all-layers.json` has `length_s` 28800. It contains `gamma-cycle-swell-theta-cycle.json` (450 Hz theta carrier on a 4 +-2 Hz, 60 s curve; 250 Hz gamma carrier, smooth swell at 45 +-15 Hz, 60 s) plus the Sleep binaural cycle (100 Hz left carrier, 1.5 +-1.5 Hz beat, 60 s, 270 degrees). The values are test placeholders. It must pass spacing (`arcani-tapdump --spacing`). The 60 s periods divide 8 h exactly.
+2. **Window checks run by seek, in pytest (both tiers).** Seek is pure and O(1). Three 60 s windows (one full curve period each) end at 60 s, 4 h + 60 s, and 8 h, so the last window is the last 60 s of the session. Each window measures theta 0 degree times against the absolute closed form (under row `drift-8h`), every gamma envelope peak against its coupling phase (row `coupling-timing`, 2 ms), and every carrier and rate against the schedule (row `frequency-accuracy`). A 10 s slice of each window is checked against the Python reference (`stub_chain.render(start=)`) on output and every tap, below row `reference-match`. This reuses the absolute-time helpers in `tests/python/test_loop_render.py:182-293`.
+3. **Analytic drift (fast tier).** A new `## Drift` passage in `docs/signal-spec.md`, with worked vectors, gives the worst-case timing error from the integer increments: the center, carrier and rate increment error, plus the period increment error of a rate curve over the run. Every compile-accepted recipe under `recipes/` is checked at `length_s`, or at `max_run_time_min` for a looping recipe, under 1 ms in C++ and in exact `Fraction` Python. The four `starter-*-layers` fixtures stand in for starters, and Epic 6 starters join automatically.
+4. **Session length.** Exactly 28800 s compiles. 28800 + 1/44100 and 28800 + 1/48000 are each rejected through the C API and the CLI, with parameter `/length_s`, value, rule `range.max` and limit `<= 28800 s (row session-length)`.
+5. **Shards and tier placement (as in the AC: every PR into main and nightly).** A test-only `tests/longrun/` tool links `arcani_cli_core` and its new helper. It renders a frame range after `arc_seek`, streaming, and prints SHA-256 of the float64 output and of the 24-bit PCM for each segment and for the whole range. New full jobs, all in `ci/wall_time_budget.json` and `tools/ci_verdict.py` REQUIRED_JOBS:
+   - `long-<platform>-1` and `long-<platform>-2` for windows-x64, windows-arm64, macos-arm64 and android-arm64 (a static aarch64 binary from `android-build`, like the hashprobe). They render hours 0 to 4 and 4 to 8 at both rates.
+   - `long-continuous-44k` and `long-continuous-48k` on windows-x64. Each renders 8 h with no seek and prints the same segment hashes.
+   - The `hash-compare` job checks that every platform's shard hashes equal the continuous segment hashes and equal each other.
+   - Starting budgets are 3 times the dev PC time, rounded up to 5 min. They are set from the PR run with a design log entry, sized for 50 percent runner variance (retro action 4).
+   - This overrides the older ledger plan of nightly and manual runs only (deferred-work :101, design log (yy)). The renders run in parallel jobs, hosted runners are free on this public repo, and PR wall time grows only if a long job is slower than today's 35 min jobs.
+6. **Windows-arm64 (retro action 4).** If the PR run puts full windows-arm64 above 85 percent of its budget, split its pytest into two named jobs with a deterministic `--ci-shard i/2` conftest option. Otherwise log the measurement and leave it.
+7. **Store step 8 end to end.** A second CLI binary, `arcani-render-hooks`, is built only with tests (compile definition `ARCANI_CLI_TEST_HOOKS`). In it, env var `ARCANI_TEST_STEP8_GAIN_DB` raises the gain that step 8 compiles, staying within row `loudness-gain`. Case A: a 60 s or longer fixture refuses with exit 1, the `rule=true_peak` line, unchanged recipe bytes, and no `.partial`. Case B: a gain where the Python true-peak tool reads the clamped output at or below -1 dBTP and the limiter input above it (the test asserts this precondition), and the refusal still happens. A test proves the product `arcani-render` ignores the variable and no preset or workflow sets it (precedent: `ARCANI_REFERENCE_MACHINE`).
+
+8. **Must-fail drift fault (Audio, 2026-12-02).** The AC's "lose one sample per hour" loses only 8 samples (about 0.17 ms at 48 kHz) by hour eight, which is under row `drift-8h`, so it could not fail. The doctored theta tap instead loses one sample per minute: 480 samples (10 ms at 48 kHz, 10.9 ms at 44.1 kHz) by hour eight, which fails, and 1 sample (about 0.02 ms) at minute one, which passes. No threshold moves. The epics.md AC is reworded to match.
+
+## Boundaries & Constraints
+
+**Always:**
+- The spec passage, vectors and design log entries merge before engine or tool code.
+- A fresh-context QA agent writes the failing tests first, as a tests-only commit.
+- Every check has a passing case and a must-fail case doctored in the harness.
+- The fixture joins the four-platform hash check through windowed probe components at both rates.
+- Run `tools/check_wall_time.py --estimate` and log it. Billed cost stays $0 (public repo).
+- Retro action 3 lands as its own refactor commit, with every CLI byte and report unchanged.
+
+**Never:**
+- Change engine output bytes or any hash pin.
+- Write an 8 h WAV or tap file to disk in CI, or dump whole-session taps.
+- Run 8 h renders inside the existing platform jobs or the fast tier.
+- Use a matrix job (the CI tests need literal job ids).
+- Put a hook in the product binary.
+- Weaken any threshold.
+- Write starter recipes (Epic 6).
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Hour-eight window | fixture, both rates | theta error < 1 ms, gamma peaks within 2 ms, frequencies within 0.01 Hz, reference match | N/A |
+| Must-fail drift | theta tap losing one sample per minute (decision 8) | fails at hour eight, passes at minute one | report fail |
+| Shards vs continuous | 2 shards on each of 4 platforms against the continuous render | every segment hash is equal | job fails, verdict blocks merge |
+| Length 8 h + 1 sample | 28800 + 1/fs, both rates | rejected with parameter, value, rule, limit | exit 1 |
+| Step 8 refusal (hooked) | cases A and B | exit 1, `rule=true_peak`, bytes unchanged, no `.partial` | N/A |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `cli/main.cpp:410-423, 465-486, 677-715, 723-743`: the four block loops (store step 4, store step 8, WAV pass, extra window passes). The limiter-input tap setup appears twice (:466-469, :662-667). The helper takes the renderer, start frame, frame count, optional `arc_taps`, and a per-block callback. Store steps are at :357-513, exit codes at :84-87.
+- `cli/CMakeLists.txt:10-19`: the `ARCANI_CLI_TEST_EXTRA_SOURCE` precedent for the hooks target. `cli/recipe_write.cpp:378-396`: `true_peak_step`.
+- `engine/include/arcani/arcani.h:250-259`: `arc_renderer_create`, `arc_render`, `arc_seek`. `docs/signal-spec.md`: Core 16-53 (drift :42, seconds-to-samples :44), Rate curve from :2158 (Error bound near :2279), Loop seek :2812.
+- `tests/cpp/test_phase.cpp:93-220`, `spec_helpers.hpp:77-83`, `tests/python/test_signal_spec_core.py:150, 426`: today's analytic drift, to extend.
+- `engine/src/validate/validate.cpp:255-260` (seconds compare), `test_validate.cpp:690, 732`: session length.
+- `tests/python/test_loop_render.py:182-293`, `tests/assertions/coupling_timing.py:220, 466, 509`, `frequency.py:95, 117, 171, 238, 251`: window measurement. These tools treat sample 0 as t = 0, so pass the absolute start.
+- `tests/tapdump/main.cpp` (`--window START FRAMES`), `loudness_common.tapdump`, `reference/stub_chain.py:123` (`start=`), `reference_match.match_stereo`.
+- `tests/hashprobe/main.cpp:1079-1106`, `ci/hash_expected.json`, `tools/hash_compare.py:273`: windowed probe components and the longrun manifest compare.
+- `.github/workflows/full.yml`: jobs at :27-742, android-build artifact at :441-549, hash-compare :700, verdict :742. `tools/ci_verdict.py:26-34`; `tests/python/test_ci_workflows.py:96-347` (FULL_JOBS, RUNS_ON, per-job step rules); `test_wall_time.py:211, 220` (table equals jobs, timeout is 2 times budget).
+- `tests/cpp/test_cli.cpp:1692-2000`, `tests/python/test_gain_ramps_loudness.py:242` (tmp listing for no `.partial`), `test_true_peak_cli.py:157`: store tests to model.
+- Closes: deferred-work :101-102 (8 h part) and :134 (step 8). Sprint action items 1, 3 and 4.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `cli/main.cpp`: extract the block-render helper. Own commit; bytes and reports unchanged.
+- [ ] `_bmad-output/planning-artifacts/epics.md`, `epic-5-context.md`: reword the must-fail drift AC (decision 8).
+- [ ] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md`: the Drift passage and vectors, decisions 1 to 7, and the dev PC timing.
+- [ ] `recipes/fixtures/valid/drift-8h-all-layers.json` with hash vectors.
+- [ ] Failing tests (QA agent, tests-only commit): analytic drift for every recipe, session length, window checks and reference match, the must-fail drift, longrun shard and continuous equality on a short range, CI structure tests for the new jobs, and hooked step 8 cases A and B.
+- [ ] `tests/longrun/`, `cli/` hooks target, probe components, `.github/workflows/full.yml`, `tools/ci_verdict.py`, `tools/hash_compare.py`, `ci/wall_time_budget.json`: implement until green.
+- [ ] After the PR run: set the budgets, apply decision 6, and record the timings in the design log.
+
+**Acceptance Criteria:**
+- Given the full suite on the dev PC and in CI, when it runs, then everything passes, every hash pin is unchanged, and `tools/check_row_coverage.py` sees `drift-8h` and `session-length` in use.
+- Given a PR into main, when the full tier runs, then every long job is within its budget, the joined shard hashes equal the continuous render on all four platforms, and a deliberately broken shard fails the verdict.
+
+## Design Notes
+
+Segment hashes make "joined shards are byte-identical" checkable without moving 8 GB of audio between jobs. If every segment hash matches and the segment boundaries are the same, the concatenations are equal. The continuous render is needed on only one platform: the cross-platform equality of the shard hashes carries it to the others.
+
+## Verification
+
+**Commands:**
+- `powershell -File tools/dev.ps1 cmake --workflow --preset windows-clang-cl`: expected: build passes, ctest green.
+- `uv run --locked pytest -n auto`: expected: all pass.
+- `uv run python tools/check_wall_time.py --estimate`: expected: logged in the design log.
+- The longrun tool on the 8 h fixture on the dev PC, 2 shards against the continuous render: expected: equal hashes, with timings logged.
