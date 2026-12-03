@@ -2,7 +2,7 @@
 
 This file is the only source of signal formulas (AD-19). The engine (`engine/`) and the Python reference (`reference/`) each implement it on their own; neither defines a formula of its own, and neither is ported from the other. A shape or stage not in this file does not exist.
 
-Story 0.2 writes the core and sine sections. Story 1.2 writes the internal block size and the stub chain. Story 1.4 writes 24-bit rounding. Story 1.5 adds the theta reference oscillator to the stub chain. Story 2.1 writes the theta reference (envelope shapes, depth law). Story 2.2 writes the gamma PAC layer, uncoupled (AM law, constant depth). Story 2.3 writes coupling (coupling phase, smooth swell). Story 2.5 writes the binaural layer and the rate curve (beat rate cycle, closed-form phase integral). Story 2.4 writes bursts (burst gate, burst constants). Story 2.6 applies the rate curve to the theta and gamma rates. Story 2.7 writes the loop (opening, body, seams, and the end at the max run time). Story 3.1 writes the components (the spectral line model of every shape and the component table). Story 3.2 writes the spacing rule (the closed-form minimum distance per ear and pair, the error detail, and the margins). Story 3.3 writes the preview (the preview frames, the layer count per ear, and the preview gain; a step of the command-line renderer, not an engine stage). Story 4.1 writes loudness (K-weighting, integrated loudness with its gates, the calibration signals, the measurement window and its rule, and the report member; a measurement in the tooling, not an engine stage). Story 4.2 writes the loudness gain (the loudness hash, the gain rounding and its text, the linear gain and where it is applied, the final compile checks, the store command and its file rewrite, and the final-mode loudness checks). Story 4.4 writes the gain ramps (the per-layer and master gain schedules, their law and compile rules, the before- and after-gain taps, the silent theta reference rule, and the steady loudness window). Story 4.5 writes the limiter (the stereo-linked sample-peak clamp of the master chain, its ceiling, its taps, and the limiter idle assertion). A later story adds the resampler.
+Story 0.2 writes the core and sine sections. Story 1.2 writes the internal block size and the stub chain. Story 1.4 writes 24-bit rounding. Story 1.5 adds the theta reference oscillator to the stub chain. Story 2.1 writes the theta reference (envelope shapes, depth law). Story 2.2 writes the gamma PAC layer, uncoupled (AM law, constant depth). Story 2.3 writes coupling (coupling phase, smooth swell). Story 2.5 writes the binaural layer and the rate curve (beat rate cycle, closed-form phase integral). Story 2.4 writes bursts (burst gate, burst constants). Story 2.6 applies the rate curve to the theta and gamma rates. Story 2.7 writes the loop (opening, body, seams, and the end at the max run time). Story 3.1 writes the components (the spectral line model of every shape and the component table). Story 3.2 writes the spacing rule (the closed-form minimum distance per ear and pair, the error detail, and the margins). Story 3.3 writes the preview (the preview frames, the layer count per ear, and the preview gain; a step of the command-line renderer, not an engine stage). Story 4.1 writes loudness (K-weighting, integrated loudness with its gates, the calibration signals, the measurement window and its rule, and the report member; a measurement in the tooling, not an engine stage). Story 4.2 writes the loudness gain (the loudness hash, the gain rounding and its text, the linear gain and where it is applied, the final compile checks, the store command and its file rewrite, and the final-mode loudness checks). Story 4.4 writes the gain ramps (the per-layer and master gain schedules, their law and compile rules, the before- and after-gain taps, the silent theta reference rule, and the steady loudness window). Story 4.5 writes the limiter (the stereo-linked sample-peak clamp of the master chain, its ceiling, its taps, and the limiter idle assertion). Story 5.1 writes drift (the worst-case timing error of a whole session from its integer increments, including the beat rate and the rate cycles, and the run it is judged over; a check in the tests, not an engine stage). A later story adds the resampler.
 
 **Conventions:**
 
@@ -2869,6 +2869,84 @@ Per compile-accepted loop fixture and sample rate: the loop fields, the opening 
 | loop-swell-theta-cycle.json | 48000 | learn | 20 | `0x1.2c00000000000p+10` | `0x1.e000000000000p+5` | `0x1.e000000000000p+6` | 2880000 | 5760000 | 57600000 | 9 | 8640000, 14400000, 20160000, 25920000, 31680000, 37440000, 43200000, 48960000, 54720000 | 2880000 |
 | loop-bursts-theta-cycle.json | 48000 | learn | 20 | `0x1.2c00000000000p+10` | `0x1.e000000000000p+5` | `0x1.e000000000000p+6` | 2880000 | 5760000 | 57600000 | 9 | 8640000, 14400000, 20160000, 25920000, 31680000, 37440000, 43200000, 48960000, 54720000 | 2880000 |
 | loop-focus-no-cycle.json | 48000 | focus | 45 | `0x1.5180000000000p+11` | `0x0.0p+0` | `0x1.6900000000000p+6` | 0 | 4332000 | 129600000 | 29 | 4332000, 8664000, 12996000, 17328000, 21660000, 25992000, 30324000, 34656000, 38988000, 43320000, 47652000, 51984000, 56316000, 60648000, 64980000, 69312000, 73644000, 77976000, 82308000, 86640000, 90972000, 95304000, 99636000, 103968000, 108300000, 112632000, 116964000, 121296000, 125628000 | 3972000 |
+
+## Drift
+
+Story 5.1 writes the worst-case timing error of a whole session from its integer increments alone (row `drift-8h`, 1 ms, judged at the end of the run; range row `session-length`, 0 to 8 h inclusive). It adds no engine formula and changes no sample. Every accumulator plays its increment exactly (Core, Phase accumulator), so the only error that grows with time is the difference between the frequency an increment plays and the frequency the recipe names (Core, Drift). This section applies that rule to every increment-driven signal of a recipe, including the beat rate and the rate cycles, and fixes the run it is judged over.
+
+**Run.** `T = length_s`, the binary64 value read as an exact rational. For a looping recipe `length_s` equals `max_run_time_min * 60` (Loop, rule 2), so `T` is the max run time.
+
+**Played error.** For a frequency `f` (binary64, in Hz) whose increment at `fs` is `inc` (Core, Phase increment rule):
+
+```
+e(f) = |inc * fs / 2^64 - f|      exact rational arithmetic
+```
+
+**Signals.** Each signal's timing error `tau` over `T`, in seconds, exact:
+
+- **Carrier:** `theta_reference.carrier_hz` (`inc_T`), `gamma_pac.carrier_hz` (`inc_G`), `binaural.carrier_left_hz` (`inc_L`), and the right carrier at the center rate, `f_C` (`inc_C`, Binaural layer, Oscillators). `tau = e(f) * T / f`, and `tau = 0` at `f = 0`, where `inc = 0`.
+- **Rate:** `theta_reference.rate_hz` (`inc_E`) and `gamma_pac.rate_hz` (`inc_M`). The center term is `e(r) * T` cycles of envelope phase.
+- **Beat rate:** the beat phase is `phase_R[n] - phase_L[n] = n * (inc_C - inc_L) + U[n]` (Binaural layer, Oscillators; Rate curve, Engine), so the center term is `|(inc_C - inc_L) * fs / 2^64 - r| * T` cycles, with `r = beat_rate_hz`. The binary64 rounding of `f_C = f_L + r` is inside it.
+- **Rate cycle:** any `rate_cycle` or `beat_rate_cycle`. The cycle phase plays `inc_P` (from the binary64 `q_P = 1.0 / period_s`, Rate curve, Engine), not exactly `1 / P`, so the curve itself drifts by `tau_P = e_P * T * P` seconds, with `e_P = |inc_P * fs / 2^64 - 1 / P|` against the exact `1 / P` (the rounding of `q_P` is inside it). The offset `U = K * (c0 - cos(2 * pi * theta + phi0))` of the cycle phase `theta` (in cycles) has slope at most `2 * pi * K = s * P` cycles per cycle, so the drifted cycle phase moves the curved rate's phase by at most `s * P * e_P * T` cycles.
+- **Timing error of a rate or the beat rate:** its phase error over its center rate, `tau = (center term + s * P * e_P * T) / r`; without a cycle the second term is 0. At `r = 0`, which only a beat rate can have, `s = 0` (`r - s >= 0`, Rate curve, Range checks) and `inc_C = inc_L`, so `tau = 0`. Every compile-accepted cycle has `s <= r`, so the cycle term adds at most `tau_P`.
+
+The roundings of `K`, `c0 - c`, and the cycle cosine (Rate curve, Error bound) are bounded for every `n` and do not grow with it, so they belong to each tap's reference-match bound, not to drift. Seek changes nothing here: the phase at frame `k` is the same function of `k` with or without it (Rate curve, Seek; Loop, Seek).
+
+**Recipe drift.** The largest `tau` over every signal of the recipe, together with each cycle's `tau_P`, at each native rate. A recipe without a layer has no signal and no drift. The fast tier computes it for every compile-accepted recipe under `recipes/`, the starters included as they arrive, and checks it strictly below row `drift-8h`: in binary64 in `tests/cpp/`, where measuring `e(f)` in binary64 adds a few units in the last place of `f` (Core, Frequency error), and in exact `Fraction` arithmetic in `tests/python/`. The rule judges each recipe, not the whole locked range: a timing error is a phase error divided by a rate, so it grows without bound as a beat rate approaches 0 Hz. On the drift fixtures below the worst signal is under 1e-9 s at 8 h, six orders of magnitude under the row.
+
+**Measured drift (full tier).** `drift-8h-all-layers.json` is the 8 h fixture: the theta reference and gamma PAC layer of `gamma-cycle-swell-theta-cycle.json` (a 450 Hz carrier amplitude-modulated by the sine envelope at a theta rate of 4 +- 2 Hz cycling every 60 s, 75 percent depth; a 250 Hz sine carrier amplitude-modulated at a gamma rate of 45 +- 15 Hz cycling every 60 s, its depth a smooth swell peaking at the 0 degree coupling phase, 100 percent) and the binaural layer of `binaural-cycle-sleep.json` (100 Hz left carrier, beat rate 1.5 +- 1.5 Hz cycling every 60 s from 0 Hz rising), 28800 s. Every period divides 8 h, so at each window start below (0 s, 4 h, and 8 h less 60 s, all multiples of 60 s) the ideal theta, gamma, and beat phases are whole cycles and the cycles are at their start phases: the absolute closed form at the window equals the closed form from 0 at the window start. The tests seek to three 60 s windows (one full curve period each) ending at 60 s, 4 h + 60 s, and 8 h, and measure the theta 0 degree times against the closed form (row `drift-8h`), every gamma envelope peak against its coupling phase (row `coupling-timing`), and every carrier and rate against the schedule (row `frequency-accuracy`); a 10 s slice of each window matches the Python reference on the output and every tap (row `reference-match`). Real 8 h renders, split by seek into shards and hashed segment by segment, run in the full tier only (Story 5.1, decision 5).
+
+### Vectors: drift
+
+Per drift fixture and native rate, every increment-driven signal: the run `T`, the frequency `f` as a hex float (for a rate cycle the binary64 nearest `1 / P`), its increment (for the beat rate `inc_C - inc_L`), the played error, the cycle increment and its error where a cycle applies, and the timing error `tau` (for a rate cycle `tau_P`), each to 6 significant digits; the JSON also holds each as an exact fraction. `loop-swell-theta-cycle.json` loops, so its run is its 20 min max run time; `binaural-beat-0.json` has a 0 Hz beat rate, so its beat rate has no drift.
+
+| Fixture | fs | T (s) | Signal | f (hex) | inc | Error (Hz) | Period inc | Period error (Hz) | Timing error (s) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| drift-8h-all-layers.json | 44100 | 28800.0 | theta carrier | `0x1.c200000000000p+8` | 188232082384791328 | 3.59088e-14 | none | none | 2.29816e-12 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | theta rate | `0x1.0000000000000p+2` | 1673174065642590 | 6.79578e-16 | 6971558606844 | 2.96002e-16 | 2.60638e-10 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | theta rate cycle | `0x1.1111111111111p-6` | 6971558606844 | 2.96002e-16 | 6971558606844 | 2.96002e-16 | 5.11491e-10 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | gamma carrier | `0x1.f400000000000p+7` | 104573379102661856 | 2.94903e-15 | none | none | 3.39728e-13 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | gamma rate | `0x1.6800000000000p+5` | 18823208238479136 | 4.05925e-15 | 6971558606844 | 2.96002e-16 | 1.73095e-10 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | gamma rate cycle | `0x1.1111111111111p-6` | 6971558606844 | 2.96002e-16 | 6971558606844 | 2.96002e-16 | 5.11491e-10 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | binaural left carrier | `0x1.9000000000000p+6` | 41829351641064744 | 2.64545e-15 | none | none | 7.61891e-13 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | binaural right carrier at the center rate | `0x1.9600000000000p+6` | 42456791915680712 | 4.86937e-15 | none | none | 1.38165e-12 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | beat rate | `0x1.8000000000000p+0` | 627440274615968 | 7.51482e-15 | 6971558606844 | 2.96002e-16 | 6.55775e-10 |
+| drift-8h-all-layers.json | 44100 | 28800.0 | beat rate cycle | `0x1.1111111111111p-6` | 6971558606844 | 2.96002e-16 | 6971558606844 | 2.96002e-16 | 5.11491e-10 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | theta carrier | `0x1.c200000000000p+8` | 172938225691027040 | 1.66533e-14 | none | none | 1.06581e-12 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | theta rate | `0x1.0000000000000p+2` | 1537228672809129 | 7.84095e-16 | 6405119470038 | 1.00845e-16 | 9.27758e-11 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | theta rate cycle | `0x1.1111111111111p-6` | 6405119470038 | 1.00845e-16 | 6405119470038 | 1.00845e-16 | 1.74261e-10 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | gamma carrier | `0x1.f400000000000p+7` | 96076792050570576 | 1.38778e-14 | none | none | 1.59872e-12 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | gamma rate | `0x1.6800000000000p+5` | 17293822569102704 | 1.66533e-15 | 6405119470038 | 1.00845e-16 | 5.91527e-11 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | gamma rate cycle | `0x1.1111111111111p-6` | 6405119470038 | 1.00845e-16 | 6405119470038 | 1.00845e-16 | 1.74261e-10 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | binaural left carrier | `0x1.9000000000000p+6` | 38430716820228232 | 1.38778e-15 | none | none | 3.99680e-13 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | binaural right carrier at the center rate | `0x1.9600000000000p+6` | 39007177572531656 | 5.55112e-17 | none | none | 1.57509e-14 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | beat rate | `0x1.8000000000000p+0` | 576460752303424 | 1.33227e-15 | 6405119470038 | 1.00845e-16 | 1.99840e-10 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | beat rate cycle | `0x1.1111111111111p-6` | 6405119470038 | 1.00845e-16 | 6405119470038 | 1.00845e-16 | 1.74261e-10 |
+| loop-swell-theta-cycle.json | 44100 | 1200.0 | theta carrier | `0x1.c200000000000p+8` | 188232082384791328 | 3.59088e-14 | none | none | 9.57567e-14 |
+| loop-swell-theta-cycle.json | 44100 | 1200.0 | theta rate | `0x1.0000000000000p+2` | 1673174065642590 | 6.79578e-16 | 6971558606844 | 2.96002e-16 | 1.08599e-11 |
+| loop-swell-theta-cycle.json | 44100 | 1200.0 | theta rate cycle | `0x1.1111111111111p-6` | 6971558606844 | 2.96002e-16 | 6971558606844 | 2.96002e-16 | 2.13121e-11 |
+| loop-swell-theta-cycle.json | 44100 | 1200.0 | gamma carrier | `0x1.f400000000000p+7` | 104573379102661856 | 2.94903e-15 | none | none | 1.41553e-14 |
+| loop-swell-theta-cycle.json | 44100 | 1200.0 | gamma rate | `0x1.4000000000000p+5` | 16731740656425898 | 2.01445e-15 | none | none | 6.04334e-14 |
+| loop-swell-theta-cycle.json | 48000 | 1200.0 | theta carrier | `0x1.c200000000000p+8` | 172938225691027040 | 1.66533e-14 | none | none | 4.44089e-14 |
+| loop-swell-theta-cycle.json | 48000 | 1200.0 | theta rate | `0x1.0000000000000p+2` | 1537228672809129 | 7.84095e-16 | 6405119470038 | 1.00845e-16 | 3.86566e-12 |
+| loop-swell-theta-cycle.json | 48000 | 1200.0 | theta rate cycle | `0x1.1111111111111p-6` | 6405119470038 | 1.00845e-16 | 6405119470038 | 1.00845e-16 | 7.26086e-12 |
+| loop-swell-theta-cycle.json | 48000 | 1200.0 | gamma carrier | `0x1.f400000000000p+7` | 96076792050570576 | 1.38778e-14 | none | none | 6.66134e-14 |
+| loop-swell-theta-cycle.json | 48000 | 1200.0 | gamma rate | `0x1.4000000000000p+5` | 15372286728091294 | 2.56739e-15 | none | none | 7.70217e-14 |
+| binaural-beat-0.json | 44100 | 5.0 | binaural left carrier | `0x1.9000000000000p+8` | 167317406564258976 | 1.05818e-14 | none | none | 1.32273e-16 |
+| binaural-beat-0.json | 44100 | 5.0 | binaural right carrier at the center rate | `0x1.9000000000000p+8` | 167317406564258976 | 1.05818e-14 | none | none | 1.32273e-16 |
+| binaural-beat-0.json | 44100 | 5.0 | beat rate | `0x0.0p+0` | 0 | 0 | none | none | 0 |
+| binaural-beat-0.json | 48000 | 5.0 | binaural left carrier | `0x1.9000000000000p+8` | 153722867280912928 | 5.55112e-15 | none | none | 6.93889e-17 |
+| binaural-beat-0.json | 48000 | 5.0 | binaural right carrier at the center rate | `0x1.9000000000000p+8` | 153722867280912928 | 5.55112e-15 | none | none | 6.93889e-17 |
+| binaural-beat-0.json | 48000 | 5.0 | beat rate | `0x0.0p+0` | 0 | 0 | none | none | 0 |
+
+| Fixture | fs | T (s) | Signals | Worst signal | Worst timing error (s) |
+| --- | --- | --- | --- | --- | --- |
+| drift-8h-all-layers.json | 44100 | 28800.0 | 10 | beat rate | 6.55775e-10 |
+| drift-8h-all-layers.json | 48000 | 28800.0 | 10 | beat rate | 1.99840e-10 |
+| loop-swell-theta-cycle.json | 44100 | 1200.0 | 5 | theta rate cycle | 2.13121e-11 |
+| loop-swell-theta-cycle.json | 48000 | 1200.0 | 5 | theta rate cycle | 7.26086e-12 |
+| binaural-beat-0.json | 44100 | 5.0 | 3 | binaural left carrier | 1.32273e-16 |
+| binaural-beat-0.json | 48000 | 5.0 | 3 | binaural left carrier | 6.93889e-17 |
 
 ## Components
 
