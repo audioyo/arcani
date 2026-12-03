@@ -31,6 +31,17 @@ REQUIRED_JOBS = [
     "android-arm64",
     "contract-mustfail",
     "hash-compare",
+    # Story 5.1: the 8 h shards and continuous renders (docs/signal-spec.md, Drift).
+    "long-windows-x64-1",
+    "long-windows-x64-2",
+    "long-windows-arm64-1",
+    "long-windows-arm64-2",
+    "long-macos-arm64-1",
+    "long-macos-arm64-2",
+    "long-android-arm64-1",
+    "long-android-arm64-2",
+    "long-continuous-44k",
+    "long-continuous-48k",
 ]
 
 

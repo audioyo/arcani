@@ -2,6 +2,9 @@
 # runs. Builds and tests on Windows x64, Windows arm64, macOS arm64, and the
 # Android NDK arm64 build (run as a static binary on a hosted arm64 Linux
 # runner), runs the hash probe on each, and compares the hashes (AD-9).
+# Story 5.1: the long-* jobs render the 8 h drift fixture in two seeked
+# shards per platform (and once continuously on windows-x64) and hash it by
+# segment; hash-compare joins them (docs/signal-spec.md, Drift).
 # Tool versions and SHA-256s come from toolchain.json only. Every runner is
 # GitHub-hosted (design log 2026-11-02 (aa)).
 # Branch rule for main (applied by hand, see docs/ci-setup.md): require the
@@ -522,10 +525,14 @@ jobs:
           ARCANI_TEST_ANDROID_NDK: "1"
         run: uv run --locked pytest tests/cmake/test_pin_check.py -k android
 
-      - name: Probe binary is a static arm64 executable
+      - name: Probe and long-run binaries are static arm64 executables
         run: |
           set -euo pipefail
           info=$(file build/android-arm64/tests/hashprobe/arcani-hashprobe)
+          echo "$info"
+          echo "$info" | grep -q 'ARM aarch64'
+          echo "$info" | grep -q 'statically linked'
+          info=$(file build/android-arm64/tests/longrun/arcani-longrun)
           echo "$info"
           echo "$info" | grep -q 'ARM aarch64'
           echo "$info" | grep -q 'statically linked'
@@ -535,6 +542,7 @@ jobs:
           name: android-probe-binary
           path: |
             build/android-arm64/tests/hashprobe/arcani-hashprobe
+            build/android-arm64/tests/longrun/arcani-longrun
             build/android-arm64/arcani_engine_check.json
           if-no-files-found: error
 
@@ -697,9 +705,910 @@ jobs:
         shell: bash
         run: uv run --no-project python tools/check_wall_time.py --tier full --job contract-mustfail --start "$ARCANI_JOB_START"
 
+  long-windows-x64-1:
+    name: long-windows-x64-1
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCANI_PLATFORM: windows-x64
+      ARCANI_PIN_KEY: windows_x64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: |
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          "uv=$($pins.uv.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Install pinned CMake, Ninja, LLVM (checksum-verified)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          $tools = Join-Path $env:RUNNER_TEMP 'tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-Pinned($name) {
+            $entry = $pins.$name.($env:ARCANI_PIN_KEY)
+            if (-not $entry) { throw "toolchain.json has no $name $($env:ARCANI_PIN_KEY) entry" }
+            $out = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($entry.url))
+            Invoke-WebRequest -Uri $entry.url -OutFile $out -MaximumRetryCount 3
+            $found = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
+            if ($found -ne $entry.sha256.ToLowerInvariant()) {
+              throw "$name checksum mismatch: expected $($entry.sha256), found $found"
+            }
+            return $out
+          }
+
+          $cmakeZip = Get-Pinned 'cmake'
+          Expand-Archive $cmakeZip -DestinationPath "$tools\cmake-extract"
+          $cmakeBin = (Get-ChildItem "$tools\cmake-extract" -Directory | Select-Object -First 1).FullName + '\bin'
+          $cmakeBin >> $env:GITHUB_PATH
+
+          $ninjaZip = Get-Pinned 'ninja'
+          Expand-Archive $ninjaZip -DestinationPath "$tools\ninja"
+          "$tools\ninja" >> $env:GITHUB_PATH
+
+          # Administrative install: unpacks the LLVM installer to a private
+          # folder without touching any LLVM preinstalled on the runner.
+          $llvmMsi = Get-Pinned 'llvm'
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$llvmMsi`"", '/qn', "TARGETDIR=`"$tools\llvm`"")
+          if ($p.ExitCode -ne 0) { throw "LLVM msiexec failed with exit code $($p.ExitCode)" }
+          Remove-Item $llvmMsi
+          "$tools\llvm\LLVM\bin" >> $env:GITHUB_PATH
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - name: Build the long-run tool only (no tests)
+        run: |
+          powershell -NoProfile -File tools/dev.ps1 cmake --preset windows-clang-cl -DARCANI_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -File tools/dev.ps1 cmake --build --preset windows-clang-cl --target arcani-longrun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          New-Item -ItemType Directory -Force longrun-out/longrun-long-windows-x64-1 | Out-Null
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 `
+            --start-s 0 --end-s 14400 --platform windows-x64 --job long-windows-x64-1 `
+            --manifest longrun-out/longrun-long-windows-x64-1/manifest-44100.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 `
+            --start-s 0 --end-s 14400 --platform windows-x64 --job long-windows-x64-1 `
+            --manifest longrun-out/longrun-long-windows-x64-1/manifest-48000.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-windows-x64-1
+          path: longrun-out/longrun-long-windows-x64-1
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-windows-x64-1 --start "$ARCANI_JOB_START"
+
+  long-windows-x64-2:
+    name: long-windows-x64-2
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCANI_PLATFORM: windows-x64
+      ARCANI_PIN_KEY: windows_x64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: |
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          "uv=$($pins.uv.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Install pinned CMake, Ninja, LLVM (checksum-verified)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          $tools = Join-Path $env:RUNNER_TEMP 'tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-Pinned($name) {
+            $entry = $pins.$name.($env:ARCANI_PIN_KEY)
+            if (-not $entry) { throw "toolchain.json has no $name $($env:ARCANI_PIN_KEY) entry" }
+            $out = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($entry.url))
+            Invoke-WebRequest -Uri $entry.url -OutFile $out -MaximumRetryCount 3
+            $found = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
+            if ($found -ne $entry.sha256.ToLowerInvariant()) {
+              throw "$name checksum mismatch: expected $($entry.sha256), found $found"
+            }
+            return $out
+          }
+
+          $cmakeZip = Get-Pinned 'cmake'
+          Expand-Archive $cmakeZip -DestinationPath "$tools\cmake-extract"
+          $cmakeBin = (Get-ChildItem "$tools\cmake-extract" -Directory | Select-Object -First 1).FullName + '\bin'
+          $cmakeBin >> $env:GITHUB_PATH
+
+          $ninjaZip = Get-Pinned 'ninja'
+          Expand-Archive $ninjaZip -DestinationPath "$tools\ninja"
+          "$tools\ninja" >> $env:GITHUB_PATH
+
+          # Administrative install: unpacks the LLVM installer to a private
+          # folder without touching any LLVM preinstalled on the runner.
+          $llvmMsi = Get-Pinned 'llvm'
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$llvmMsi`"", '/qn', "TARGETDIR=`"$tools\llvm`"")
+          if ($p.ExitCode -ne 0) { throw "LLVM msiexec failed with exit code $($p.ExitCode)" }
+          Remove-Item $llvmMsi
+          "$tools\llvm\LLVM\bin" >> $env:GITHUB_PATH
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - name: Build the long-run tool only (no tests)
+        run: |
+          powershell -NoProfile -File tools/dev.ps1 cmake --preset windows-clang-cl -DARCANI_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -File tools/dev.ps1 cmake --build --preset windows-clang-cl --target arcani-longrun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          New-Item -ItemType Directory -Force longrun-out/longrun-long-windows-x64-2 | Out-Null
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 `
+            --start-s 14400 --end-s 28800 --platform windows-x64 --job long-windows-x64-2 `
+            --manifest longrun-out/longrun-long-windows-x64-2/manifest-44100.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 `
+            --start-s 14400 --end-s 28800 --platform windows-x64 --job long-windows-x64-2 `
+            --manifest longrun-out/longrun-long-windows-x64-2/manifest-48000.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-windows-x64-2
+          path: longrun-out/longrun-long-windows-x64-2
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-windows-x64-2 --start "$ARCANI_JOB_START"
+
+  long-windows-arm64-1:
+    name: long-windows-arm64-1
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: windows-11-arm
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCANI_PLATFORM: windows-arm64
+      ARCANI_PIN_KEY: windows_arm64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: |
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          "uv=$($pins.uv.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Install pinned CMake, Ninja, LLVM (checksum-verified)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          $tools = Join-Path $env:RUNNER_TEMP 'tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-Pinned($name) {
+            $entry = $pins.$name.($env:ARCANI_PIN_KEY)
+            if (-not $entry) { throw "toolchain.json has no $name $($env:ARCANI_PIN_KEY) entry" }
+            $out = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($entry.url))
+            Invoke-WebRequest -Uri $entry.url -OutFile $out -MaximumRetryCount 3
+            $found = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
+            if ($found -ne $entry.sha256.ToLowerInvariant()) {
+              throw "$name checksum mismatch: expected $($entry.sha256), found $found"
+            }
+            return $out
+          }
+
+          $cmakeZip = Get-Pinned 'cmake'
+          Expand-Archive $cmakeZip -DestinationPath "$tools\cmake-extract"
+          $cmakeBin = (Get-ChildItem "$tools\cmake-extract" -Directory | Select-Object -First 1).FullName + '\bin'
+          $cmakeBin >> $env:GITHUB_PATH
+
+          $ninjaZip = Get-Pinned 'ninja'
+          Expand-Archive $ninjaZip -DestinationPath "$tools\ninja"
+          "$tools\ninja" >> $env:GITHUB_PATH
+
+          # Administrative install: unpacks the LLVM installer to a private
+          # folder without touching any LLVM preinstalled on the runner.
+          $llvmMsi = Get-Pinned 'llvm'
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$llvmMsi`"", '/qn', "TARGETDIR=`"$tools\llvm`"")
+          if ($p.ExitCode -ne 0) { throw "LLVM msiexec failed with exit code $($p.ExitCode)" }
+          Remove-Item $llvmMsi
+          "$tools\llvm\LLVM\bin" >> $env:GITHUB_PATH
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - name: Build the long-run tool only (no tests)
+        run: |
+          powershell -NoProfile -File tools/dev.ps1 cmake --preset windows-clang-cl -DARCANI_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -File tools/dev.ps1 cmake --build --preset windows-clang-cl --target arcani-longrun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          New-Item -ItemType Directory -Force longrun-out/longrun-long-windows-arm64-1 | Out-Null
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 `
+            --start-s 0 --end-s 14400 --platform windows-arm64 --job long-windows-arm64-1 `
+            --manifest longrun-out/longrun-long-windows-arm64-1/manifest-44100.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 `
+            --start-s 0 --end-s 14400 --platform windows-arm64 --job long-windows-arm64-1 `
+            --manifest longrun-out/longrun-long-windows-arm64-1/manifest-48000.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-windows-arm64-1
+          path: longrun-out/longrun-long-windows-arm64-1
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-windows-arm64-1 --start "$ARCANI_JOB_START"
+
+  long-windows-arm64-2:
+    name: long-windows-arm64-2
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: windows-11-arm
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCANI_PLATFORM: windows-arm64
+      ARCANI_PIN_KEY: windows_arm64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: |
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          "uv=$($pins.uv.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Install pinned CMake, Ninja, LLVM (checksum-verified)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          $tools = Join-Path $env:RUNNER_TEMP 'tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-Pinned($name) {
+            $entry = $pins.$name.($env:ARCANI_PIN_KEY)
+            if (-not $entry) { throw "toolchain.json has no $name $($env:ARCANI_PIN_KEY) entry" }
+            $out = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($entry.url))
+            Invoke-WebRequest -Uri $entry.url -OutFile $out -MaximumRetryCount 3
+            $found = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
+            if ($found -ne $entry.sha256.ToLowerInvariant()) {
+              throw "$name checksum mismatch: expected $($entry.sha256), found $found"
+            }
+            return $out
+          }
+
+          $cmakeZip = Get-Pinned 'cmake'
+          Expand-Archive $cmakeZip -DestinationPath "$tools\cmake-extract"
+          $cmakeBin = (Get-ChildItem "$tools\cmake-extract" -Directory | Select-Object -First 1).FullName + '\bin'
+          $cmakeBin >> $env:GITHUB_PATH
+
+          $ninjaZip = Get-Pinned 'ninja'
+          Expand-Archive $ninjaZip -DestinationPath "$tools\ninja"
+          "$tools\ninja" >> $env:GITHUB_PATH
+
+          # Administrative install: unpacks the LLVM installer to a private
+          # folder without touching any LLVM preinstalled on the runner.
+          $llvmMsi = Get-Pinned 'llvm'
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$llvmMsi`"", '/qn', "TARGETDIR=`"$tools\llvm`"")
+          if ($p.ExitCode -ne 0) { throw "LLVM msiexec failed with exit code $($p.ExitCode)" }
+          Remove-Item $llvmMsi
+          "$tools\llvm\LLVM\bin" >> $env:GITHUB_PATH
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - name: Build the long-run tool only (no tests)
+        run: |
+          powershell -NoProfile -File tools/dev.ps1 cmake --preset windows-clang-cl -DARCANI_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -File tools/dev.ps1 cmake --build --preset windows-clang-cl --target arcani-longrun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          New-Item -ItemType Directory -Force longrun-out/longrun-long-windows-arm64-2 | Out-Null
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 `
+            --start-s 14400 --end-s 28800 --platform windows-arm64 --job long-windows-arm64-2 `
+            --manifest longrun-out/longrun-long-windows-arm64-2/manifest-44100.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 `
+            --start-s 14400 --end-s 28800 --platform windows-arm64 --job long-windows-arm64-2 `
+            --manifest longrun-out/longrun-long-windows-arm64-2/manifest-48000.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-windows-arm64-2
+          path: longrun-out/longrun-long-windows-arm64-2
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-windows-arm64-2 --start "$ARCANI_JOB_START"
+
+  long-macos-arm64-1:
+    name: long-macos-arm64-1
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: macos-15
+    timeout-minutes: 70
+    env:
+      ARCANI_PLATFORM: macos-arm64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: echo "uv=$(jq -r '.uv.version' toolchain.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Select the pinned Xcode
+        run: |
+          set -euo pipefail
+          xcode=$(jq -er '.apple_clang.xcode_path' toolchain.json)
+          if [ ! -d "$xcode" ]; then
+            echo "pinned Xcode $xcode is not on this runner; stop and update the pin by hand" >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode"
+          xcode-select -p
+
+      - name: Install pinned CMake, Ninja (checksum-verified)
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools"
+          fetch() {
+            local url sha
+            url=$(jq -er ".$1.macos_arm64.url" toolchain.json) || return 1
+            sha=$(jq -er ".$1.macos_arm64.sha256" toolchain.json) || return 1
+            archive="$RUNNER_TEMP/$(basename "$url")"
+            curl -fsSL --retry 3 -o "$archive" "$url" || return 1
+            echo "$sha  $archive" | shasum -a 256 -c - >&2 || return 1
+          }
+          fetch cmake || exit 1
+          mkdir -p "$tools/cmake"
+          tar -xzf "$archive" -C "$tools/cmake" --strip-components=1
+          echo "$tools/cmake/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+
+          fetch ninja || exit 1
+          mkdir -p "$tools/ninja"
+          unzip -q "$archive" -d "$tools/ninja"
+          echo "$tools/ninja" >> "$GITHUB_PATH"
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - name: Build the long-run tool only (no tests)
+        run: |
+          set -euo pipefail
+          cmake --preset macos-appleclang -DARCANI_BUILD_TESTS=OFF
+          cmake --build --preset macos-appleclang --target arcani-longrun
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          set -euo pipefail
+          mkdir -p longrun-out/longrun-long-macos-arm64-1
+          build/macos-appleclang/tests/longrun/arcani-longrun recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 --start-s 0 --end-s 14400 \
+            --platform macos-arm64 --job long-macos-arm64-1 --manifest longrun-out/longrun-long-macos-arm64-1/manifest-44100.json
+          build/macos-appleclang/tests/longrun/arcani-longrun recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 --start-s 0 --end-s 14400 \
+            --platform macos-arm64 --job long-macos-arm64-1 --manifest longrun-out/longrun-long-macos-arm64-1/manifest-48000.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-macos-arm64-1
+          path: longrun-out/longrun-long-macos-arm64-1
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-macos-arm64-1 --start "$ARCANI_JOB_START"
+
+  long-macos-arm64-2:
+    name: long-macos-arm64-2
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: macos-15
+    timeout-minutes: 70
+    env:
+      ARCANI_PLATFORM: macos-arm64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: echo "uv=$(jq -r '.uv.version' toolchain.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Select the pinned Xcode
+        run: |
+          set -euo pipefail
+          xcode=$(jq -er '.apple_clang.xcode_path' toolchain.json)
+          if [ ! -d "$xcode" ]; then
+            echo "pinned Xcode $xcode is not on this runner; stop and update the pin by hand" >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode"
+          xcode-select -p
+
+      - name: Install pinned CMake, Ninja (checksum-verified)
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools"
+          fetch() {
+            local url sha
+            url=$(jq -er ".$1.macos_arm64.url" toolchain.json) || return 1
+            sha=$(jq -er ".$1.macos_arm64.sha256" toolchain.json) || return 1
+            archive="$RUNNER_TEMP/$(basename "$url")"
+            curl -fsSL --retry 3 -o "$archive" "$url" || return 1
+            echo "$sha  $archive" | shasum -a 256 -c - >&2 || return 1
+          }
+          fetch cmake || exit 1
+          mkdir -p "$tools/cmake"
+          tar -xzf "$archive" -C "$tools/cmake" --strip-components=1
+          echo "$tools/cmake/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+
+          fetch ninja || exit 1
+          mkdir -p "$tools/ninja"
+          unzip -q "$archive" -d "$tools/ninja"
+          echo "$tools/ninja" >> "$GITHUB_PATH"
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - name: Build the long-run tool only (no tests)
+        run: |
+          set -euo pipefail
+          cmake --preset macos-appleclang -DARCANI_BUILD_TESTS=OFF
+          cmake --build --preset macos-appleclang --target arcani-longrun
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          set -euo pipefail
+          mkdir -p longrun-out/longrun-long-macos-arm64-2
+          build/macos-appleclang/tests/longrun/arcani-longrun recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 --start-s 14400 --end-s 28800 \
+            --platform macos-arm64 --job long-macos-arm64-2 --manifest longrun-out/longrun-long-macos-arm64-2/manifest-44100.json
+          build/macos-appleclang/tests/longrun/arcani-longrun recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 --start-s 14400 --end-s 28800 \
+            --platform macos-arm64 --job long-macos-arm64-2 --manifest longrun-out/longrun-long-macos-arm64-2/manifest-48000.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-macos-arm64-2
+          path: longrun-out/longrun-long-macos-arm64-2
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-macos-arm64-2 --start "$ARCANI_JOB_START"
+
+  long-android-arm64-1:
+    name: long-android-arm64-1
+    needs: android-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 70
+    env:
+      ARCANI_PLATFORM: android-arm64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: echo "uv=$(jq -r '.uv.version' toolchain.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-probe-binary
+          path: android-bin
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          set -euo pipefail
+          chmod +x android-bin/tests/longrun/arcani-longrun
+          uname -m
+          file android-bin/tests/longrun/arcani-longrun
+          mkdir -p longrun-out/longrun-long-android-arm64-1
+          android-bin/tests/longrun/arcani-longrun recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 --start-s 0 --end-s 14400 \
+            --platform android-arm64 --job long-android-arm64-1 --manifest longrun-out/longrun-long-android-arm64-1/manifest-44100.json
+          android-bin/tests/longrun/arcani-longrun recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 --start-s 0 --end-s 14400 \
+            --platform android-arm64 --job long-android-arm64-1 --manifest longrun-out/longrun-long-android-arm64-1/manifest-48000.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-android-arm64-1
+          path: longrun-out/longrun-long-android-arm64-1
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-android-arm64-1 --start "$ARCANI_JOB_START"
+
+  long-android-arm64-2:
+    name: long-android-arm64-2
+    needs: android-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 70
+    env:
+      ARCANI_PLATFORM: android-arm64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: echo "uv=$(jq -r '.uv.version' toolchain.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-probe-binary
+          path: android-bin
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          set -euo pipefail
+          chmod +x android-bin/tests/longrun/arcani-longrun
+          uname -m
+          file android-bin/tests/longrun/arcani-longrun
+          mkdir -p longrun-out/longrun-long-android-arm64-2
+          android-bin/tests/longrun/arcani-longrun recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 --start-s 14400 --end-s 28800 \
+            --platform android-arm64 --job long-android-arm64-2 --manifest longrun-out/longrun-long-android-arm64-2/manifest-44100.json
+          android-bin/tests/longrun/arcani-longrun recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 --start-s 14400 --end-s 28800 \
+            --platform android-arm64 --job long-android-arm64-2 --manifest longrun-out/longrun-long-android-arm64-2/manifest-48000.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-android-arm64-2
+          path: longrun-out/longrun-long-android-arm64-2
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-android-arm64-2 --start "$ARCANI_JOB_START"
+
+  long-continuous-44k:
+    name: long-continuous-44k
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCANI_PLATFORM: windows-x64
+      ARCANI_PIN_KEY: windows_x64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: |
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          "uv=$($pins.uv.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Install pinned CMake, Ninja, LLVM (checksum-verified)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          $tools = Join-Path $env:RUNNER_TEMP 'tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-Pinned($name) {
+            $entry = $pins.$name.($env:ARCANI_PIN_KEY)
+            if (-not $entry) { throw "toolchain.json has no $name $($env:ARCANI_PIN_KEY) entry" }
+            $out = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($entry.url))
+            Invoke-WebRequest -Uri $entry.url -OutFile $out -MaximumRetryCount 3
+            $found = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
+            if ($found -ne $entry.sha256.ToLowerInvariant()) {
+              throw "$name checksum mismatch: expected $($entry.sha256), found $found"
+            }
+            return $out
+          }
+
+          $cmakeZip = Get-Pinned 'cmake'
+          Expand-Archive $cmakeZip -DestinationPath "$tools\cmake-extract"
+          $cmakeBin = (Get-ChildItem "$tools\cmake-extract" -Directory | Select-Object -First 1).FullName + '\bin'
+          $cmakeBin >> $env:GITHUB_PATH
+
+          $ninjaZip = Get-Pinned 'ninja'
+          Expand-Archive $ninjaZip -DestinationPath "$tools\ninja"
+          "$tools\ninja" >> $env:GITHUB_PATH
+
+          # Administrative install: unpacks the LLVM installer to a private
+          # folder without touching any LLVM preinstalled on the runner.
+          $llvmMsi = Get-Pinned 'llvm'
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$llvmMsi`"", '/qn', "TARGETDIR=`"$tools\llvm`"")
+          if ($p.ExitCode -ne 0) { throw "LLVM msiexec failed with exit code $($p.ExitCode)" }
+          Remove-Item $llvmMsi
+          "$tools\llvm\LLVM\bin" >> $env:GITHUB_PATH
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - name: Build the long-run tool only (no tests)
+        run: |
+          powershell -NoProfile -File tools/dev.ps1 cmake --preset windows-clang-cl -DARCANI_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -File tools/dev.ps1 cmake --build --preset windows-clang-cl --target arcani-longrun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          New-Item -ItemType Directory -Force longrun-out/longrun-long-continuous-44k | Out-Null
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 44100 `
+            --start-s 0 --end-s 28800 --no-seek --platform windows-x64 --job long-continuous-44k `
+            --manifest longrun-out/longrun-long-continuous-44k/manifest-44100.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-continuous-44k
+          path: longrun-out/longrun-long-continuous-44k
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-continuous-44k --start "$ARCANI_JOB_START"
+
+  long-continuous-48k:
+    name: long-continuous-48k
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCANI_PLATFORM: windows-x64
+      ARCANI_PIN_KEY: windows_x64
+    steps:
+      - name: Record job start
+        shell: bash
+        run: echo "ARCANI_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pins from toolchain.json
+        id: pins
+        run: |
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          "uv=$($pins.uv.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Install pinned CMake, Ninja, LLVM (checksum-verified)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $pins = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          $tools = Join-Path $env:RUNNER_TEMP 'tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-Pinned($name) {
+            $entry = $pins.$name.($env:ARCANI_PIN_KEY)
+            if (-not $entry) { throw "toolchain.json has no $name $($env:ARCANI_PIN_KEY) entry" }
+            $out = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($entry.url))
+            Invoke-WebRequest -Uri $entry.url -OutFile $out -MaximumRetryCount 3
+            $found = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
+            if ($found -ne $entry.sha256.ToLowerInvariant()) {
+              throw "$name checksum mismatch: expected $($entry.sha256), found $found"
+            }
+            return $out
+          }
+
+          $cmakeZip = Get-Pinned 'cmake'
+          Expand-Archive $cmakeZip -DestinationPath "$tools\cmake-extract"
+          $cmakeBin = (Get-ChildItem "$tools\cmake-extract" -Directory | Select-Object -First 1).FullName + '\bin'
+          $cmakeBin >> $env:GITHUB_PATH
+
+          $ninjaZip = Get-Pinned 'ninja'
+          Expand-Archive $ninjaZip -DestinationPath "$tools\ninja"
+          "$tools\ninja" >> $env:GITHUB_PATH
+
+          # Administrative install: unpacks the LLVM installer to a private
+          # folder without touching any LLVM preinstalled on the runner.
+          $llvmMsi = Get-Pinned 'llvm'
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$llvmMsi`"", '/qn', "TARGETDIR=`"$tools\llvm`"")
+          if ($p.ExitCode -ne 0) { throw "LLVM msiexec failed with exit code $($p.ExitCode)" }
+          Remove-Item $llvmMsi
+          "$tools\llvm\LLVM\bin" >> $env:GITHUB_PATH
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ steps.pins.outputs.uv }}
+
+      - name: Build the long-run tool only (no tests)
+        run: |
+          powershell -NoProfile -File tools/dev.ps1 cmake --preset windows-clang-cl -DARCANI_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -File tools/dev.ps1 cmake --build --preset windows-clang-cl --target arcani-longrun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Long render, hashed by segment (drift-8h-all-layers.json)
+        run: |
+          New-Item -ItemType Directory -Force longrun-out/longrun-long-continuous-48k | Out-Null
+          & build/windows-clang-cl/tests/longrun/arcani-longrun.exe recipes/fixtures/valid/drift-8h-all-layers.json --rate 48000 `
+            --start-s 0 --end-s 28800 --no-seek --platform windows-x64 --job long-continuous-48k `
+            --manifest longrun-out/longrun-long-continuous-48k/manifest-48000.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: longrun-long-continuous-48k
+          path: longrun-out/longrun-long-continuous-48k
+          if-no-files-found: error
+
+      - name: Recipes unchanged (no gain is stored in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_recipes_unchanged.py
+
+      - name: Wall time against budget
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/check_wall_time.py --tier full --job long-continuous-48k --start "$ARCANI_JOB_START"
+
   hash-compare:
     name: hash-compare
-    needs: [windows-x64, windows-arm64, macos-arm64, android-arm64]
+    needs: [windows-x64, windows-arm64, macos-arm64, android-arm64,
+            long-windows-x64-1, long-windows-x64-2, long-windows-arm64-1, long-windows-arm64-2,
+            long-macos-arm64-1, long-macos-arm64-2, long-android-arm64-1, long-android-arm64-2,
+            long-continuous-44k, long-continuous-48k]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -724,6 +1633,16 @@ jobs:
           pattern: hashprobe-*
           path: artifacts
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: longrun-*
+          path: longrun-artifacts
+
+      - name: Compare long-run segment hashes (shards on four platforms against the continuous render)
+        run: |
+          set -euo pipefail
+          uv run --no-project python tools/hash_compare.py --longrun longrun-artifacts | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Compare hashes (exact mode against windows-x64 and ci/hash_expected.json)
         run: |
           set -euo pipefail
@@ -741,7 +1660,10 @@ jobs:
 
   verdict:
     name: verdict
-    needs: [gate, windows-x64, windows-arm64, macos-arm64, android-build, android-arm64, contract-mustfail, hash-compare]
+    needs: [gate, windows-x64, windows-arm64, macos-arm64, android-build, android-arm64, contract-mustfail, hash-compare,
+            long-windows-x64-1, long-windows-x64-2, long-windows-arm64-1, long-windows-arm64-2,
+            long-macos-arm64-1, long-macos-arm64-2, long-android-arm64-1, long-android-arm64-2,
+            long-continuous-44k, long-continuous-48k]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
