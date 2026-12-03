@@ -25,16 +25,25 @@ Cases, each on a temp copy in its own directory:
   ARCANI_TEST_STEP8_GAIN_DB=0.00: exit 1, a stderr line containing
   rule=true_peak, the recipe bytes unchanged, and no RECIPE.partial (the
   directory holds only the recipe).
-- Case B: a hooked gain at which the Python true-peak tool
-  (tests/assertions/true_peak.py) reads the clamped final output at or
-  below row true-peak but the limiter input above it. The test asserts that
-  precondition itself: a copy of theta-cycle-sine-stored.json with that
-  gain stored (its loudness_hash still the one tools/recipe_hash.py
-  --loudness gives) is rendered by arcani-render in final mode (the WAV's
-  24-bit samples) and by `arcani-tapdump ... --window 0 N --final` (the
-  master_gained tap, the limiter input, 24-bit rounded). Then the hooked
-  store still refuses (exit 1, rule=true_peak, bytes unchanged, no
-  .partial).
+- Case B (restated by Audio 2026-12-02, spec decision 7): the refusal
+  meters the limiter input, not the clamped output. The original case (the
+  clamped output at or under row true-peak, the limiter input over it) is
+  unreachable: the true-peak filter's outer phases sum to 8205/8192, so any
+  frame the limiter clamps to -1 dBFS reads about -0.98 dBTP. At hooked gain
+  0.00 (the top of row loudness-gain, the largest gain the hook may judge),
+  a copy of theta-cycle-sine-stored.json with that gain stored (its
+  loudness_hash still the one tools/recipe_hash.py --loudness gives) is
+  rendered by arcani-render in final mode (the WAV's 24-bit samples, the
+  clamped output) and by `arcani-tapdump ... --window 0 N --final` (the
+  master_gained tap, the limiter input, 24-bit rounded as step 8 rounds
+  it). The hooked store refuses (exit 1, rule=true_peak, bytes unchanged,
+  no .partial), and the refusal line's true_peak_dbtp equals the Python
+  reading of the limiter input (within 1e-12 dB, the CLI and Python meter
+  agreement of test_true_peak_cli.py) and not the reading of the clamped
+  output, which sits below it. Spec note: Audio expected the limiter input
+  near +6 dBTP; step 8 rounds to 24 bits, which clips at full scale, so the
+  rounded limiter input reads about +0.01 dBTP at gain 0.00 (the output
+  about -0.97 dBTP). The test asserts the order and the equality, not +6.
 - The product arcani-render with ARCANI_TEST_STEP8_GAIN_DB=0.00 set stores
   normally, the same bytes as without it.
 - compile_commands.json: the arcani-render entry for cli/main.cpp (output
@@ -46,6 +55,7 @@ control blocks a binary.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -67,10 +77,11 @@ HOOK_DEFINE = "ARCANI_CLI_TEST_HOOKS"
 CASE_A_FIXTURE = "theta-cycle-sine.json"
 CASE_A_GAIN = "0.00"
 STORED_FIXTURE = "theta-cycle-sine-stored.json"
-# Case B: a gain where the limiter acts; the precondition test below judges
-# whether the clamped output and the limiter input fall on either side of
-# row true-peak.
-CASE_B_GAIN = "-0.90"
+# Case B: the top of row loudness-gain, where the limiter acts hardest.
+CASE_B_GAIN = "0.00"
+# CLI and Python true-peak agreement in dB (tests/python/test_true_peak_cli.py).
+DBTP_AGREEMENT = 1e-12
+REFUSAL_DBTP = re.compile(r"true_peak_dbtp=(\S+)")
 STORE_RATE = 48000  # arcani-render --store-gain without --rate
 
 
@@ -164,6 +175,42 @@ def test_hook_gains_are_inside_row_loudness_gain():
     assert float(CASE_B_GAIN) > tc.ceiling_dbtp()
 
 
+def refusal_dbtp(result):
+    """The true_peak_dbtp value of the one rule=true_peak line on stderr."""
+    lines = [line for line in result.stderr.splitlines() if "rule=true_peak" in line]
+    assert len(lines) == 1, result.stderr
+    m = REFUSAL_DBTP.search(lines[0])
+    assert m, lines[0]
+    return float(m[1])
+
+
+def refusal_problems(line_dbtp, in_dbtp, out_dbtp):
+    """Case B: the refusal reports the limiter input reading, above the clamped output reading."""
+    p = []
+    if not abs(line_dbtp - in_dbtp) <= DBTP_AGREEMENT:
+        p.append(f"refusal true_peak_dbtp {line_dbtp} is not the limiter input reading {in_dbtp}")
+    if abs(line_dbtp - out_dbtp) <= DBTP_AGREEMENT:
+        p.append(f"refusal true_peak_dbtp {line_dbtp} is the clamped output reading {out_dbtp}")
+    if not in_dbtp > out_dbtp:
+        p.append(f"limiter input {in_dbtp} dBTP is not above the clamped output {out_dbtp} dBTP")
+    if not in_dbtp > tc.ceiling_dbtp():
+        p.append(f"limiter input {in_dbtp} dBTP is not above row true-peak {tc.ceiling_dbtp()}")
+    return p
+
+
+def test_refusal_check_passes_the_input_reading_and_catches_the_output_reading():
+    # Readings measured on the dev PC at hooked gain 0.00 (Case B).
+    in_dbtp, out_dbtp = 0.012344880826946007, -0.96743682586374
+    assert not refusal_problems(in_dbtp, in_dbtp, out_dbtp)
+    # Must fail: a refusal that metered the clamped output, or a reading off
+    # by more than the CLI and Python agreement.
+    assert refusal_problems(out_dbtp, in_dbtp, out_dbtp)
+    assert refusal_problems(in_dbtp + 1e-9, in_dbtp, out_dbtp)
+    # Must fail: a limiter input that is not above the output or the ceiling.
+    assert refusal_problems(out_dbtp, out_dbtp, out_dbtp)
+    assert refusal_problems(-1.5, -1.5, -2.0)
+
+
 def test_compile_commands_keep_the_hook_out_of_the_product():
     assert COMPILE_COMMANDS.is_file(), f"missing {COMPILE_COMMANDS} (configure the {common.PRESET} preset)"
     entries = json.loads(COMPILE_COMMANDS.read_text(encoding="utf-8"))
@@ -242,22 +289,23 @@ def case_b_readings(render, tapdump, tmp_path):
     return tc.dbtp(meter.true_peak(clamped, STORE_RATE)), tc.dbtp(meter.true_peak(limiter_input, STORE_RATE))
 
 
-def test_case_b_precondition_clamped_output_under_and_limiter_input_over(render, tapdump, tmp_path):
+def test_case_b_precondition_limiter_input_over_the_ceiling_and_the_output(render, tapdump, tmp_path):
     out_dbtp, in_dbtp = case_b_readings(render, tapdump, tmp_path)
     ceiling = tc.ceiling_dbtp()
     assert in_dbtp > ceiling, (f"limiter input {in_dbtp} dBTP is not above row true-peak {ceiling} at hooked gain "
                                f"{CASE_B_GAIN}")
-    assert out_dbtp <= ceiling, (f"clamped output {out_dbtp} dBTP is above row true-peak {ceiling} at hooked gain "
-                                 f"{CASE_B_GAIN}: Case B needs a gain where the clamped output reads at or under it")
+    assert in_dbtp > out_dbtp, (f"limiter input {in_dbtp} dBTP is not above the clamped output {out_dbtp} dBTP at "
+                                f"hooked gain {CASE_B_GAIN}")
 
 
-def test_case_b_hooked_store_still_refuses(hooks, render, tapdump, tmp_path):
+def test_case_b_refusal_reports_the_limiter_input(hooks, render, tapdump, tmp_path):
     out_dbtp, in_dbtp = case_b_readings(render, tapdump, tmp_path)
-    assert in_dbtp > tc.ceiling_dbtp() >= out_dbtp, (out_dbtp, in_dbtp)
     recipe = temp_copy(CASE_A_FIXTURE, tmp_path / "case-b")
     before = recipe.read_bytes()
     result = store(hooks, recipe, hooked_env(CASE_B_GAIN))
     assert_refused(result, recipe, before)
+    line_dbtp = refusal_dbtp(result)
+    assert not refusal_problems(line_dbtp, in_dbtp, out_dbtp), (line_dbtp, in_dbtp, out_dbtp)
 
 
 def test_hooked_store_at_a_safe_gain_stores_as_the_product(hooks, render, tmp_path):
