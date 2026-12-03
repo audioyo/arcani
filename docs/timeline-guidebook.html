@@ -597,7 +597,7 @@ var EPICS = [
   goal: "Every render hits its loudness target under the true-peak ceiling, gain ramps are smooth, the limiter provably never acts, and the CLI measures and stores the loudness gain.",
   frs: "FR-5, FR-11 (loudness gain), FR-12 (master chain)",
   note: "Order is fixed: meter first, ramps before the limiter.",
-  retro: "optional",
+  retro: "done",
   stories: [
   { id:"4.1", title:"Loudness meter", status:"done",
     plain:"A loudness meter proven against the Tech 3341 test cases before it judges any render.",
@@ -772,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-02","2f19b9c","4","Epic 4 retrospective (epic-4-retro-2026-12-02.md): accepted with open items; 7 action items in sprint-status.yaml (store step 8 end-to-end test, starter limiter proof in Epic 6, one CLI render helper and windows-arm64 first for Story 5.1, ledger cleanup and a ledger check in records commits, limiter idle in CLAUDE.md)"],
   ["2026-12-02","c6f94d9","4.5","PR #27 merged: CI green on a5e9654 after the macOS budget raise (fast windows-x64 33.9 of 45 min, fast linux-x64 17.7 of 35, full windows-x64 33.2 of 45, windows-arm64 32.9 of 40, macos-arm64 18.3 of 35); hash-compare passes on all four platforms; Story 4.5 and Epic 4 done; next: Story 5.1 (Epic 4 retrospective optional)"],
   ["2026-12-01","553c700","4.5","CI green on PR #27 (fast 46691393589, full 46691442288 attempt 3; attempts 1 and 2 failed on macOS runner download and capacity, no code fault); hash-compare passes; full macos-arm64 26.8 of 30 min, budget raised to 35 min and timeout to 70 in design log (fff); other jobs under 85 percent"],
   ["2026-12-01","e825322","4.5","Code review pass 1: 5 patches (store step 8 meters the limiter input so the 4.3 refusal is unchanged, dead code, vector exponent, stale records), 14 rejected, none deferred; 5523e7b corrected two test inputs; ctest green, pytest 3965 pass; sprint-status.yaml review; not pushed"],
