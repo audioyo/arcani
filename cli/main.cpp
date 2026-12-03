@@ -43,6 +43,12 @@
 // --preview, --mode, or --loudness it is a usage error. Prints
 // "stored: loudness_gain_db=<gain> loudness_hash=<hash> window_lufs_i=<L>".
 //
+// Test hook (Story 5.1 decision 7): only in the test-only binary
+// arcani-render-hooks, built with ARCANI_CLI_TEST_HOOKS, the variable
+// ARCANI_TEST_STEP8_GAIN_DB (a gain text inside row loudness-gain) replaces
+// the gain that --store-gain step 8 compiles and judges; the stored text is
+// unchanged. arcani-render itself has no hook and ignores the variable.
+//
 // Exit codes: 0 rendered (or stored), every assertion pass or not
 // applicable; 1 the engine rejected the recipe or an option, or (with
 // --loudness or --store-gain) the window rule loudness_window_rule rejected
@@ -454,6 +460,27 @@ int run_store(const Args& args) {
     return file_error(std::string("final-mode compile of the rewritten recipe failed: rule=") + error.rule);
   }
 
+  // Story 5.1 decision 7: the test-only binary may judge another gain in
+  // step 8 (see the header). The product binary compiles none of this.
+  arc_plan* step8_plan = check.plan;
+  std::string step8_gain = step.gain_text;
+#ifdef ARCANI_CLI_TEST_HOOKS
+  PlanHandle hooked;
+  if (const char* hook = std::getenv("ARCANI_TEST_STEP8_GAIN_DB")) {
+    char* end = nullptr;
+    const double v = std::strtod(hook, &end);
+    if (end == hook || *end != '\0' || !(v >= gain_row.min && v <= gain_row.max)) {
+      return file_error(std::string("ARCANI_TEST_STEP8_GAIN_DB=") + hook + " is not a gain inside row loudness-gain");
+    }
+    step8_gain = hook;
+    const std::string hooked_text = cli::rewrite_loudness_members(*text, step8_gain, hash);
+    if (compile_text(hooked_text, ARC_MODE_FINAL, args.rate, hooked, error) != ARC_OK) {
+      return file_error(std::string("the hooked step 8 recipe does not compile in final mode: rule=") + error.rule);
+    }
+    step8_plan = hooked.plan;
+  }
+#endif
+
   // 8. True peak (Story 4.3): the whole session in final mode with the new
   // gain, rounded to 24 bits, against row true-peak. Nothing is written when
   // it is above the ceiling. Story 4.5: it meters the limiter input
@@ -462,10 +489,10 @@ int run_store(const Args& args) {
   {
     cli::LimiterTaps step_taps;
     RendererHandle final_renderer;
-    if (arc_renderer_create(check.plan, &final_renderer.renderer, &error) != ARC_OK) {
+    if (arc_renderer_create(step8_plan, &final_renderer.renderer, &error) != ARC_OK) {
       return file_error(std::string("renderer creation failed: rule=") + error.rule);
     }
-    const std::uint64_t final_frames = arc_plan_frame_count(check.plan);
+    const std::uint64_t final_frames = arc_plan_frame_count(step8_plan);
     cli::TruePeakMeter true_peak;
     cli::RenderOptions step_pass;
     step_pass.limiter = &step_taps;
@@ -482,7 +509,7 @@ int run_store(const Args& args) {
     if (rendered != cli::RenderStatus::ok) {
       return file_error(cli::render_failure(rendered, error));
     }
-    const cli::TruePeakStep tp_step = cli::true_peak_step(true_peak_row, true_peak.linear(), *target, step.gain_text);
+    const cli::TruePeakStep tp_step = cli::true_peak_step(true_peak_row, true_peak.linear(), *target, step8_gain);
     if (!tp_step.stored) {
       std::fprintf(stderr, "%s\n", tp_step.line.c_str());
       return kExitRejected;

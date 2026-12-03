@@ -33,3 +33,19 @@ if(WIN32)
   target_compile_definitions(arcani_cli_core PRIVATE _CRT_SECURE_NO_WARNINGS)
   target_compile_definitions(arcani-render PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
+
+# Story 5.1 decision 7: arcani-render-hooks, the same main.cpp with the
+# compile definition ARCANI_CLI_TEST_HOOKS, built only with the tests. In it
+# alone the variable ARCANI_TEST_STEP8_GAIN_DB replaces the gain that
+# --store-gain step 8 (the true-peak check) compiles, so one real recipe can
+# reach the refusal end to end. The product arcani-render has no hook. Never
+# set the variable in presets or CI.
+if(ARCANI_BUILD_TESTS)
+  add_executable(arcani-render-hooks main.cpp)
+  target_link_libraries(arcani-render-hooks PRIVATE arcani_cli_core arcani::engine arcani::test_tables)
+  target_compile_options(arcani-render-hooks PRIVATE ${ARCANI_WARNING_FLAGS})
+  target_compile_definitions(arcani-render-hooks PRIVATE ARCANI_CLI_TEST_HOOKS=1)
+  if(WIN32)
+    target_compile_definitions(arcani-render-hooks PRIVATE _CRT_SECURE_NO_WARNINGS)
+  endif()
+endif()
