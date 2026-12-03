@@ -53,6 +53,7 @@
 
 #include <arcani/arcani.h>
 
+#include "block_render.hpp"
 #include "loudness.hpp"
 #include "preview.hpp"
 #include "recipe_write.hpp"
@@ -85,10 +86,6 @@ constexpr int kExitOk = 0;
 constexpr int kExitRejected = 1;
 constexpr int kExitUsage = 2;
 constexpr int kExitFile = 3;
-
-// Frames per arc_render call (a member of row block-sizes; the engine output
-// does not depend on it).
-constexpr std::size_t kBlockFrames = 4096;
 
 const char* const kUsage =
     "usage: arcani-render RECIPE --out WAV [--report JSON] [--rate 44100|48000]"
@@ -406,19 +403,19 @@ int run_store(const Args& args) {
   if (arc_renderer_create(plan.plan, &renderer.renderer, &error) != ARC_OK) {
     return file_error(std::string("renderer creation failed: rule=") + error.rule);
   }
-  std::vector<double> samples(kBlockFrames * 2);
+  std::vector<double> samples(cli::kBlockFrames * 2);
   for (std::uint64_t pass = 0; pass < window.repeats; ++pass) {
-    if (arc_seek(renderer.renderer, window.start_frame, &error) != ARC_OK) {
-      return file_error(std::string("seek failed: rule=") + error.rule);
-    }
-    for (std::uint64_t done = 0; done < window.body_frames;) {
-      const std::uint64_t left = window.body_frames - done;
-      const std::size_t n = left < kBlockFrames ? static_cast<std::size_t>(left) : kBlockFrames;
-      if (arc_render(renderer.renderer, samples.data(), n, nullptr, &error) != ARC_OK) {
-        return file_error(std::string("render failed: rule=") + error.rule);
-      }
-      meter.add(std::span<const double>(samples.data(), n * 2));
-      done += n;
+    cli::RenderOptions window_pass;
+    window_pass.seek_to = window.start_frame;
+    const cli::RenderStatus rendered = cli::render_blocks(
+        renderer.renderer, window.start_frame, window.body_frames, samples, window_pass,
+        [&](const cli::Block& block) {
+          meter.add(block.out);
+          return true;
+        },
+        error);
+    if (rendered != cli::RenderStatus::ok) {
+      return file_error(cli::render_failure(rendered, error));
     }
   }
   if (meter.frames() != window.window_frames) {
@@ -463,26 +460,27 @@ int run_store(const Args& args) {
   // (master_gained), the unlimited signal, so the limiter cannot hide an
   // overshoot from the refusal.
   {
-    std::vector<double> limiter_input(kBlockFrames * 2);
-    arc_taps step_taps;
-    std::memset(&step_taps, 0, sizeof step_taps);
-    step_taps.master_gained = limiter_input.data();
+    cli::LimiterTaps step_taps;
     RendererHandle final_renderer;
     if (arc_renderer_create(check.plan, &final_renderer.renderer, &error) != ARC_OK) {
       return file_error(std::string("renderer creation failed: rule=") + error.rule);
     }
     const std::uint64_t final_frames = arc_plan_frame_count(check.plan);
     cli::TruePeakMeter true_peak;
-    for (std::uint64_t done = 0; done < final_frames;) {
-      const std::uint64_t left = final_frames - done;
-      const std::size_t n = left < kBlockFrames ? static_cast<std::size_t>(left) : kBlockFrames;
-      if (arc_render(final_renderer.renderer, samples.data(), n, &step_taps, &error) != ARC_OK) {
-        return file_error(std::string("render failed: rule=") + error.rule);
-      }
-      for (std::size_t i = 0; i < n; ++i) {
-        true_peak.add(cli::quantize_24(limiter_input[2 * i]), cli::quantize_24(limiter_input[2 * i + 1]));
-      }
-      done += n;
+    cli::RenderOptions step_pass;
+    step_pass.limiter = &step_taps;
+    const cli::RenderStatus rendered = cli::render_blocks(
+        final_renderer.renderer, 0, final_frames, samples, step_pass,
+        [&](const cli::Block& block) {
+          for (std::size_t i = 0; i < block.frames; ++i) {
+            true_peak.add(cli::quantize_24(block.limiter_input[2 * i]),
+                          cli::quantize_24(block.limiter_input[2 * i + 1]));
+          }
+          return true;
+        },
+        error);
+    if (rendered != cli::RenderStatus::ok) {
+      return file_error(cli::render_failure(rendered, error));
     }
     const cli::TruePeakStep tp_step = cli::true_peak_step(true_peak_row, true_peak.linear(), *target, step.gain_text);
     if (!tp_step.stored) {
@@ -657,14 +655,9 @@ int run(const Args& args) {
   if (!write_all(wav.file, cli::wav_header(out_frames, args.rate))) {
     return file_error("cannot write " + partial);
   }
-  std::vector<double> samples(kBlockFrames * 2);
+  std::vector<double> samples(cli::kBlockFrames * 2);
   // Story 4.5: the limiter input and limiter gain of every block.
-  std::vector<double> limiter_input(kBlockFrames * 2);
-  std::vector<double> limiter_gain(kBlockFrames * 2);
-  arc_taps limiter_taps;
-  std::memset(&limiter_taps, 0, sizeof limiter_taps);
-  limiter_taps.master_gained = limiter_input.data();
-  limiter_taps.limiter_gain = limiter_gain.data();
+  cli::LimiterTaps limiter_taps;
   std::uint64_t reduced_samples = 0;
   std::vector<std::uint8_t> bytes;
   bytes.reserve(samples.size() * 3);
@@ -673,45 +666,53 @@ int run(const Args& args) {
   if (true_peak_row != nullptr) {
     true_peak_meter.emplace();
   }
-  std::chrono::steady_clock::duration render_time{0};
-  for (std::uint64_t done = 0; done < out_frames;) {
-    const std::uint64_t left = out_frames - done;
-    const std::size_t n = left < kBlockFrames ? static_cast<std::size_t>(left) : kBlockFrames;
-    const auto start = std::chrono::steady_clock::now();
-    const arc_status s = arc_render(renderer.renderer, samples.data(), n, &limiter_taps, &error);
-    render_time += std::chrono::steady_clock::now() - start;
-    if (s != ARC_OK) {
-      return file_error(std::string("render failed: rule=") + error.rule);
-    }
-    reduced_samples += cli::limiter_reduced_samples(std::span<const double>(samples.data(), n * 2),
-                                                    std::span<const double>(limiter_input.data(), n * 2),
-                                                    std::span<const double>(limiter_gain.data(), n * 2));
-    if (whole_meter) {
-      whole_meter->add(std::span<const double>(samples.data(), n * 2));
-    }
-    if (window_meter) {
-      // The first window pass is frames [O, O + B) (or [s, e)) of this render.
-      const std::uint64_t lo = window.start_frame > done ? window.start_frame : done;
-      const std::uint64_t end = window.start_frame + window.body_frames;
-      const std::uint64_t hi = end < done + n ? end : done + n;
-      if (lo < hi) {
-        window_meter->add(std::span<const double>(samples.data() + 2 * (lo - done), 2 * (hi - lo)));
-      }
-    }
-    if (preview) {
-      cli::apply_gain(std::span<double>(samples.data(), n * 2), gain);
-    }
-    if (true_peak_meter) {
-      for (std::size_t i = 0; i < n; ++i) {
-        true_peak_meter->add(cli::quantize_24(samples[2 * i]), cli::quantize_24(samples[2 * i + 1]));
-      }
-    }
-    bytes.clear();
-    cli::append_samples(bytes, std::span<const double>(samples.data(), n * 2));
-    if (!write_all(wav.file, bytes)) {
-      return file_error("cannot write " + partial);
-    }
-    done += n;
+  // Render speed times arc_render alone.
+  struct SteadyTimer : cli::RenderTimer {
+    std::chrono::steady_clock::duration total{0};
+    std::chrono::steady_clock::time_point start;
+    void before_render() override { start = std::chrono::steady_clock::now(); }
+    void after_render() override { total += std::chrono::steady_clock::now() - start; }
+  } timer;
+  cli::RenderOptions wav_pass;
+  wav_pass.limiter = &limiter_taps;
+  wav_pass.timer = &timer;
+  const cli::RenderStatus rendered = cli::render_blocks(
+      renderer.renderer, 0, out_frames, samples, wav_pass,
+      [&](const cli::Block& block) {
+        const std::uint64_t done = block.first;
+        const std::size_t n = block.frames;
+        reduced_samples += cli::limiter_reduced_samples(block.out, block.limiter_input, block.limiter_gain);
+        if (whole_meter) {
+          whole_meter->add(block.out);
+        }
+        if (window_meter) {
+          // The first window pass is frames [O, O + B) (or [s, e)) of this render.
+          const std::uint64_t lo = window.start_frame > done ? window.start_frame : done;
+          const std::uint64_t end = window.start_frame + window.body_frames;
+          const std::uint64_t hi = end < done + n ? end : done + n;
+          if (lo < hi) {
+            window_meter->add(block.out.subspan(static_cast<std::size_t>(2 * (lo - done)),
+                                                static_cast<std::size_t>(2 * (hi - lo))));
+          }
+        }
+        if (preview) {
+          cli::apply_gain(block.out, gain);
+        }
+        if (true_peak_meter) {
+          for (std::size_t i = 0; i < n; ++i) {
+            true_peak_meter->add(cli::quantize_24(block.out[2 * i]), cli::quantize_24(block.out[2 * i + 1]));
+          }
+        }
+        bytes.clear();
+        cli::append_samples(bytes, block.out);
+        return write_all(wav.file, bytes);
+      },
+      error);
+  if (rendered == cli::RenderStatus::stopped) {
+    return file_error("cannot write " + partial);
+  }
+  if (rendered != cli::RenderStatus::ok) {
+    return file_error(cli::render_failure(rendered, error));
   }
   if (!wav.close()) {
     return file_error("cannot write " + partial);
@@ -727,17 +728,17 @@ int run(const Args& args) {
         return file_error(std::string("renderer creation failed: rule=") + error.rule);
       }
       for (std::uint64_t pass = 1; pass < window.repeats; ++pass) {
-        if (arc_seek(again.renderer, window.start_frame, &error) != ARC_OK) {
-          return file_error(std::string("seek failed: rule=") + error.rule);
-        }
-        for (std::uint64_t done = 0; done < window.body_frames;) {
-          const std::uint64_t left = window.body_frames - done;
-          const std::size_t n = left < kBlockFrames ? static_cast<std::size_t>(left) : kBlockFrames;
-          if (arc_render(again.renderer, samples.data(), n, nullptr, &error) != ARC_OK) {
-            return file_error(std::string("render failed: rule=") + error.rule);
-          }
-          window_meter->add(std::span<const double>(samples.data(), n * 2));
-          done += n;
+        cli::RenderOptions window_pass;
+        window_pass.seek_to = window.start_frame;
+        const cli::RenderStatus again_rendered = cli::render_blocks(
+            again.renderer, window.start_frame, window.body_frames, samples, window_pass,
+            [&](const cli::Block& block) {
+              window_meter->add(block.out);
+              return true;
+            },
+            error);
+        if (again_rendered != cli::RenderStatus::ok) {
+          return file_error(cli::render_failure(again_rendered, error));
         }
       }
     }
@@ -781,7 +782,7 @@ int run(const Args& args) {
   report.determinism_key.engine_version = report.engine_version;
   report.determinism_key.sample_rate = args.rate;
   report.assertions.push_back(cli::render_speed(
-      speed_row, out_frames, args.rate, cli::elapsed_seconds(render_time),
+      speed_row, out_frames, args.rate, cli::elapsed_seconds(timer.total),
       cli::is_reference_machine(std::getenv("ARCANI_REFERENCE_MACHINE"))));
   // Story 4.5: the limiter idle check, right after render speed, both modes.
   report.assertions.push_back(cli::limiter_idle_assertion(limiter_row, reduced_samples));
