@@ -683,9 +683,9 @@ var EPICS = [
   frs: "FR-1 (whole-session drift), FR-13, FR-15 (full tier)",
   retro: "optional",
   stories: [
-  { id:"5.1", title:"Whole-session 8-hour drift and full-tier sharding", status:"in-progress",
+  { id:"5.1", title:"Whole-session 8-hour drift and full-tier sharding", status:"review",
     plain:"An 8-hour render stays on time at hour eight, with long renders split to fit CI.",
-    steps:[true,true,true,false,false,false,false], acs:[
+    steps:[true,true,true,true,false,false,false], acs:[
       ["x","At hour eight: theta phase error under 1 ms, gamma peaks within 2 ms, rates within 0.01 Hz"],
       ["x","Exactly 8 h passes; one sample longer rejected"],
       ["x","One-sample-per-minute drift must-fail fails at hour eight (Audio, 2026-12-02)"],
@@ -772,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-03","20a6f82","5.1","Code review done and triage recorded (33 findings: 3 patched, Case B accepted by Audio, 28 rejected with evidence): probe compare survives a long-job failure, render_blocks tests and a render speed wiring check, design log wording; story to review; budgets wait for the PR run"],
   ["2026-12-02","7970505","5.1","Implementation committed, tests pass locally (ctest, 4194 pytest): test-only arcani-render-hooks for store step 8 (97e188a), arcani-longrun segment hashes and drift-8h probe pins (dda6649), ten long full-tier jobs joined in hash-compare (4b546ef); Case B tests rewritten (e63e636); budgets wait for the PR run; Case B +6 dBTP not reachable, for Audio"],
   ["2026-12-02","3ddf64a","5.1","Failing tests committed (QA, tests only)"],
   ["2026-12-02","530326b","5.1","Spec approved (spec-5-1-whole-session-8-hour-drift-and-full-tier-sharding.md) and Epic 5 context; 8 h renders sharded on every PR and nightly; must-fail drift fault set to one sample per minute (Audio)"],
