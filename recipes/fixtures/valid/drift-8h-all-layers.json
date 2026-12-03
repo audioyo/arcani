@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "engine_version": "0.0.1",
+  "seed": 42,
+  "author": "Arcani test fixtures",
+  "date": "2026-12-02",
+  "rationale": "Drift fixture (Story 5.1): 8 h, the longest session row session-length allows. Theta reference: a 450 Hz carrier amplitude-modulated by the sine envelope at a theta rate that cycles over 2 to 6 Hz every 60 s (center 4 Hz, swing 2 Hz, start phase 0 degrees), 75 percent AM depth. Gamma PAC layer: a 250 Hz sine carrier amplitude-modulated at a gamma rate that cycles over 30 to 60 Hz every 60 s (center 45 Hz, swing 15 Hz, start phase 0 degrees), its AM depth a smooth swell peaking at the 0 degree coupling phase of the curved theta reference, 100 percent. Binaural layer: a 100 Hz pure sine in the left ear and a pure sine in the right ear whose binaural beat rate cycles over 0 to 3 Hz every 60 s from 0 Hz rising (start phase 270 degrees). The theta and gamma layers are those of gamma-cycle-swell-theta-cycle.json, the binaural layer that of binaural-cycle-sleep.json. Every 60 s period divides 8 h. Values are test placeholders, not starter defaults. Together the layers can peak near 3.0, so the 24-bit WAV clips. A test fixture, not for listening.",
+  "length_s": 28800,
+  "loudness_target_lufs": -36,
+  "theta_reference": {
+    "carrier_hz": 450,
+    "rate_hz": 4,
+    "am_depth_percent": 75,
+    "shape": "sine",
+    "rate_cycle": {
+      "swing_hz": 2,
+      "period_s": 60,
+      "start_phase_deg": 0
+    }
+  },
+  "gamma_pac": {
+    "carrier_hz": 250,
+    "rate_hz": 45,
+    "am_depth_percent": 100,
+    "carrier_wave": "sine",
+    "coupling": "smooth_swell",
+    "coupling_phase_deg": 0,
+    "rate_cycle": {
+      "swing_hz": 15,
+      "period_s": 60,
+      "start_phase_deg": 0
+    }
+  },
+  "binaural": {
+    "carrier_left_hz": 100,
+    "beat_rate_hz": 1.5,
+    "beat_rate_cycle": {
+      "swing_hz": 1.5,
+      "period_s": 60,
+      "start_phase_deg": 270
+    }
+  }
+}
