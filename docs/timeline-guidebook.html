@@ -274,7 +274,7 @@
    Update after every completed section plus commit and/or push.
    ===================================================================== */
 
-var LAST_UPDATED = "2026-12-02";
+var LAST_UPDATED = "2026-12-03";
 var CURRENT = "5.1";   // story id being worked on
 var NEXT    = "5.2";   // story id that comes next
 
@@ -772,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-03","cd040b6","5.1","Code review 2 done (four reviewers, 23 findings: 3 patched, 1 decision, 2 deferred, 17 rejected with evidence): gamma rate in the hour-eight windows covered by the reference match and coupling timing, accepted by Audio (design log (iii)); drift-8h pin note and vector spec text fixed; story stays in review until the PR run sets the budgets"],
   ["2026-12-03","20a6f82","5.1","Code review done and triage recorded (33 findings: 3 patched, Case B accepted by Audio, 28 rejected with evidence): probe compare survives a long-job failure, render_blocks tests and a render speed wiring check, design log wording; story to review; budgets wait for the PR run"],
   ["2026-12-02","7970505","5.1","Implementation committed, tests pass locally (ctest, 4194 pytest): test-only arcani-render-hooks for store step 8 (97e188a), arcani-longrun segment hashes and drift-8h probe pins (dda6649), ten long full-tier jobs joined in hash-compare (4b546ef); Case B tests rewritten (e63e636); budgets wait for the PR run; Case B +6 dBTP not reachable, for Audio"],
   ["2026-12-02","3ddf64a","5.1","Failing tests committed (QA, tests only)"],
