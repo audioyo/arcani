@@ -11,7 +11,7 @@
 // theta-envelopes-48000.f32, gamma-uncoupled-44100.f32,
 // gamma-uncoupled-48000.f32, gamma-swell-44100.f32, gamma-swell-48000.f32,
 // binaural-cycle-44100.f32, binaural-cycle-48000.f32, gamma-bursts-44100.f32,
-// gamma-bursts-48000.f32).
+// gamma-bursts-48000.f32, and the later components listed below).
 // No hashing here:
 // tools/hash_manifest.py hashes the files on the host.
 //
@@ -145,6 +145,21 @@
 // minus seconds_to_samples(2.5, fs), 5 s more centered on that seam,
 // interleaved stereo float32. tests/python/test_probe_loop.py checks each
 // part.
+//
+// Components drift-8h-44100 and drift-8h-48000 (Story 5.1): the 8 h fixture
+// recipes/fixtures/valid/drift-8h-all-layers.json (docs/signal-spec.md,
+// Drift), embedded (kDrift8hRecipe) with the fixture's values: the swell
+// layers of rate-curves (450 Hz theta carrier on a 4 +- 2 Hz, 60 s theta rate
+// cycle; 250 Hz gamma carrier amplitude-modulated at 45 +- 15 Hz, 60 s, smooth
+// swell at 0 degrees) plus the Sleep binaural cycle (100 Hz left carrier,
+// beat rate 1.5 +- 1.5 Hz, 60 s, from 0 Hz rising), 28800 s. Compiled in
+// measure mode; for each probe window start of the drift vectors
+// (drift_constants probe_starts: frame 0, seconds_to_samples(14400, fs), and
+// the last second, N - seconds_to_samples(1, fs)), arc_seek then one
+// arc_render of seconds_to_samples(1, fs) frames, output only, interleaved
+// stereo float32, windows in that order. The seeks carry hour four and hour
+// eight of the 8 h render to every platform without rendering it.
+// tests/python/test_probe_drift.py checks each window.
 //
 // Component components (Story 3.1): the component table (docs/signal-spec.md,
 // Components) carries no sample, so the probe hashes its bits. For each of
@@ -719,6 +734,93 @@ std::vector<float> probe_loop(std::uint32_t fs) {
   return render_with_seek(std::string(kLoopSwellRecipe, sizeof kLoopSwellRecipe - 1), fs, kLoopProbeSeam);
 }
 
+constexpr char kDrift8hRecipe[] = R"({
+  "schema_version": "1.0",
+  "engine_version": "0.0.1",
+  "seed": 42,
+  "author": "Arcani hash probe",
+  "date": "2026-12-02",
+  "rationale": "Hash probe drift component (Story 5.1): the 8 h drift fixture, theta and gamma layers on 60 s rate cycles and the Sleep binaural cycle, 28800 s.",
+  "length_s": 28800,
+  "loudness_target_lufs": -36,
+  "theta_reference": {
+    "carrier_hz": 450,
+    "rate_hz": 4,
+    "am_depth_percent": 75,
+    "shape": "sine",
+    "rate_cycle": {
+      "swing_hz": 2,
+      "period_s": 60,
+      "start_phase_deg": 0
+    }
+  },
+  "gamma_pac": {
+    "carrier_hz": 250,
+    "rate_hz": 45,
+    "am_depth_percent": 100,
+    "carrier_wave": "sine",
+    "coupling": "smooth_swell",
+    "coupling_phase_deg": 0,
+    "rate_cycle": {
+      "swing_hz": 15,
+      "period_s": 60,
+      "start_phase_deg": 0
+    }
+  },
+  "binaural": {
+    "carrier_left_hz": 100,
+    "beat_rate_hz": 1.5,
+    "beat_rate_cycle": {
+      "swing_hz": 1.5,
+      "period_s": 60,
+      "start_phase_deg": 270
+    }
+  }
+})";
+
+constexpr double kDriftProbeWindowSeconds = 1.0;  // drift_constants probe_window_s
+constexpr double kDriftProbeHourFour = 14400.0;   // drift_constants probe_starts_s[1]
+
+// The 8 h fixture: 1 s windows at frame 0, at hour four, and the last second,
+// each by arc_seek and one arc_render, output only, float32; empty on any API
+// failure.
+std::vector<float> probe_drift(std::uint32_t fs) {
+  const std::string recipe(kDrift8hRecipe, sizeof kDrift8hRecipe - 1);
+  arc_compile_options options;
+  std::memset(&options, 0, sizeof options);
+  options.mode = ARC_MODE_MEASURE;
+  options.sample_rate = fs;
+  options.mute_binaural_ear = ARC_MUTE_NONE;
+  arc_error error;
+  arc_plan* plan = nullptr;
+  if (arc_compile(recipe.data(), recipe.size(), &options, &plan, &error) != ARC_OK) {
+    std::fprintf(stderr, "arcani-hashprobe: compile failed: %s %s %s %s\n", error.parameter, error.value,
+                 error.rule, error.limit);
+    return {};
+  }
+  const std::uint64_t end = arc_plan_frame_count(plan);
+  const std::uint64_t one = arcani::core::seconds_to_samples(kDriftProbeWindowSeconds, fs);
+  const std::uint64_t starts[] = {0, arcani::core::seconds_to_samples(kDriftProbeHourFour, fs), end - one};
+  arc_renderer* renderer = nullptr;
+  bool ok = arc_renderer_create(plan, &renderer, &error) == ARC_OK;
+  std::vector<double> stereo(2 * one * (sizeof starts / sizeof starts[0]));
+  for (std::size_t w = 0; w < sizeof starts / sizeof starts[0] && ok; ++w) {
+    ok = arc_seek(renderer, starts[w], &error) == ARC_OK &&
+         arc_render(renderer, stereo.data() + 2 * one * w, static_cast<std::size_t>(one), nullptr, &error) == ARC_OK;
+  }
+  arc_renderer_destroy(renderer);
+  arc_plan_release(plan);
+  if (!ok) {
+    std::fprintf(stderr, "arcani-hashprobe: drift render failed: %s\n", error.rule);
+    return {};
+  }
+  std::vector<float> out(stereo.size());
+  for (std::size_t i = 0; i < stereo.size(); ++i) {
+    out[i] = static_cast<float>(stereo[i]);
+  }
+  return out;
+}
+
 // The probe cases of the component vectors, in probe order (Story 3.1).
 constexpr const char* kComponentRecipes[] = {
     // theta-smoothed-on-off-1hz
@@ -1103,6 +1205,8 @@ int main(int argc, char** argv) {
       {"stub-chain-final-48000", probe_stub_chain_final(48000)},
       {"gain-ramps-44100", probe_gain_ramps(44100)},  // Story 4.4
       {"gain-ramps-48000", probe_gain_ramps(48000)},
+      {"drift-8h-44100", probe_drift(44100)},  // Story 5.1
+      {"drift-8h-48000", probe_drift(48000)},
   };
   for (const Component& c : components) {
     if (c.samples.empty()) {

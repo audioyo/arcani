@@ -46,6 +46,9 @@ add_subdirectory(cli)
 # Cross-platform hash probe (test only). Always built, so the Android NDK
 # build, which has no C++ tests, has it too.
 add_subdirectory(tests/hashprobe)
+# Long-run segment hash tool (Story 5.1, test only). Always built, like the
+# hash probe, so the Android NDK build has it for the long full-tier jobs.
+add_subdirectory(tests/longrun)
 # Threshold and range table loader and the test-only arcani-tables-dump
 # (Story 0.3). Added with tests off too, so the cross-check test can build the
 # dump without Catch2; both targets are EXCLUDE_FROM_ALL.
