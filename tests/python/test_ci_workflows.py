@@ -822,6 +822,10 @@ def scan_job_problems(job):
     if not any("uv run --locked pytest" in t and "tests/python/test_render_scan.py" in t
                and re.search(r"--scan-tier[ =]full\b", t) for t in pytest_runs):
         p.append(f"no `uv run --locked pytest tests/python/test_render_scan.py --scan-tier full`: {pytest_runs}")
+    # Only the full sweep: the other tests of the module already run in every pytest job,
+    # and the job builds only arcani-tapdump.
+    if not any(re.search(r"-k[ =]['\"]?test_full_sweep\b", t) for t in pytest_runs):
+        p.append(f"no `-k test_full_sweep` selection: {pytest_runs}")
     builds = [t for t in texts if re.search(r"cmake\b.*--build", t) or "--workflow" in t]
     if not builds:
         p.append("no cmake --build")
@@ -890,7 +894,7 @@ def test_scan_job_has_a_budget_and_twice_timeout():
 def test_scan_job_check_catches_doctored_jobs():
     good = {"needs": "gate", "if": "needs.gate.outputs.run == 'true'", "runs-on": "windows-2025", "steps": [
         {"run": "cmake --build --preset windows-clang-cl --target arcani-tapdump"},
-        {"run": "uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full"}]}
+        {"run": "uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full -k test_full_sweep"}]}
     assert not scan_job_problems(good)
 
     def doctored(**change):
@@ -911,6 +915,7 @@ def test_scan_job_check_catches_doctored_jobs():
     assert scan_job_problems(doctored(steps=[{"run": "cmake --workflow --preset windows-clang-cl"}, steps[1]]))
     assert scan_job_problems(doctored(steps=steps + [{"run": "ctest --preset windows-clang-cl"}]))
     assert scan_job_problems(doctored(steps=[steps[1]]))
+    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace(" -k test_full_sweep", "")}]))
 
 
 @pytest.mark.parametrize("job_id", sorted(LONG_CONTINUOUS_JOBS))

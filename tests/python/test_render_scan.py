@@ -63,6 +63,8 @@ F = min(N, seconds_to_samples(60.05, fs)) frames via `--window 0 F`, output
 and all eleven taps, each file deleted once read) runs at fast and skips at
 full. The full sweep (every recipe but drift_constants.fixture_8h, full
 length, both rates, `--stream` piped into StreamScanner) runs only at full.
+The full job `scan-full-windows-x64` runs only the full sweep (`-k
+test_full_sweep`): the other tests already run in every pytest job.
 
 Every doctored signal is doctored here in the harness, never in engine/. The
 binary tests skip only when cmake is not on PATH, or when Windows
@@ -405,6 +407,61 @@ def test_exempt_agrees_with_exempt_intervals_on_windows(fixture, theta_depth, fs
                                   membership(want[c], start, frames)), (fixture, fs, start, EARS[c])
 
 
+# Master gain schedules on harness copies of gain-master-fade.json for the three
+# exempt branches no fixture has: a hold at 0 before a delayed ramp, a ramp from
+# 0 to 0, and the hold at 0 between a fade to 0 and a later ramp up from 0.
+MASTER_ZERO_CASES = {
+    "hold before a delayed ramp": {"initial": 0, "ramps": [{"start_s": 60, "duration_s": 10, "to": 1}]},
+    "ramp from 0 to 0": {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 30, "to": 0},
+                                                 {"start_s": 30, "duration_s": 10, "to": 1}]},
+    "hold between fade and ramp up": {"initial": 1, "ramps": [{"start_s": 120, "duration_s": 60, "to": 0},
+                                                              {"start_s": 240, "duration_s": 30, "to": 1}]},
+}
+
+
+def master_zero_recipe(case):
+    recipe = exempt_recipe(FADE_FIXTURE, "as written")
+    recipe["master"]["gain"] = copy.deepcopy(MASTER_ZERO_CASES[case])
+    assert common.generator().gain_compile_error(recipe) is None, case
+    return recipe
+
+
+def master_zero_frames(recipe, fs):
+    n = seconds_to_samples(recipe["length_s"], fs)
+    want = [(int(a), int(b)) for a, b in common.generator().gain_zero_frames(recipe["master"]["gain"], n, fs)]
+    assert want, recipe["master"]["gain"]
+    return n, want
+
+
+@pytest.mark.parametrize("fs", SAMPLE_RATES)
+@pytest.mark.parametrize("case", sorted(MASTER_ZERO_CASES))
+def test_master_gain_zero_branches_equal_gain_zero_frames(case, fs):
+    recipe = master_zero_recipe(case)
+    n, want = master_zero_frames(recipe, fs)
+    got = scan().exempt_intervals(recipe, fs, 0, n)
+    assert [[(int(a), int(b)) for a, b in ear] for ear in got] == [want, want], (case, fs)
+
+
+@pytest.mark.parametrize("fs", SAMPLE_RATES)
+@pytest.mark.parametrize("case", sorted(MASTER_ZERO_CASES))
+def test_zeros_just_past_an_exempt_stretch_fail_at_n_plus_1(case, fs):
+    recipe = master_zero_recipe(case)
+    _, want = master_zero_frames(recipe, fs)
+    n = limit(fs)
+    for a, e in want:
+        start = max(a, e - 2000)
+        x = sines(fs, 4000)   # 4000 frames is under 100 ms at both rates: only dropouts are checked
+        x = set_run(set_run(x, 0, 0, e - start), 1, 0, e - start)   # zeros inside the exempt stretch
+        ok = scan().scan_render("past exempt", fs, set_run(set_run(x, 0, e - start, n), 1, e - start, n),
+                                recipe=recipe, first=start)
+        assert ok["result"] == "pass", (case, fs, e, ok["failures"])
+        bad = scan().scan_render("past exempt", fs,
+                                 set_run(set_run(x, 0, e - start, n + 1), 1, e - start, n + 1),
+                                 recipe=recipe, first=start)
+        for c in (0, 1):
+            assert bad["dropouts"][c]["failing"] == [(e, n + 1)], (case, fs, e, EARS[c], bad["dropouts"][c])
+
+
 # ------------------------------------------------------------ calibration: dropouts
 
 
@@ -733,6 +790,24 @@ def test_a_step_on_a_click_chunk_boundary_fails_in_the_stream(fs):
             r = assert_same_report("boundary step", fs, y, splits)
             assert r["clicks"][0]["result"] == "fail", (at, r["clicks"][0])
             assert abs(r["clicks"][0]["frame"] - at) <= 2, (at, r["clicks"][0])
+
+
+@pytest.mark.parametrize("fs", SAMPLE_RATES)
+def test_a_step_in_the_last_chunk_overlap_is_listed_once(fs):
+    mod = clicks()
+    x = smooth_am_stereo(fs, 45.0)
+    frames = x.size // 2
+    k = mod.exclude_frames(fs)
+    length = mod.chunk_frames(fs, frames)
+    starts = mod.click_chunks(frames, length, k)
+    prev, last = starts[-2], starts[-1]
+    assert last == frames - length and last + k < prev + length - k, (prev, last)
+    # Inside both the last chunk's checked part and the one before it.
+    at = (last + k + prev + length - k) // 2
+    r = scan().scan_render("overlap step", fs, add_step(x, 0, at))
+    assert r["clicks"][0]["result"] == "fail", r["clicks"][0]
+    lines = failure_lines(r, "overlap step", "click", "left")
+    assert len(lines) == 1 and len(r["failures"]) == 1, r["failures"]
 
 
 @pytest.mark.parametrize("fs", SAMPLE_RATES)

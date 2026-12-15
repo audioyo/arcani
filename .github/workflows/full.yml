@@ -6,7 +6,7 @@
 # shards per platform (and once continuously on windows-x64) and hash it by
 # segment; hash-compare joins them (docs/signal-spec.md, Drift).
 # Story 5.2: scan-full-windows-x64 scans every recipe but the 8 h fixture at
-# full length (pytest --scan-tier full), and the two continuous long jobs
+# full length (pytest --scan-tier full -k test_full_sweep), and the two continuous long jobs
 # pipe the 8 h output to the stream scanner (docs/signal-spec.md, Render
 # scans).
 # Tool versions and SHA-256s come from toolchain.json only. Every runner is
@@ -1684,7 +1684,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Full-length render scans (every recipe but the 8 h fixture, both rates)
-        run: uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full
+        run: uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full -k test_full_sweep
 
       - name: Recipes unchanged (no gain is stored in CI)
         if: always()

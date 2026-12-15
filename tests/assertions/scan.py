@@ -230,7 +230,9 @@ def _chunk_peak(core, c, x, s):
     frame = core.first + s + k + i
     if core.worst[c] is None or db > core.worst[c][0]:
         core.worst[c] = (db, frame)
-    if not db < core.level.value:
+    # The last chunk start F - L overlaps the previous chunk's checked part, so a
+    # click there can be found twice: record each failing frame once per channel.
+    if not db < core.level.value and all(f != frame for f, _ in core.click_failures[c]):
         core.click_failures[c].append((frame, db))
 
 
