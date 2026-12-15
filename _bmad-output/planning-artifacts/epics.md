@@ -1001,7 +1001,7 @@ So that a session left running all night is as exact at the end as at the start.
 **When** a recipe is compiled
 **Then** a length of exactly 8 h passes and one sample longer is rejected with parameter, value, rule, and limit
 
-**Given** a must-fail theta tap doctored in the harness to lose one sample per hour
+**Given** a must-fail theta tap doctored in the harness to lose one sample per minute (480 samples by hour eight, about 10 ms at 48 kHz; Story 5.1 decision 8, Audio, 2026-12-02)
 **When** drift is measured
 **Then** it fails at hour eight and passes at minute one
 

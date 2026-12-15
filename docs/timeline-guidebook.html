@@ -274,7 +274,7 @@
    Update after every completed section plus commit and/or push.
    ===================================================================== */
 
-var LAST_UPDATED = "2026-12-02";
+var LAST_UPDATED = "2026-12-03";
 var CURRENT = "5.1";   // story id being worked on
 var NEXT    = "5.2";   // story id that comes next
 
@@ -683,15 +683,15 @@ var EPICS = [
   frs: "FR-1 (whole-session drift), FR-13, FR-15 (full tier)",
   retro: "optional",
   stories: [
-  { id:"5.1", title:"Whole-session 8-hour drift and full-tier sharding", status:"backlog",
+  { id:"5.1", title:"Whole-session 8-hour drift and full-tier sharding", status:"review",
     plain:"An 8-hour render stays on time at hour eight, with long renders split to fit CI.",
-    steps:S7(), acs:[
-      [" ","At hour eight: theta phase error under 1 ms, gamma peaks within 2 ms, rates within 0.01 Hz"],
-      [" ","Exactly 8 h passes; one sample longer rejected"],
-      [" ","One-sample-per-hour drift must-fail fails at hour eight"],
-      [" ","Fast tier computes drift analytically for every fixture and starter"],
-      [" ","Shards joined are byte-identical to one render and fit the wall-time budget"],
-      [" ","Reference matches windows at start, hour four, hour eight"]
+    steps:[true,true,true,true,true,false,false], acs:[
+      ["x","At hour eight: theta phase error under 1 ms, gamma peaks within 2 ms, rates within 0.01 Hz"],
+      ["x","Exactly 8 h passes; one sample longer rejected"],
+      ["x","One-sample-per-minute drift must-fail fails at hour eight (Audio, 2026-12-02)"],
+      ["x","Fast tier computes drift analytically for every fixture and starter"],
+      ["x","Shards joined are byte-identical to one render and fit the wall-time budget"],
+      ["x","Reference matches windows at start, hour four, hour eight"]
     ] },
   { id:"5.2", title:"Clicks, dropouts, NaN and infinite values", status:"backlog",
     plain:"Every render scanned end to end for clicks, dropouts, and invalid samples.",
@@ -772,6 +772,12 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-14","9931753","5.1","PR #28 CI green (full 49456549261, fast 49456543072): long-job budgets set from the first PR run (full 49447075920, macOS re-run once for runner capacity) to 10 min each, timeouts 20 (design log (jjj)); slowest long job 6.1 of 10 min; hash-compare: 18 manifests, shards equal the continuous render on 4 platforms at both rates; drift-8h pins match; full windows-arm64 21.4 of 40, no split; story stays in review until merge"],
+  ["2026-12-03","cd040b6","5.1","Code review 2 done (four reviewers, 23 findings: 3 patched, 1 decision, 2 deferred, 17 rejected with evidence): gamma rate in the hour-eight windows covered by the reference match and coupling timing, accepted by Audio (design log (iii)); drift-8h pin note and vector spec text fixed; story stays in review until the PR run sets the budgets"],
+  ["2026-12-03","20a6f82","5.1","Code review done and triage recorded (33 findings: 3 patched, Case B accepted by Audio, 28 rejected with evidence): probe compare survives a long-job failure, render_blocks tests and a render speed wiring check, design log wording; story to review; budgets wait for the PR run"],
+  ["2026-12-02","7970505","5.1","Implementation committed, tests pass locally (ctest, 4194 pytest): test-only arcani-render-hooks for store step 8 (97e188a), arcani-longrun segment hashes and drift-8h probe pins (dda6649), ten long full-tier jobs joined in hash-compare (4b546ef); Case B tests rewritten (e63e636); budgets wait for the PR run; Case B +6 dBTP not reachable, for Audio"],
+  ["2026-12-02","3ddf64a","5.1","Failing tests committed (QA, tests only)"],
+  ["2026-12-02","530326b","5.1","Spec approved (spec-5-1-whole-session-8-hour-drift-and-full-tier-sharding.md) and Epic 5 context; 8 h renders sharded on every PR and nightly; must-fail drift fault set to one sample per minute (Audio)"],
   ["2026-12-02","2f19b9c","4","Epic 4 retrospective (epic-4-retro-2026-12-02.md): accepted with open items; 7 action items in sprint-status.yaml (store step 8 end-to-end test, starter limiter proof in Epic 6, one CLI render helper and windows-arm64 first for Story 5.1, ledger cleanup and a ledger check in records commits, limiter idle in CLAUDE.md)"],
   ["2026-12-02","c6f94d9","4.5","PR #27 merged: CI green on a5e9654 after the macOS budget raise (fast windows-x64 33.9 of 45 min, fast linux-x64 17.7 of 35, full windows-x64 33.2 of 45, windows-arm64 32.9 of 40, macos-arm64 18.3 of 35); hash-compare passes on all four platforms; Story 4.5 and Epic 4 done; next: Story 5.1 (Epic 4 retrospective optional)"],
   ["2026-12-01","553c700","4.5","CI green on PR #27 (fast 46691393589, full 46691442288 attempt 3; attempts 1 and 2 failed on macOS runner download and capacity, no code fault); hash-compare passes; full macos-arm64 26.8 of 30 min, budget raised to 35 min and timeout to 70 in design log (fff); other jobs under 85 percent"],

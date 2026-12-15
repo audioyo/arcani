@@ -4,6 +4,7 @@ Usage:
   python tools/hash_compare.py ROOT [--platforms a,b,c,d] [--reference windows-x64]
                                [--expected FILE] [--tolerance FILE] [--design-log FILE]
   python tools/hash_compare.py --must-differ DIR [--expected FILE]
+  python tools/hash_compare.py --longrun ROOT [--platforms a,b,c,d]
 
 Compare mode: each platform's output is in ROOT/hashprobe-<platform>/, a
 manifest.json (tools/hash_manifest.py) plus one <component>.f32 file per
@@ -33,6 +34,18 @@ data file and the expected sample count; exit 1 when a probe component
 matches, an engine component differs, a data file is missing, a sample count
 differs, a scope is missing or unknown, or no probe component is checked.
 Compare mode ignores `scope`.
+
+Long-run mode (Story 5.1; docs/signal-spec.md, Drift): ROOT holds one
+directory longrun-<job>/ per full-tier long job, each with
+manifest-<rate>.json from tests/longrun (arcani-longrun --manifest). Jobs:
+long-<platform>-1 and long-<platform>-2 for every platform (both rates; the
+two seeked shards of the 8 h render) and long-continuous-44k and
+long-continuous-48k (one rate each; frame 0 to the end with no seek). Every
+manifest must be present and agree on the recipe hash and engine version;
+each platform's shard segments must be exactly the continuous render's
+segments with equal binary64 and 24-bit hashes, so the shards joined in
+order equal the continuous render byte for byte; and each shard's range
+hashes must be equal on every platform.
 
 Exit 0 or 1, one line per violation. Standard library only.
 """
@@ -357,10 +370,147 @@ def must_differ(args):
     return 1 if problems else 0
 
 
+LONGRUN_PLATFORMS = ["windows-x64", "windows-arm64", "macos-arm64", "android-arm64"]
+LONGRUN_RATES = {"44k": 44100, "48k": 48000}
+LONGRUN_SHARDS = (1, 2)
+
+
+def longrun_jobs(platforms):
+    """{job id: [rates]} of every full-tier long job (Story 5.1)."""
+    jobs = {}
+    for platform in platforms:
+        for shard in LONGRUN_SHARDS:
+            jobs[f"long-{platform}-{shard}"] = sorted(LONGRUN_RATES.values())
+    for label, rate in LONGRUN_RATES.items():
+        jobs[f"long-continuous-{label}"] = [rate]
+    return jobs
+
+
+def load_longrun_manifest(path, job, rate, problems):
+    try:
+        data = load_json(path)
+    except (OSError, ValueError) as exc:
+        problems.append(f"{job} at {rate} Hz: cannot read manifest {path}: {exc}")
+        return None
+    if not isinstance(data, dict):
+        problems.append(f"{job} at {rate} Hz: manifest {path} is not an object")
+        return None
+    for key in ("recipe_hash", "engine_version", "rate", "seek", "start_frame", "end_frame", "segments", "range"):
+        if key not in data:
+            problems.append(f"{job} at {rate} Hz: manifest {path} has no {key}")
+            return None
+    if data.get("job") != job:
+        problems.append(f"{job} at {rate} Hz: manifest job is {data.get('job')!r}, expected {job!r}")
+    if data.get("rate") != rate:
+        problems.append(f"{job} at {rate} Hz: manifest rate is {data.get('rate')!r}")
+        return None
+    segments = data["segments"]
+    if not isinstance(segments, list) or not segments:
+        problems.append(f"{job} at {rate} Hz: manifest has no segments")
+        return None
+    at = data["start_frame"]
+    for seg in segments:
+        if not isinstance(seg, dict) or seg.get("start_frame") != at or not isinstance(seg.get("frames"), int):
+            problems.append(f"{job} at {rate} Hz: segments are not consecutive from frame {data['start_frame']}")
+            return None
+        at += seg["frames"]
+    if at != data["end_frame"]:
+        seg_frames = data.get("segment_frames")
+        missing = f"; segment {at // seg_frames} and later are missing" if isinstance(seg_frames, int) and seg_frames > 0 else ""
+        problems.append(f"{job} at {rate} Hz: segments end at frame {at}, not at end_frame {data['end_frame']}{missing}")
+    return data
+
+
+def segment_key(seg):
+    return (seg.get("index"), seg.get("start_frame"), seg.get("frames"))
+
+
+def longrun_compare(args):
+    """Shard segment hashes against the continuous render, and across platforms (Story 5.1)."""
+    problems = []
+    root = Path(args.longrun)
+    platforms = [p.strip() for p in args.platforms.split(",") if p.strip()]
+    jobs = longrun_jobs(platforms)
+    manifests = {}
+    for job, rates in jobs.items():
+        for rate in rates:
+            path = root / f"longrun-{job}" / f"manifest-{rate}.json"
+            if not path.is_file():
+                problems.append(f"{job} at {rate} Hz: missing long-run manifest {path}")
+                continue
+            data = load_longrun_manifest(path, job, rate, problems)
+            if data is not None:
+                manifests[(job, rate)] = data
+
+    # Every manifest must name the same recipe and engine; the most common
+    # value is the reference, and each manifest that differs is named.
+    for key in ("recipe_hash", "engine_version"):
+        values = [str(d[key]) for d in manifests.values()]
+        if not values:
+            continue
+        common = max(sorted(set(values)), key=values.count)
+        for (job, rate), d in sorted(manifests.items()):
+            if str(d[key]) != common:
+                problems.append(f"{job} at {rate} Hz: {key} {d[key]} differs from the other manifests' {common}")
+
+    for label, rate in LONGRUN_RATES.items():
+        cont_job = f"long-continuous-{label}"
+        cont = manifests.get((cont_job, rate))
+        if cont is None:
+            continue
+        if cont["seek"] is not False or cont["start_frame"] != 0:
+            problems.append(f"{cont_job} at {rate} Hz: the continuous render must start at frame 0 with no seek")
+        want = {segment_key(s): s for s in cont["segments"]}
+        shard_ranges = {}
+        for platform in platforms:
+            covered = []
+            for shard in LONGRUN_SHARDS:
+                job = f"long-{platform}-{shard}"
+                data = manifests.get((job, rate))
+                if data is None:
+                    continue
+                if data["seek"] is not True:
+                    problems.append(f"{job} at {rate} Hz: a shard must start by seek")
+                shard_ranges.setdefault(shard, []).append((job, data["range"]))
+                for seg in data["segments"]:
+                    key = segment_key(seg)
+                    covered.append(key)
+                    ref = want.get(key)
+                    if ref is None:
+                        problems.append(f"{job} at {rate} Hz: segment {key[0]} (start {key[1]}, {key[2]} frames) "
+                                        f"is not a segment of {cont_job}")
+                        continue
+                    for kind in ("f64_sha256", "pcm24_sha256"):
+                        if seg.get(kind) != ref.get(kind):
+                            problems.append(f"{job} at {rate} Hz: segment {key[0]}: {kind} {seg.get(kind)} differs "
+                                            f"from {cont_job} {ref.get(kind)}")
+            if covered and sorted(covered) != sorted(want):
+                problems.append(f"long-{platform} at {rate} Hz: the shards cover segments "
+                                f"{sorted(k[0] for k in covered)}, the continuous render "
+                                f"{sorted(k[0] for k in want)}")
+        for shard, ranges in sorted(shard_ranges.items()):
+            for kind in ("start_frame", "frames", "f64_sha256", "pcm24_sha256"):
+                values = [str(rng.get(kind)) for _, rng in ranges]
+                common = max(sorted(set(values)), key=values.count)
+                for job, rng in ranges:
+                    if str(rng.get(kind)) != common:
+                        problems.append(f"{job} at {rate} Hz: range {kind} {rng.get(kind)} differs from the other "
+                                        f"platforms' {common}")
+
+    for line in problems:
+        print(line)
+    if problems:
+        return 1
+    print(f"long-run compare: {len(manifests)} manifests; on {len(platforms)} platforms the shard segment hashes "
+          f"equal the continuous render at {', '.join(str(r) for r in LONGRUN_RATES.values())} Hz")
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="Compare probe hashes across platforms.")
     parser.add_argument("root", nargs="?", type=Path)
     parser.add_argument("--must-differ", type=Path)
+    parser.add_argument("--longrun", type=Path)
     parser.add_argument("--platforms", default=",".join(DEFAULT_PLATFORMS))
     parser.add_argument("--reference", default=DEFAULT_REFERENCE)
     parser.add_argument("--expected", type=Path, default=DEFAULT_EXPECTED)
@@ -369,6 +519,8 @@ def main(argv):
     args = parser.parse_args(argv[1:])
     if args.must_differ is not None:
         return must_differ(args)
+    if args.longrun is not None:
+        return longrun_compare(args)
     if args.root is None:
         parser.error("ROOT is required unless --must-differ is given")
     return compare(args)

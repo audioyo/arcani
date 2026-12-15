@@ -1,4 +1,4 @@
-"""Writes the worked test vectors of docs/signal-spec.md: core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer and rate curve, loop, components, spacing, preview, gain ramps, limiter, loudness, loudness gain, true peak, 24-bit rounding.
+"""Writes the worked test vectors of docs/signal-spec.md: core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer and rate curve, loop, components, spacing, preview, gain ramps, limiter, loudness, loudness gain, true peak, drift, 24-bit rounding.
 
 Usage:
   python tools/signal_spec_vectors.py            write tests/data/signal_spec_vectors.json
@@ -135,6 +135,13 @@ engine or from binary64 library calls:
   arithmetic on the ideal zero frames) on generated recipe texts; the
   loudness window as the longest ramp-free stretch by exact integer
   arithmetic; the fixture texts (gain_fixture_text).
+- Drift (Story 5.1): per increment-driven signal of each drift fixture and
+  rate, the increment by the increment rule, the played-frequency error
+  |inc * fs / 2^64 - f| in exact Fraction arithmetic (for the beat rate the
+  difference of the right center and left increments against the beat rate;
+  for a rate cycle also the cycle increment's error against the exact
+  1 / period_s), and the timing error over the run T (Drift), written to 6
+  significant digits and as an exact fraction.
 - 24-bit rounding (Story 1.4): x = s * 2^23 in exact Fraction arithmetic,
   clamped to [-8388608, 8388607], else rounded to the nearest integer, ties
   to even; NaN gives 0. Written as 3 bytes, little-endian two's complement.
@@ -5684,9 +5691,186 @@ def gain_constants():
     }
 
 
+# ------------------------------------------------------------- drift (S5.1)
+
+# Story 5.1 (docs/signal-spec.md, Drift): the worst-case timing error each
+# increment-driven signal of a fixture reaches by the end of its run, from the
+# integer increments alone, in exact Fraction arithmetic. The 8 h fixture,
+# a looping fixture (its run is its max run time), and a fixture whose beat
+# rate is 0 Hz (no drift).
+DRIFT_FIXTURES = ("drift-8h-all-layers.json", "loop-swell-theta-cycle.json", "binaural-beat-0.json")
+DRIFT_DIGITS = 6
+
+
+def drift_fixture(name):
+    path = REPO_ROOT / "recipes" / "fixtures" / "valid" / name
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def played_error(inc, f, fs):
+    """|inc * fs / 2^64 - f|, exact; f is a Fraction."""
+    return abs(Fraction(inc * fs, CYCLE) - f)
+
+
+def sci(x, digits=DRIFT_DIGITS):
+    """A non-negative Fraction as decimal scientific text ("0" for zero)."""
+    if x == 0:
+        return "0"
+    with localcontext() as ctx:
+        ctx.prec = digits
+        value = Decimal(x.numerator) / Decimal(x.denominator)
+    return format(value, "e")
+
+
+def frac_text(x):
+    return f"{x.numerator}/{x.denominator}"
+
+
+def drift_run_s(recipe):
+    """T: length_s, which equals max_run_time_min * 60 for a looping recipe (Loop, rule 2)."""
+    t = Fraction(float(recipe["length_s"]))
+    loop = recipe.get("loop")
+    if loop is not None:
+        assert Fraction(binary64(Fraction(float(loop["max_run_time_min"])) * 60)) == t
+    return t
+
+
+def drift_signals(recipe, fs):
+    """[(signal, f (float), inc, error, period_inc, period_error, timing)], timing in seconds (Fractions)."""
+    t_run = drift_run_s(recipe)
+    rows = []
+
+    def cycle_terms(cycle):
+        if cycle is None:
+            return None
+        q_p = 1.0 / float(cycle["period_s"])  # binary64, one rounding
+        inc_p, _ = increment(q_p, fs)
+        period = Fraction(float(cycle["period_s"]))
+        return inc_p, played_error(inc_p, 1 / period, fs), Fraction(float(cycle["swing_hz"])), period
+
+    def carrier(label, f):
+        inc, _ = increment(f, fs)
+        err = played_error(inc, Fraction(f), fs)
+        timing = Fraction(0) if f == 0.0 else err * t_run / Fraction(f)
+        rows.append((label, f, inc, err, None, None, timing))
+
+    def rate(label, r, err, inc, cyc):
+        r_exact = Fraction(r)
+        phase = err * t_run
+        if cyc is not None:
+            inc_p, err_p, swing, period = cyc
+            phase += swing * period * err_p * t_run
+        if r == 0.0:
+            assert phase == 0, label
+            timing = Fraction(0)
+        else:
+            timing = phase / r_exact
+        rows.append((label, r, inc, err, None if cyc is None else cyc[0], None if cyc is None else cyc[1], timing))
+        if cyc is not None:
+            inc_p, err_p, swing, period = cyc
+            rows.append((label.replace(" rate", " rate cycle"), float(1 / period), inc_p, err_p, inc_p, err_p,
+                         err_p * t_run * period))
+
+    theta = recipe.get("theta_reference")
+    if theta is not None:
+        carrier("theta carrier", float(theta["carrier_hz"]))
+        r = float(theta["rate_hz"])
+        inc, _ = increment(r, fs)
+        rate("theta rate", r, played_error(inc, Fraction(r), fs), inc, cycle_terms(theta.get("rate_cycle")))
+    gamma = recipe.get("gamma_pac")
+    if gamma is not None:
+        carrier("gamma carrier", float(gamma["carrier_hz"]))
+        r = float(gamma["rate_hz"])
+        inc, _ = increment(r, fs)
+        rate("gamma rate", r, played_error(inc, Fraction(r), fs), inc, cycle_terms(gamma.get("rate_cycle")))
+    binaural = recipe.get("binaural")
+    if binaural is not None:
+        f_l = float(binaural["carrier_left_hz"])
+        r = float(binaural["beat_rate_hz"])
+        f_c = f_l + r  # binary64, one rounding
+        carrier("binaural left carrier", f_l)
+        carrier("binaural right carrier at the center rate", f_c)
+        inc_l, _ = increment(f_l, fs)
+        inc_c, _ = increment(f_c, fs)
+        err_b = abs(Fraction((inc_c - inc_l) * fs, CYCLE) - Fraction(r))
+        rate("beat rate", r, err_b, inc_c - inc_l, cycle_terms(binaural.get("beat_rate_cycle")))
+    return t_run, rows
+
+
+def drift_rows():
+    out = []
+    for name in DRIFT_FIXTURES:
+        recipe = drift_fixture(name)
+        for fs in RATES:
+            t_run, rows = drift_signals(recipe, fs)
+            for signal, f, inc, err, inc_p, err_p, timing in rows:
+                out.append({
+                    "fixture": name, "fs": fs, "run_s": dec(float(t_run)), "signal": signal,
+                    "f_hex": hexf(f), "inc": str(inc),
+                    "error_hz": sci(err), "error_exact": frac_text(err),
+                    "period_inc": "none" if inc_p is None else str(inc_p),
+                    "period_error_hz": "none" if err_p is None else sci(err_p),
+                    "period_error_exact": "none" if err_p is None else frac_text(err_p),
+                    "timing_s": sci(timing), "timing_exact": frac_text(timing),
+                })
+    return out
+
+
+def drift_worst_rows():
+    out = []
+    for name in DRIFT_FIXTURES:
+        recipe = drift_fixture(name)
+        for fs in RATES:
+            t_run, rows = drift_signals(recipe, fs)
+            worst = max(rows, key=lambda r: r[6])
+            out.append({"fixture": name, "fs": fs, "run_s": dec(float(t_run)), "signals": len(rows),
+                        "worst_signal": worst[0] if worst[6] > 0 else "none",
+                        "timing_s": sci(worst[6]), "timing_exact": frac_text(worst[6])})
+    return out
+
+
+# Story 5.1 decisions 2, 5, and 8: the seek windows (each one 60 s curve
+# period, ending at 60 s, 4 h + 60 s, and 8 h), the reference slice of each,
+# the hash probe windows, the long-run segment, and the must-fail drop step.
+DRIFT_WINDOW_S = 60.0
+DRIFT_WINDOW_ENDS_S = (60.0, 14460.0, 28800.0)
+DRIFT_REFERENCE_SLICE_S = 10.0
+DRIFT_PROBE_WINDOW_S = 1.0
+DRIFT_PROBE_STARTS_S = (0.0, 14400.0, 28799.0)
+DRIFT_SEGMENT_S = 3600.0
+DRIFT_SHARD_BOUNDS_S = (0.0, 14400.0, 28800.0)
+DRIFT_MUSTFAIL_DROP_EVERY_S = 60.0
+
+
+def drift_constants():
+    out = {"fixtures": list(DRIFT_FIXTURES), "digits": DRIFT_DIGITS, "fixture_8h": DRIFT_FIXTURES[0],
+           "window_s": dec(DRIFT_WINDOW_S), "window_ends_s": [dec(x) for x in DRIFT_WINDOW_ENDS_S],
+           "reference_slice_s": dec(DRIFT_REFERENCE_SLICE_S),
+           "probe_window_s": dec(DRIFT_PROBE_WINDOW_S), "probe_starts_s": [dec(x) for x in DRIFT_PROBE_STARTS_S],
+           "segment_s": dec(DRIFT_SEGMENT_S), "shard_bounds_s": [dec(x) for x in DRIFT_SHARD_BOUNDS_S],
+           "mustfail_drop_every_s": dec(DRIFT_MUSTFAIL_DROP_EVERY_S)}
+    frames = {}
+    for fs in RATES:
+        n_end, _ = samples(float(drift_fixture(DRIFT_FIXTURES[0])["length_s"]), fs)
+        win, _ = samples(DRIFT_WINDOW_S, fs)
+        frames[str(fs)] = {
+            "end_frame": str(n_end),
+            "window_frames": str(win),
+            "window_starts": [str(samples(e, fs)[0] - win) for e in DRIFT_WINDOW_ENDS_S],
+            "reference_slice_frames": str(samples(DRIFT_REFERENCE_SLICE_S, fs)[0]),
+            "probe_window_frames": str(samples(DRIFT_PROBE_WINDOW_S, fs)[0]),
+            "probe_starts": [str(samples(s, fs)[0]) for s in DRIFT_PROBE_STARTS_S],
+            "segment_frames": str(samples(DRIFT_SEGMENT_S, fs)[0]),
+            "shard_bounds": [str(samples(s, fs)[0]) for s in DRIFT_SHARD_BOUNDS_S],
+            "mustfail_drop_every_frames": str(samples(DRIFT_MUSTFAIL_DROP_EVERY_S, fs)[0]),
+        }
+    out["frames"] = frames
+    return out
+
+
 def build():
     return {
-        "spec": "docs/signal-spec.md (sections core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer, rate curve (the beat rate, Story 2.5; the theta and gamma rates, Story 2.6), loop (Story 2.7), components (Story 3.1), spacing (Story 3.2), preview (Story 3.3), gain ramps (Story 4.4), limiter (Story 4.5), loudness (Story 4.1), loudness gain (Story 4.2), true peak (Story 4.3), and 24-bit rounding)",
+        "spec": "docs/signal-spec.md (sections core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer, rate curve (the beat rate, Story 2.5; the theta and gamma rates, Story 2.6), loop (Story 2.7), components (Story 3.1), spacing (Story 3.2), preview (Story 3.3), gain ramps (Story 4.4), limiter (Story 4.5), loudness (Story 4.1), loudness gain (Story 4.2), true peak (Story 4.3), drift (Story 5.1), and 24-bit rounding)",
         "generator": "tools/signal_spec_vectors.py",
         "cycle": str(CYCLE),
         "sine_coefficients": sine_coefficients(),
@@ -5794,6 +5978,9 @@ def build():
         "gain_fixture_ramps": gain_fixture_rows(),
         "gain_windows": gain_window_rows(),
         "gain_compile_cases": gain_compile_rows(),
+        "drift_constants": drift_constants(),
+        "drift": drift_rows(),
+        "drift_worst": drift_worst_rows(),
         "limiter_constants": limiter_constants(),
         "limiter_cases": limiter_case_rows(),
         "loudness_constants": loudness_constants(),
@@ -6261,6 +6448,19 @@ def tables(data):
         recipe = r["recipe"] if r["recipe"] == "fixture" else f"`{r['recipe']}`"
         out.append(f"| {r['case']} | {recipe} | {r['result']} | {r['parameter']} | {r['value']} | {r['rule']} "
                    f"| {r['limit']} |")
+    out.append("")
+    out.append("| Fixture | fs | T (s) | Signal | f (hex) | inc | Error (Hz) | Period inc | Period error (Hz) "
+               "| Timing error (s) |")
+    out.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for r in data["drift"]:
+        out.append(f"| {r['fixture']} | {r['fs']} | {r['run_s']} | {r['signal']} | `{r['f_hex']}` | {r['inc']} "
+                   f"| {r['error_hz']} | {r['period_inc']} | {r['period_error_hz']} | {r['timing_s']} |")
+    out.append("")
+    out.append("| Fixture | fs | T (s) | Signals | Worst signal | Worst timing error (s) |")
+    out.append("| --- | --- | --- | --- | --- | --- |")
+    for r in data["drift_worst"]:
+        out.append(f"| {r['fixture']} | {r['fs']} | {r['run_s']} | {r['signals']} | {r['worst_signal']} "
+                   f"| {r['timing_s']} |")
     out.append("")
     out.append("| Case | Mode | m_L (hex) | m_R (hex) | C (hex) | p (hex) | Acts | r (hex) | r bits | out_L (hex) "
                "| out_R (hex) | out_L bits | out_R bits | Peak of out against C |")

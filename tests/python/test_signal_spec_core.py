@@ -302,9 +302,9 @@ def test_spec_tables_equal_json(vectors):
     # blocks, Tech 3341 cases, loudness window rule, loudness windows),
     # loudness gain (4: loudness hash, gain rounding, stored gain, file
     # rewrite), true peak (3: true-peak filter, true-peak signals, true-peak
-    # step),
+    # step), drift (2: drift signals, drift worst case),
     # 24-bit rounding (1).
-    assert len(generated) == 68, generated
+    assert len(generated) == 70, generated
     assert len(in_doc) == len(generated), [b[0] for b in in_doc]
     assert not problems, "\n".join(problems)
 

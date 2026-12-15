@@ -113,7 +113,11 @@ after a seek to 2.5 s before its seam 9); their entries also arrive only
 after a green four-platform full run. Story 3.1 adds `components`, scope
 `engine`, 6600 samples (the component tables of the six probe cases, every
 bit of each row as 16-bit words; tests/python/test_probe_components.py); its
-entry also arrives only after a green four-platform full run. No other entry.
+entry also arrives only after a green four-platform full run. Story 5.1
+adds `drift-8h-44100` and `drift-8h-48000`, scope `engine`, each 2 * 3 *
+probe_window_frames samples (the 8 h drift fixture, one 1 s window after a
+seek to each of drift_constants probe_starts); pinned from the dev PC
+probe, so the real expected file test fails until then. No other entry.
 
 Bound has one source (Story 0.3): `bound_dbfs` in `ci/hash_tolerance.json`
 equals the value of threshold row `cross-platform-fallback`, read through the
@@ -839,7 +843,7 @@ def real_rates():
 
 
 def test_real_expected_file_has_every_component_with_its_scope():
-    """Stories 1.6 to 4.4: the sine, stub chain, theta, gamma, swell, binaural, burst, rate-curve, loop, component table, final-mode stub chain, and gain ramp entries, scoped; probe-arith is the only probe entry."""
+    """Stories 1.6 to 5.1: the sine, stub chain, theta, gamma, swell, binaural, burst, rate-curve, loop, component table, final-mode stub chain, gain ramp, and 8 h drift entries, scoped; probe-arith is the only probe entry."""
     components = load_ci("hash_expected.json")["components"]
     rates = real_rates()
     want = {"probe-arith": ("probe", 4096), "components": ("engine", 6600)}  # components: Story 3.1
@@ -858,6 +862,11 @@ def test_real_expected_file_has_every_component_with_its_scope():
         # Story 4.4: 1 s around each of the 14 ramp edges of the four gain
         # fixtures (gain_windows probe_starts), stereo.
         want[f"gain-ramps-{fs}"] = ("engine", 2 * 14 * fs)
+        # Story 5.1: the 8 h drift fixture, one probe window at each of
+        # drift_constants probe_starts, stereo.
+        drift = json.loads((REPO_ROOT / "tests" / "data" / "signal_spec_vectors.json").read_text(
+            encoding="utf-8"))["drift_constants"]["frames"][str(fs)]
+        want[f"drift-8h-{fs}"] = ("engine", 2 * len(drift["probe_starts"]) * int(drift["probe_window_frames"]))
     assert set(components) == set(want), sorted(components)
     for name, (scope, samples) in want.items():
         entry = components[name]
@@ -876,6 +885,7 @@ def test_real_expected_file_has_every_component_with_its_scope():
     assert components["gamma-bursts-44100"]["sha256"] != components["gamma-bursts-48000"]["sha256"]
     assert components["rate-curves-44100"]["sha256"] != components["rate-curves-48000"]["sha256"]
     assert components["loop-44100"]["sha256"] != components["loop-48000"]["sha256"]
+    assert components["drift-8h-44100"]["sha256"] != components["drift-8h-48000"]["sha256"]
 
 
 def test_defaults_use_repo_files(tmp_path, root):

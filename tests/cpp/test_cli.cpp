@@ -46,6 +46,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -951,6 +952,12 @@ TEST_CASE("render speed is measured on the reference machine: pass exits 0, fail
   const json::Value report = require_report(dir / "x.report.json");
   const json::Value& a = speed(report);
   REQUIRE(a.find("measured")->kind() == json::Kind::Number);
+  // The WAV pass timed arc_render (Story 5.1 review V1): with no render time
+  // counted, elapsed_seconds gives one clock tick and the speed would be the
+  // 1 s fixture's length over one tick exactly.
+  const double one_tick_s =
+      std::chrono::duration<double>(std::chrono::steady_clock::duration(1)).count();
+  CHECK(a.find("measured")->number() < 1.0 / one_tick_s);
   const std::string result = a.find("result")->string();
   CHECK((result == "pass" || result == "fail"));
   CHECK(a.find("note")->string().empty());
