@@ -275,8 +275,8 @@
    ===================================================================== */
 
 var LAST_UPDATED = "2026-12-15";
-var CURRENT = "5.2";   // story id being worked on
-var NEXT    = "6.1";   // story id that comes next
+var CURRENT = "6.1";   // story id being worked on
+var NEXT    = "6.2";   // story id that comes next
 
 // Workflow step names, used by every story unless it lists its own "stepNames".
 var STEP_NAMES = [
@@ -693,12 +693,12 @@ var EPICS = [
       ["x","Shards joined are byte-identical to one render and fit the wall-time budget"],
       ["x","Reference matches windows at start, hour four, hour eight"]
     ] },
-  { id:"5.2", title:"Clicks, dropouts, NaN and infinite values", status:"review",
+  { id:"5.2", title:"Clicks, dropouts, NaN and infinite values", status:"done",
     plain:"Every render scanned end to end for clicks, dropouts, and invalid samples.",
-    steps:[true,true,true,true,false,false,false], acs:[
-      [" ","Click scan covers the whole render; single-sample step must-fail fails"],
-      [" ","Dropout tool calibrated; 1 ms zero run passes, one sample longer fails; silent stretches exempt"],
-      [" ","Any NaN or infinite value fails (must-fails for each)"]
+    steps:[true,true,true,true,true,true,true], acs:[
+      ["x","Click scan covers the whole render; single-sample step must-fail fails"],
+      ["x","Dropout tool calibrated; 1 ms zero run passes, one sample longer fails; silent stretches exempt"],
+      ["x","Any NaN or infinite value fails (must-fails for each)"]
     ] }
   ]
 },
@@ -772,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-15","f2205eb","5.2","PR #29 merged (30d4d46) on green runs (full 49606471805: scan-full-windows-x64 11.5 min, continuous 11.3 and 5.6, full windows-x64 38.5, macos-arm64 30.8, windows-arm64 30.9; fast 49606422233: windows-x64 34.4, linux-x64 20.2); budgets set in design log (lll): scan job 20 min, continuous 20, full windows-x64 50, macos-arm64 40; Story 5.2 and Epic 5 done; next: Story 6.1 (Epic 5 retrospective optional)"],
   ["2026-12-15","4347f18","5.2","Code review pass 1: 22 findings from 3 reviewers; 3 patched in cd938e8 (exempt-branch tests, one line per click, full job runs only the full sweep), the rest rejected with evidence; fast sweep adds about 3 to 4 min per pytest job, all under budget (design log (kkk)); ctest 4 of 4, pytest 4719 pass, full tier 344 pass in 7.1 min; story in review"],
   ["2026-12-15","5591488","5.2","Implementation committed (34d9233, 5591488): click, dropout and invalid-sample tools, stream scanner, C++ finite check in arcani-tapdump --stream and arcani-longrun --finite-check, new job scan-full-windows-x64 (35 min provisional), continuous jobs 15 min provisional; rows dropout-length and invalid-samples no longer pending"],
   ["2026-12-15","0a7427a","5.2","Failing tests by a fresh QA agent (tests only), after the Render scans signal spec passage, 2 vector tables and design log (kkk) in b1d4dce"],
