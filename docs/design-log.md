@@ -59,7 +59,7 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Later-phase dependency floors | miniaudio 0.11.26 or later 0.11.x; Flutter 3.47.8 or later 3.47.x (security fixes) | locked | 2026-11-04 (ee) |
 | Full-tier toolchain pins | Apple clang 17.0.0.17000013 (Xcode 16.4); Android NDK r30 (clang 21.0.0, API level 21); arm64 LLVM, CMake, Ninja assets | locked | 2026-11-02 (aa); 2026-11-04 (ee) |
 | Cross-platform hash compare | exact against `windows-x64` and `ci/hash_expected.json`; tolerance only per cited (platform, component) entry in `ci/hash_tolerance.json`, bound -100 dBFS (strictly below), and only when the entry shows the cause lies outside the AD-9 rules and has a rule-4 review | locked | 2026-11-02 (aa); 2026-10-27 (j); 2026-11-04 (ee) |
-| CI wall-time budgets and schedule | `ci/wall_time_budget.json`; timeout twice the budget; nightly 03:00 UTC, skipped when main is unchanged; fast windows-x64 45 min, full windows-x64 45 min; full windows-arm64 40 min, full macos-arm64 35 min, fast linux-x64 35 min | proposed | 2026-11-02 (aa); 2026-11-11 (oo); 2026-11-13 (rr); 2026-11-14 (tt); 2026-12-01 (fff) |
+| CI wall-time budgets and schedule | `ci/wall_time_budget.json`; timeout twice the budget; nightly 03:00 UTC, skipped when main is unchanged; fast windows-x64 45 min, full windows-x64 50 min; full windows-arm64 40 min, full macos-arm64 40 min, fast linux-x64 35 min; long shard jobs 10 min, long continuous jobs 20 min, scan-full-windows-x64 20 min | proposed | 2026-11-02 (aa); 2026-11-11 (oo); 2026-11-13 (rr); 2026-11-14 (tt); 2026-12-01 (fff); 2026-12-14 (jjj); 2026-12-15 (lll) |
 | Phase increment and seconds-to-samples rules | 64-bit accumulator; `inc` = round-half-even of binary64 `f*2^64/fs`; `n` = round-half-even of binary64 `t*fs`; out of domain gives 0 | proposed | 2026-11-03 (bb) |
 | Engine sine | integer fold, odd Taylor to x^11, fixed Horner order; measured -145.0 dBFS against the ideal (bound -120) | proposed | 2026-11-03 (bb); 2026-10-28 (o) |
 | Probe sine components | `sine-44100`, `sine-48000`: 1, 450, 1000 Hz carriers, unmodulated, 1 s each; byte-identical on all four AD-9 platforms (full run 41648370470) | proposed | 2026-11-03 (bb) |
@@ -91,6 +91,19 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-15 (lll): Render scan budgets from the PR run; full windows-x64 and macos-arm64 raised after the fast sweep (S5.2)
+
+- **PR run (PR #29, full run 49606471805, fast run 49606422233):** every job green on the first attempt; merged as 30d4d46. `scan-full-windows-x64` 11.5 min (provisional budget 35); `long-continuous-44k` 11.3 min and `long-continuous-48k` 5.6 min (budget 15; the scanned render step took 9.8 and 4.5 min, so the 44.1 kHz job ran slower on its runner, not on its frame count); full windows-x64 38.5 of 45 min (86 percent), full windows-arm64 30.9 of 40, full macos-arm64 30.8 of 35 (88 percent); fast windows-x64 34.4 of 45, fast linux-x64 20.2 of 35.
+- **The fast sweep cost more than estimated:** the Python test step grew from the Story 5.1 run (49447075920) by 9.1 min on full windows-x64 (18.0 to 27.1), 9.5 on full macos-arm64 (14.2 to 23.7), and 6.9 on full windows-arm64 (16.7 to 23.6), against the 3 to 4 min estimated in entry (kkk) from a 4-worker dev PC run. The 4-worker dev PC run understated a CI runner by about 4 to 5 times, not the 2 assumed.
+- **Budgets:**
+  - `scan-full-windows-x64` 35 to 20 min (11.5 x 1.5 = 17.3) and `long-continuous-44k` and `-48k` 15 to 20 min (11.3 x 1.5 = 17.0): 1.5 times the slowest measured time, rounded up to 5 min, as in entry (jjj).
+  - Full windows-x64 45 to 50 min (77 percent) and full macos-arm64 35 to 40 min (77 percent): both were above 85 percent; raised by 5 min as in entries (tt) and (fff).
+  - Timeouts twice the budget: 40, 40, 100, 80 min. No other job changes.
+- **Cost:** billed minutes stay 0 (public repo, GitHub-hosted runners free); a budget is a limit, not usage.
+- **Source:** Story 5.2 spec, last task; entries (jjj), (kkk), (tt), (fff).
+- **Decided by:** engineering default (budget method of entries (jjj) and (fff)).
+- **Status:** engineering default (supersedes the provisional budgets of entry (kkk)).
 
 ### 2026-12-15 (kkk): Render scans: clicks over the whole render, dropouts with designed silences exempt, NaN and infinite values (S5.2)
 
