@@ -89,7 +89,7 @@ Decisions (planning, 2026-12-14; Audio can overrule any of them at approval):
 - [x] `tests/python/conftest.py`, `tests/python/test_render_scan.py` -- `--scan-tier` option and the sweep.
 - [x] `.github/workflows/full.yml`, `tools/ci_verdict.py`, `ci/wall_time_budget.json` -- `scan-full-windows-x64` and the continuous-job scan.
 - [x] `tests/tables/thresholds.tsv` -- clear both pending fields.
-- [ ] After the PR run: set budgets and log timings in the design log.
+- [x] After the PR run: set budgets and log timings in the design log. (design log 2026-12-15 (lll), PR #29 runs 49606471805 and 49606422233)
 
 **Acceptance Criteria:**
 - Given the full suite on the dev PC and in CI, when it runs, then everything passes, no hash pin changes, and `tools/check_row_coverage.py` sees all four rows in use with none pending.

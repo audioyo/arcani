@@ -97,7 +97,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 100
     defaults:
       run:
         shell: pwsh
@@ -339,7 +339,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: macos-15
-    timeout-minutes: 70
+    timeout-minutes: 80
     env:
       ARCANI_PLATFORM: macos-arm64
     steps:
@@ -1416,7 +1416,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
@@ -1515,7 +1515,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
@@ -1614,7 +1614,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 70
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
