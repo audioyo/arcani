@@ -274,7 +274,7 @@
    Update after every completed section plus commit and/or push.
    ===================================================================== */
 
-var LAST_UPDATED = "2026-12-14";
+var LAST_UPDATED = "2026-12-15";
 var CURRENT = "5.2";   // story id being worked on
 var NEXT    = "6.1";   // story id that comes next
 
@@ -693,9 +693,9 @@ var EPICS = [
       ["x","Shards joined are byte-identical to one render and fit the wall-time budget"],
       ["x","Reference matches windows at start, hour four, hour eight"]
     ] },
-  { id:"5.2", title:"Clicks, dropouts, NaN and infinite values", status:"in-progress",
+  { id:"5.2", title:"Clicks, dropouts, NaN and infinite values", status:"review",
     plain:"Every render scanned end to end for clicks, dropouts, and invalid samples.",
-    steps:[true,false,false,false,false,false,false], acs:[
+    steps:[true,true,true,true,false,false,false], acs:[
       [" ","Click scan covers the whole render; single-sample step must-fail fails"],
       [" ","Dropout tool calibrated; 1 ms zero run passes, one sample longer fails; silent stretches exempt"],
       [" ","Any NaN or infinite value fails (must-fails for each)"]
@@ -772,6 +772,9 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-15","4347f18","5.2","Code review pass 1: 22 findings from 3 reviewers; 3 patched in cd938e8 (exempt-branch tests, one line per click, full job runs only the full sweep), the rest rejected with evidence; fast sweep adds about 3 to 4 min per pytest job, all under budget (design log (kkk)); ctest 4 of 4, pytest 4719 pass, full tier 344 pass in 7.1 min; story in review"],
+  ["2026-12-15","5591488","5.2","Implementation committed (34d9233, 5591488): click, dropout and invalid-sample tools, stream scanner, C++ finite check in arcani-tapdump --stream and arcani-longrun --finite-check, new job scan-full-windows-x64 (35 min provisional), continuous jobs 15 min provisional; rows dropout-length and invalid-samples no longer pending"],
+  ["2026-12-15","0a7427a","5.2","Failing tests by a fresh QA agent (tests only), after the Render scans signal spec passage, 2 vector tables and design log (kkk) in b1d4dce"],
   ["2026-12-14","6a3c051","5.2","Spec approved by Audio (spec-5-2-clicks-dropouts-nan-and-infinite-values.md): one scan for clicks, dropouts and NaN or infinite values on every render; fast tier scans each recipe's first 60 s, new full job scan-full-windows-x64 scans full length; designed silences exempt from the dropout check (Audio, option A)"],
   ["2026-12-14","69b0ee9","5.1","PR #28 merged into main by Audio on the green 9931753 run (the e3ad510 guidebook-only rerun was cancelled); sprint-status.yaml 5.1 done; Epic 4 retro actions 1, 3, 4 done; deferred-work rows for 8 h sharding and store step 8 closed; next: Story 5.2"],
   ["2026-12-14","9931753","5.1","PR #28 CI green (full 49456549261, fast 49456543072): long-job budgets set from the first PR run (full 49447075920, macOS re-run once for runner capacity) to 10 min each, timeouts 20 (design log (jjj)); slowest long job 6.1 of 10 min; hash-compare: 18 manifests, shards equal the continuous render on 4 platforms at both rates; drift-8h pins match; full windows-arm64 21.4 of 40, no split; story stays in review until merge"],
