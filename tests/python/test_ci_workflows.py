@@ -102,8 +102,9 @@ Long-run jobs (Story 5.1, decision 5), all in full.yml:
 - hash-compare needs every probe job and every long job and runs
   `hash_compare.py --longrun`. verdict needs every job.
 - Every long job is in ci/wall_time_budget.json tier full on its runner,
-  its budget a positive multiple of 5 min (3 times the dev PC time, rounded
-  up to 5 min) and its timeout-minutes twice the budget.
+  its budget a positive multiple of 5 min (1.5 times the slowest PR run
+  time, rounded up to 5 min, design log (jjj)) and its timeout-minutes twice
+  the budget.
 - ARCANI_TEST_STEP8_GAIN_DB (the store step 8 test hook, decision 7)
   appears in no workflow file and not in CMakePresets.json.
 - Must-fails, on synthetic jobs and texts: a wrong shard, one rate, a

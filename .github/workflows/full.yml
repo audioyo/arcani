@@ -710,7 +710,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 70
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -812,7 +812,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 70
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -914,7 +914,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-11-arm
-    timeout-minutes: 70
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -1016,7 +1016,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-11-arm
-    timeout-minutes: 70
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -1118,7 +1118,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: macos-15
-    timeout-minutes: 70
+    timeout-minutes: 20
     env:
       ARCANI_PLATFORM: macos-arm64
     steps:
@@ -1208,7 +1208,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: macos-15
-    timeout-minutes: 70
+    timeout-minutes: 20
     env:
       ARCANI_PLATFORM: macos-arm64
     steps:
@@ -1297,7 +1297,7 @@ jobs:
     name: long-android-arm64-1
     needs: android-build
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 70
+    timeout-minutes: 20
     env:
       ARCANI_PLATFORM: android-arm64
     steps:
@@ -1354,7 +1354,7 @@ jobs:
     name: long-android-arm64-2
     needs: android-build
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 70
+    timeout-minutes: 20
     env:
       ARCANI_PLATFORM: android-arm64
     steps:
@@ -1412,7 +1412,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -1510,7 +1510,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh

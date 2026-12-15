@@ -91,6 +91,18 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 ## Entries
 
+### 2026-12-14 (jjj): Long-job budgets from the PR run, windows-arm64 left whole, drift probe pins confirmed (S5.1)
+
+- **PR run (PR #28, full run 49447075920, fast run 49447070786):** every job green. The first attempt lost `macos-arm64` and `long-macos-arm64-1` to runner capacity (GitHub: "The job was not acquired by Runner of type hosted even after multiple attempts", cancelled at 15 min with no step run); the re-run of the failed jobs passed. No code changed between attempts.
+- **Long-job wall times (each job's own wall time line):** shards `long-windows-x64-1` 5.2 and `-2` 5.0 min, `long-windows-arm64-1` 4.9 and `-2` 5.1, `long-macos-arm64-1` 5.2 and `-2` 4.3, `long-android-arm64-1` and `-2` 2.5; `long-continuous-44k` and `-48k` 4.9 min each. The hosted runners rendered about twice as fast as the dev PC estimate in entry (iii) (about 10.6 min per shard).
+- **Budgets (decision 5, sized for 50 percent runner variance):** 1.5 times the slowest measured time of each group, rounded up to 5 min. Shards 5.2 x 1.5 = 7.8, so 10 min (was 35); continuous 4.9 x 1.5 = 7.35, so 10 min (was 20). Timeouts 20 min, twice the budget (`tests/python/test_ci_workflows.py`). Rounding to the 5 min grid leaves 92 percent headroom over the slowest shard, above the 55 percent spread seen on windows-x64 in entry (rr).
+- **Cost (`tools/check_wall_time.py --estimate`):** billed-equivalent if private falls from 90825 to 55275 min/month. Billed minutes stay 0: the repo is public and the runners are GitHub-hosted.
+- **Windows arm64 (decision 6):** full `windows-arm64` 26.0 of 40 min, 65 percent, under the 85 percent trigger, so its pytest stays one job. Other full and fast jobs: windows-x64 full 24.6 of 45, macos-arm64 full 21.1 of 35, fast windows-x64 27.5 of 45, fast linux-x64 19.5 of 35.
+- **Drift probe pins confirmed:** `drift-8h-44100` and `drift-8h-48000` (entry (iii)) match windows-x64 and `ci/hash_expected.json` on all four platforms. `hash-compare --longrun`: 18 manifests; on 4 platforms the shard segment hashes equal the continuous render at 44100 and 48000 Hz. No pin moves.
+- **Source:** Story 5.1 spec, decisions 5 and 6; PR #28 run logs; entries (iii) and (rr).
+- **Decided by:** engineering, under the spec rule.
+- **Status:** engineering default (supersedes the provisional budgets of entry (iii)).
+
 ### 2026-12-02 (iii): Long-job budgets, the drift probe pins, the dev PC 8 h check, and the restated Case B (S5.1)
 
 - **Dev PC 8 h check (2026-12-02):** `arcani-longrun` on `drift-8h-all-layers.json`, both shards of each rate against the continuous render: all eight 1 h segments equal, binary64 and 24-bit, at 44.1 and 48 kHz. Each shard (4 h) about 5.3 min per rate; the continuous render 5.1 min at 44.1 kHz and 5.5 min at 48 kHz.
