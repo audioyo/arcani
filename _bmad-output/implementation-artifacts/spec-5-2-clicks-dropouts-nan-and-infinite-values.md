@@ -2,7 +2,7 @@
 title: 'Story 5.2: Clicks, dropouts, NaN and infinite values'
 type: 'feature'
 created: '2026-12-14'
-status: 'in-progress'
+status: 'done'
 baseline_commit: 'c553d1726d5474a5e8add7323115c4e057ed2945'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -108,6 +108,31 @@ Decisions (planning, 2026-12-14; Audio can overrule any of them at approval):
 ## Spec Change Log
 
 ## Review Triage Log
+
+Review pass 1 (2026-12-15): blind hunter (BH), edge-case hunter (EC), verification gap (VG).
+
+| # | Finding | Verdict | Evidence | Route |
+| --- | --- | --- | --- | --- |
+| VG1 | `scan.gain_zero_intervals` branches for a hold at 0 before a delayed ramp, a 0-to-0 ramp, and a hold at 0 between two ramps are never exercised | medium | No vector case or fixture reaches them (every `initial: 0` fixture ramps at frame 0); an over-exemption would hide a real dropout and still pass every test | patch |
+| VG2 | C++ finite check ordering, right channel, and inf text pinned only by one left NaN | low | Detection (exit 4) is tested in both tools; covering order needs new doctor options (new surface) | reject |
+| VG3 | `scan_stream.py` relative program path untested locally | low | The continuous CI jobs use it and fail loudly if it breaks | reject |
+| BH1 | Guidebook behind the branch commits | low | True; records update, done with the review records commit | records |
+| BH2 | Spec `in-review` while sprint-status says `in-progress` | false | The workflow sets the spec status at each step; sprint-status is synced when the story is presented | reject |
+| BH3 | A click in the overlap of the last two chunks is listed twice | low | `click_chunks` adds `F - L`, whose checked part overlaps the one before; both chunks append the same frame; direct fix (one entry per frame) | patch |
+| BH4 | Only one click per 20 s chunk is named | low | The render still fails and names the worst frame, as the Story 2.1 tool does; naming every click adds complexity | reject |
+| BH5 | A `valid/` fixture that starts being rejected drops out of the sweep | low | By design the sweep covers compile-accepted recipes; some schema-valid fixtures are compile-rejected on purpose; each fixture's own engine tests catch a new rejection | reject |
+| BH6 / EC6 | Fast sweep calls `scan_render` without taps, so a tap NaN report still judges clicks | low | The test asserts the tap invalid results first, so a tap NaN fails naming stream and frame before the report is read | reject |
+| BH7 / EC1 / EC3 | `scan_stream.py` can leave the child running on an exception | false | `feed` is guarded against too many frames and argparse types the options; if Python exits the pipe closes and the child's write fails (exit 3), so it does not run to the timeout | reject |
+| BH8 | Full sweep reimplements the pipe loop of `scan_stream.py` | low | `BufferedReader.read(n)` returns whole reads until EOF, and tapdump writes two stderr lines, so neither the `% 16` assert nor stderr can stall; `scan_stream.py` has its own tests | reject |
+| BH9 | `scan-full-windows-x64` reruns the whole module, building `arcani-longrun` at test time | medium | The non-sweep tests run at both tiers, and the `longrun` fixture builds the target, against the job's tap-dump-only build; they already run in every pytest job | patch |
+| BH10 | No per-job time estimate for the fast sweep in the existing jobs | medium | The fast sweep runs in every pytest job (fast windows-x64 33.9 of 45 min); design log (kkk) gives only a whole-suite time | records (measure and log; the PR-run task sets budgets) |
+| BH11 | Same as VG2 | low | See VG2 | reject |
+| BH12 | Rate-cycle off share at 100 percent depth has no independent vector | low | No fixture has the on-off shape at 100 percent depth; harness copies only | reject |
+| BH13 | `arcani-longrun --finite-check` leaves the `Block` limiter spans stale | low | No reader of those spans exists in longrun; comment guards it | reject |
+| BH14 | `dropouts.limit_frames` reimplements seconds-to-samples | low | Same result for the row value (vectors pin 44 and 48); sharing would create a circular import | reject |
+| EC2 | `scan_stream.py` has no `--first` for a range not starting at 0 | low | No caller renders from a later start; the shard jobs do not scan | reject |
+| EC4 | A doctor frame past the range exits 0 silently | false | Every doctor test asserts exit 4, so a mis-aimed doctor fails the test | reject |
+| EC5 | Python report lists invalid failures by stream, not frame order | low | Every stream's first invalid sample is listed with its frame; order is cosmetic | reject |
 
 ## Verification
 
