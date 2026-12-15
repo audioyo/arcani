@@ -1,0 +1,110 @@
+---
+title: 'Story 5.2: Clicks, dropouts, NaN and infinite values'
+type: 'feature'
+created: '2026-12-14'
+status: 'in-progress'
+baseline_commit: 'c553d1726d5474a5e8add7323115c4e057ed2945'
+route: 'dispatch'
+review_loop_iteration: 0
+context:
+  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/CLAUDE.md'
+---
+
+<frozen-after-approval reason="human-owned intent - do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** The click tool (`tests/assertions/clicks.py`) judges only seams, ramp edges and one 20 min loop render, so a click elsewhere in a session goes unseen. No dropout check exists, and no NaN or infinite check exists beyond tools that happen to fail on "not finite"; `cli/wav.cpp:57` silently writes NaN as 0. Rows `dropout-length` and `invalid-samples` are still pending in `tests/tables/thresholds.tsv`.
+
+**Approach:** Add one scan that every engine render in a sweep passes through: clicks and dropouts on both output channels, and NaN or infinite values on the float output and every tap. The fast tier sweeps every compile-accepted recipe under `recipes/` for its first 60 s at both rates. The full tier sweeps every recipe at full length, and the 8 h fixture inside its long jobs. Calibrate each tool on Python-synthesized signals first.
+
+Decisions (planning, 2026-12-14; Audio can overrule any of them at approval):
+
+1. **Spec first.** A new `## Render scans` passage in `docs/signal-spec.md` states the click scan (row `click-highpass` high-pass, row `click-level`, 50 ms edge exclusion, overlapping chunks so every checked sample is covered), the dropout rule, and the invalid-sample rule. It merges with worked vectors and a design log entry before any code.
+2. **Dropout rule.** A dropout is a run of more than `N = seconds-to-samples(0.001, fs)` consecutive non-exempt zero samples in an output channel. `N` is 44 at 44.1 kHz (0.998 ms; 45 samples is 1.020 ms) and 48 at 48 kHz, both pinned as vectors. A run of `N` passes, `N + 1` fails. A zero is `x == 0.0`, so +0.0 and -0.0 both count; subnormal and other non-zero values do not. Exempt frames come from the ideal closed form (decision 9). Only consecutive non-exempt zeros count, so a zero run that starts in a designed silence counts only its frames past the silence. An engine zero a frame or so outside the ideal silence, or a carrier zero crossing, adds at most a few frames.
+3. **Fast tier.** `tests/python/test_render_scan.py` runs in every pytest job. It renders each recipe (fixtures now, Epic 6 starters automatically) for `min(length, 60.05 s)` at both rates with every tap (`arcani-tapdump --window 0 FRAMES`), so the click tool's last-50 ms exclusion falls after 60 s and every sample from 50 ms to 60 s is checked. It checks clicks and dropouts on the output and invalid samples on the output and all 11 taps.
+4. **Full tier.** One new job, `scan-full-windows-x64`, runs the same module with `--scan-tier full`: every recipe except the 8 h fixture, at full length (a looping recipe at its max run time), both rates. The output streams from `arcani-tapdump` over a pipe in chunks, so no full-length file is written. One platform is enough, because the full-tier hash compare already proves engine output is byte-identical across the AD-9 matrix. Estimate: about 27 h of audio per run, about 10 to 15 min of job time, billed cost $0 (public repo). Its budget is set from the PR run with a design log entry.
+5. **Streaming finite check in C++.** `arcani-tapdump` (streamed mode) and `arcani-longrun` gain a check that requests every tap and fails on the first non-finite value in the output or any tap, naming the stream and frame. It lives in a shared harness header under `tests/`, never in `engine/` or the product CLI.
+6. **8 h fixture.** In `long-continuous-44k` and `long-continuous-48k`, `arcani-longrun` runs the finite check and pipes its float output to a Python stream scanner for clicks and dropouts. Hashes are unchanged. The shard jobs only hash, as now. A test proves the fixture has no exempt frames. Budgets are reset from the PR run.
+7. **Must-fail and must-pass cases, all in the harness:**
+   - Clicks: the calibrated 0.01 step (`STEP` in `tests/python/test_click_tool.py`) added at one sample of a real render, in a sounding stretch outside both 50 ms exclusions; and a second step on a chunk boundary of the stream scanner.
+   - Dropouts: an `N + 1` zero run in a sounding stretch, and one split across a chunk boundary. Must-pass: an `N` run in a sounding stretch, and a real fade-to-silence render where a carrier zero sample adjoins the silence.
+   - Invalid samples: one NaN and one infinite value in a tap and in the output (Python), and a test-only `--doctor-nonfinite STREAM FRAME` option on both C++ tools.
+8. **Rows.** Clear `pending` on `dropout-length` and `invalid-samples`, so `tools/check_row_coverage.py` sees all four rows in use. No threshold changes.
+9. **Designed silences are exempt (Audio, 2026-12-14, option A).** A frame of an ear is exempt when every layer reaching that ear has an ideal level of exactly 0 there. The two designed silences are a gain held at 0 (layer or master; the zero frames of Gain ramps) and the off share of the theta on-off shape at 100 percent depth. A missing layer counts as level 0. The binaural ear is exempt only while the binaural gain is held at 0, and a master gain held at 0 makes both ears exempt. Gamma bursts are not a silence: only the AM depth is gated and the gamma carrier always plays (`docs/signal-spec.md:1595`); gamma at 100 percent depth is 0 only at single trough samples. The four on-off fixtures pass. A zero run inside a sounding pulse still fails.
+10. **Chunks and short renders.** The click chunk length is `min(20 s, render length)`. The stream scanner carries the open zero run and the click overlap from one pipe read to the next. A render with no samples outside the two 50 ms exclusions (100 ms or shorter; row `session-length` allows 0 s) reports "clicks: nothing to check" and passes clicks; dropouts and invalid samples are still checked.
+11. **Invalid samples first.** A render with a NaN or infinite value reports that failure first, and its clicks and dropouts as "not checked: invalid samples", not as more failures.
+
+## Boundaries & Constraints
+
+**Always:**
+- A fresh-context QA agent writes the failing tests first, as a tests-only commit.
+- Every check has a passing case and a must-fail case doctored in the harness.
+- Reuse `clicks.highpass` and `clicks.peak_dbfs` unchanged. Move `click_chunks` from `tests/python/test_loop_render.py` into `clicks.py`.
+- Run `tools/check_wall_time.py --estimate` and log the timings.
+
+**Never:**
+- Change engine output bytes, any hash pin, or the product `arcani-render`.
+- Write a full-length or 8 h float file to disk in CI.
+- Add a C++ click filter (one click tool, in Python).
+- Weaken a threshold, or exempt a recipe from the sweep by name.
+- Use a matrix job, or write starter recipes.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Clean sweep | every recipe, both rates, both tiers | no click, dropout or invalid sample | N/A |
+| Single-sample step | real render plus one step | click fails | report names recipe, rate, channel, frame |
+| Zero run at limit | synthesized run of N, then N + 1 | N passes, N + 1 fails | report names run start and length |
+| Fade to silence | Story 4.4 fade fixture | zeros after the fade are exempt and pass | N/A |
+| One NaN or infinity | output or any tap, Python and C++ | fails; clicks and dropouts "not checked" | report names stream and frame; C++ tool exits non-zero |
+| Run across a chunk boundary | N + 1 zeros split over two pipe reads | fails | report names run start and length |
+| Theta on-off at 100 percent | `theta-smoothed-on-off-1hz.json` | off-share zeros exempt, passes | N/A |
+| Very short render | 100 ms or shorter | clicks "nothing to check", passes; other checks run | N/A |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `tests/assertions/clicks.py:32-80`: `highpass`, `peak_dbfs`, `check` (Story 1.4 result shape; NaN fails as "not finite"). `tests/python/test_click_tool.py`: calibration to model.
+- `tests/python/test_loop_render.py:544-600`: `full` fixture (`--output-only`), `click_chunks`, and the existing whole-render scan to reuse.
+- `tests/tables/thresholds.tsv:27-30`: the four rows. `tests/assertions/__init__.py:29` `row()`; `tools/check_row_coverage.py` fails a used row that is still pending.
+- `tests/tapdump/main.cpp:6, 47-50, 204-208`: modes; `--window START FRAMES` gives all taps, `--output-only [FRAMES]` streams the output to a file today. Add pipe output and the finite check here.
+- `tests/longrun/main.cpp:386`, `cli/block_render.hpp:86`: `render_blocks` with a per-block callback; longrun requests no taps today.
+- `engine/include/arcani/arcani.h:87-103, 255`: `arc_taps` (11 taps), `arc_render` float64 interleaved output.
+- `tests/python/gain_common.py:164-230` (`schedules`, `edges`, `dump_window`), `loudness_common.py:245-286`, `reference/gain.py` (`frames`, `values`): gain per frame for the exemption.
+- `docs/signal-spec.md`: seconds-to-samples :44; theta envelopes and depth law :488-510 (on-off off share gives `a = 0` at 100 percent depth); Gain ramps :4626 (zero frames :4711, fade ends in exact +0.0 :4690). No click section exists yet; design log (ll) :449 defines the tool, (i) :776 the dropout.
+- `.github/workflows/full.yml` (long jobs :782ff, verdict), `tools/ci_verdict.py` REQUIRED_JOBS, `ci/wall_time_budget.json`, `tests/python/test_ci_workflows.py`, `test_wall_time.py`: the new job and budget changes. Latest times in design log (jjj) :100: full windows-x64 24.6 of 45 min, long continuous 4.9 of 10.
+- Closes: `deferred-work.md:97-99` (end fade at the cap, done in (eee)); also ticks this row in the records commit.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md` -- Render scans passage, dropout `N` and exempt-frame vectors, decisions -- spec before code.
+- [ ] Failing tests (QA agent, tests-only commit) -- tool calibration, fast sweep, full-tier option, stream scanner, C++ finite check and doctor option, 8 h fixture has no exempt frames, CI structure for the new job -- tests first.
+- [ ] `tests/assertions/clicks.py`, new `tests/assertions/dropouts.py`, `invalid.py`, `scan.py` -- tools and chunked stream scanner -- one scan for every sweep.
+- [ ] `tests/tapdump/main.cpp`, `tests/longrun/main.cpp`, shared `tests/scan/finite.hpp` -- pipe output, finite check, doctor option.
+- [ ] `tests/python/conftest.py`, `tests/python/test_render_scan.py` -- `--scan-tier` option and the sweep.
+- [ ] `.github/workflows/full.yml`, `tools/ci_verdict.py`, `ci/wall_time_budget.json` -- `scan-full-windows-x64` and the continuous-job scan.
+- [ ] `tests/tables/thresholds.tsv` -- clear both pending fields.
+- [ ] After the PR run: set budgets and log timings in the design log.
+
+**Acceptance Criteria:**
+- Given the full suite on the dev PC and in CI, when it runs, then everything passes, no hash pin changes, and `tools/check_row_coverage.py` sees all four rows in use with none pending.
+- Given a PR into main, when the full tier runs, then every recipe is scanned at full length at both rates, the 8 h fixture is scanned in both continuous jobs, every job is within budget, and a doctored scan fails the verdict.
+
+## Implementation Notes
+
+## Spec Change Log
+
+## Review Triage Log
+
+## Verification
+
+**Commands:**
+- `powershell -File tools/dev.ps1 cmake --workflow --preset windows-clang-cl` -- expected: build passes, ctest green.
+- `uv run --locked pytest -n auto` -- expected: all pass.
+- `uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full` -- expected: all pass; timing logged.
+- `uv run python tools/check_wall_time.py --estimate` -- expected: logged in the design log.
