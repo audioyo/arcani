@@ -28,7 +28,8 @@ Budget file schema:
 The real table lists exactly the job ids of .github/workflows/fast.yml (tier
 fast) and .github/workflows/full.yml (tier full); each entry's `runner`
 equals that job's `runs-on`, and each job's `timeout-minutes` is twice its
-budget.
+budget. Story 5.2 adds scan-full-windows-x64 to tier full (windows-2025,
+multiplier 2, 45 runs a month, a budget that is a positive multiple of 5 min).
 """
 
 import json
@@ -223,3 +224,12 @@ def test_timeout_is_twice_the_budget(tier, workflow):
     for job_id, job in jobs.items():
         assert job.get("timeout-minutes") == 2 * table[job_id]["budget_minutes"], (
             job_id, job.get("timeout-minutes"), table[job_id]["budget_minutes"])
+
+
+def test_real_table_budgets_the_render_scan_job():
+    """Story 5.2: the full-tier render scan job on windows-2025 (multiplier 2, 45 runs a month)."""
+    entry = load_budget()["tiers"]["full"].get("scan-full-windows-x64")
+    assert entry is not None, "ci/wall_time_budget.json tier full has no scan-full-windows-x64"
+    assert entry["runner"] == "windows-2025" and entry["multiplier"] == 2 and entry["runs_per_month"] == 45, entry
+    assert isinstance(entry["budget_minutes"], int) and entry["budget_minutes"] > 0, entry
+    assert entry["budget_minutes"] % 5 == 0, entry
