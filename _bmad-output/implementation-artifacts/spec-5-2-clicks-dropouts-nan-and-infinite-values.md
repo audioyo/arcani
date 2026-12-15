@@ -102,6 +102,8 @@ Decisions (planning, 2026-12-14; Audio can overrule any of them at approval):
 - **Longrun all taps:** `arcani-longrun --finite-check` rides every tap on the limiter tap set of the one block loop (`cli::LimiterTaps::taps` pointed at `tests/scan/finite.hpp` buffers), so `cli/` is unchanged.
 - **Exit code 4** is an invalid sample in both C++ tools.
 - **QA test fix:** `scan_wrapped` in `test_ci_workflows.py` counted the `--target arcani-longrun` build step as a render; it now skips a step that only builds the target.
+- **Program path:** `tools/scan_stream.py` resolves the program path before it starts the process, because Windows did not find the relative `build/.../arcani-longrun.exe` the workflows pass.
+- **Provisional budgets:** `scan-full-windows-x64` 35 min (timeout 70) and the continuous jobs 10 to 15 min (timeout 30), from the dev PC timings in design log (kkk); the PR run sets them.
 
 ## Spec Change Log
 

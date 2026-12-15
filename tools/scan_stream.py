@@ -22,6 +22,7 @@ Needs NumPy: run with `uv run --locked python tools/scan_stream.py`.
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -66,6 +67,13 @@ def run(args, command, out=sys.stdout, err=sys.stderr):
             lines.append(text)
             print(text, file=err, flush=True)
 
+    # A relative program path with forward slashes (as the workflows write it)
+    # is not found by CreateProcess on Windows, so resolve it first.
+    program = Path(command[0])
+    if program.is_file():
+        command = [str(program.resolve())] + list(command[1:])
+    elif shutil.which(command[0]):
+        command = [shutil.which(command[0])] + list(command[1:])
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     reader = threading.Thread(target=pump, args=(proc.stderr,), daemon=True)
     reader.start()
