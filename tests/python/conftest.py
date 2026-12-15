@@ -41,6 +41,13 @@ class _MergeWorkerUsage:
             assertions.mark_used(row_id)
 
 
+def pytest_addoption(parser):
+    # Story 5.2 (docs/signal-spec.md, Render scans, Tiers): the fast tier scans
+    # the first 60.05 s of every recipe; the full tier scans full length.
+    parser.addoption("--scan-tier", choices=("fast", "full"), default="fast",
+                     help="render scan tier of tests/python/test_render_scan.py (default fast)")
+
+
 def pytest_configure(config):
     if config.pluginmanager.hasplugin("xdist") and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_MergeWorkerUsage(), "arcani-merge-worker-usage")

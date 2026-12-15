@@ -112,6 +112,25 @@ Long-run jobs (Story 5.1, decision 5), all in full.yml:
   off-grid budget, a timeout not twice it, and a workflow that sets the
   step 8 hook are each caught.
 
+Render scans (Story 5.2), in full.yml:
+
+- Job `scan-full-windows-x64` (runs-on windows-2025) needs gate directly,
+  with the usual `if:` on needs.gate.outputs.run, has no `strategy` (no
+  matrix), builds `arcani-tapdump` only (every `cmake --build` names
+  `--target arcani-tapdump`), runs no ctest, and runs
+  `uv run --locked pytest -n auto tests/python/test_render_scan.py
+  --scan-tier full`. verdict needs it (FULL_JOBS). It is in
+  ci/wall_time_budget.json tier full on its runner, its budget a positive
+  multiple of 5 min and its timeout-minutes twice the budget.
+- `long-continuous-44k` and `long-continuous-48k` run arcani-longrun inside
+  `uv run --locked python tools/scan_stream.py --recipe <8 h fixture> --rate
+  R -- <arcani-longrun ...>` with `--finite-check` and `--pipe-out` added.
+  The shard jobs run neither option nor tools/scan_stream.py.
+- Must-fails, on synthetic jobs: a matrix, a missing `--scan-tier full`,
+  another test file, no gate need, a full build, a continuous job without
+  the scan wrapper or either option or with the wrong rate, and a shard job
+  with any of them are each caught.
+
 YAML 1.1 parses the `on:` key as Python True; both spellings are handled.
 """
 
@@ -134,8 +153,9 @@ LONG_PLATFORM_RUNNERS = {
 LONG_SHARD_JOBS = [f"long-{p}-{i}" for p in LONG_PLATFORM_RUNNERS for i in (1, 2)]
 LONG_CONTINUOUS_JOBS = {"long-continuous-44k": 44100, "long-continuous-48k": 48000}
 LONG_JOBS = LONG_SHARD_JOBS + list(LONG_CONTINUOUS_JOBS)
+SCAN_JOB = "scan-full-windows-x64"
 FULL_JOBS = ["gate", "windows-x64", "windows-arm64", "macos-arm64", "android-build",
-             "android-arm64", "contract-mustfail", "hash-compare", "verdict"] + LONG_JOBS
+             "android-arm64", "contract-mustfail", "hash-compare", "verdict"] + LONG_JOBS + [SCAN_JOB]
 RUNS_ON = {
     "gate": "ubuntu-24.04",
     "windows-x64": "windows-2025",
@@ -149,6 +169,7 @@ RUNS_ON = {
     **{f"long-{p}-{i}": label for p, label in LONG_PLATFORM_RUNNERS.items() for i in (1, 2)},
     "long-continuous-44k": "windows-2025",
     "long-continuous-48k": "windows-2025",
+    SCAN_JOB: "windows-2025",
 }
 PROBE_JOBS = ["windows-x64", "windows-arm64", "macos-arm64", "android-arm64"]
 TIERS = {"fast.yml": "fast", "full.yml": "full"}
@@ -777,3 +798,167 @@ def test_budget_check_catches_a_missing_or_mismatched_long_job():
                            {"long-x": {"runs-on": "windows-2025", "timeout-minutes": 46}}, ["long-x"])
     assert budget_problems(good_table, {"long-x": {"runs-on": "windows-2025", "timeout-minutes": 25}}, ["long-x"])
     assert budget_problems(good_table, {"long-x": {"runs-on": "macos-15", "timeout-minutes": 50}}, ["long-x"])
+
+
+# ------------------------------------------------ render scans (Story 5.2)
+
+
+def joined(text):
+    """A run text with shell line continuations (backslash or backtick) joined."""
+    return re.sub(r"[\\`][ \t]*\r?\n[ \t]*", " ", text)
+
+
+def scan_job_problems(job):
+    """Problems of the full-tier scan job."""
+    p = []
+    if "strategy" in job:
+        p.append("a matrix (strategy)")
+    if "gate" not in as_list(job.get("needs")):
+        p.append(f"needs {job.get('needs')}, not gate")
+    if "needs.gate.outputs.run" not in str(job.get("if", "")):
+        p.append(f"if {job.get('if')!r} does not read needs.gate.outputs.run")
+    texts = [joined(r) for r in runs(job)]
+    pytest_runs = [t for t in texts if "pytest" in t]
+    if not any("uv run --locked pytest" in t and "tests/python/test_render_scan.py" in t
+               and re.search(r"--scan-tier[ =]full\b", t) for t in pytest_runs):
+        p.append(f"no `uv run --locked pytest tests/python/test_render_scan.py --scan-tier full`: {pytest_runs}")
+    # Only the full sweep: the other tests of the module already run in every pytest job,
+    # and the job builds only arcani-tapdump.
+    if not any(re.search(r"-k[ =]['\"]?test_full_sweep\b", t) for t in pytest_runs):
+        p.append(f"no `-k test_full_sweep` selection: {pytest_runs}")
+    builds = [t for t in texts if re.search(r"cmake\b.*--build", t) or "--workflow" in t]
+    if not builds:
+        p.append("no cmake --build")
+    for t in builds:
+        if not re.search(r"--target[ =]arcani-tapdump\b", t) or "--workflow" in t:
+            p.append(f"a build of more than arcani-tapdump: {t}")
+    if any("ctest" in t for t in texts):
+        p.append("runs ctest")
+    return p
+
+
+def scan_wrapped(job):
+    """Run steps that start arcani-longrun (a step that only builds the target is not a render)."""
+    return [joined(r) for r in runs(job)
+            if "arcani-longrun" in r and "arcani-longrun" in r.replace("--target arcani-longrun", "")]
+
+
+def continuous_scan_problems(job, rate):
+    """Problems of a continuous job's scan: longrun under tools/scan_stream.py, both options, its rate."""
+    texts = scan_wrapped(job)
+    if not texts:
+        return ["no arcani-longrun run"]
+    p = []
+    for t in texts:
+        at = t.find("tools/scan_stream.py")
+        lr = t.find("arcani-longrun")
+        if at < 0 or not 0 <= t.rfind("uv run --locked python", 0, at) < at:
+            p.append(f"arcani-longrun not run by `uv run --locked python tools/scan_stream.py`: {t}")
+            continue
+        if not at < lr:
+            p.append(f"tools/scan_stream.py does not wrap arcani-longrun: {t}")
+            continue
+        wrapper, inner = t[at:lr], t[lr:]
+        if not re.search(rf"--rate[ =]+{rate}\b", wrapper):
+            p.append(f"scan_stream.py without --rate {rate}: {wrapper}")
+        if not re.search(r"--recipe[ =]+\S*drift-8h-all-layers\.json", wrapper):
+            p.append(f"scan_stream.py without --recipe of the 8 h fixture: {wrapper}")
+        for option in ("--finite-check", "--pipe-out"):
+            if not re.search(rf"{option}(?![\w-])", inner):
+                p.append(f"arcani-longrun without {option}")
+    return p
+
+
+def shard_scan_problems(job):
+    p = []
+    for t in scan_wrapped(job):
+        for needle in ("tools/scan_stream.py", "--finite-check", "--pipe-out"):
+            if needle in t:
+                p.append(f"a shard job with {needle}")
+    return p
+
+
+def test_scan_job_runs_the_full_tier_render_scan():
+    jobs = load("full.yml")["jobs"]
+    assert SCAN_JOB in jobs, f"full.yml has no job {SCAN_JOB}"
+    assert not scan_job_problems(jobs[SCAN_JOB]), scan_job_problems(jobs[SCAN_JOB])
+
+
+def test_scan_job_has_a_budget_and_twice_timeout():
+    table = json.loads(BUDGET.read_text(encoding="utf-8"))["tiers"]["full"]
+    jobs = load("full.yml")["jobs"]
+    assert not budget_problems(table, jobs, [SCAN_JOB])
+    assert table[SCAN_JOB]["multiplier"] == 2 and table[SCAN_JOB]["runs_per_month"] == 45, table[SCAN_JOB]
+
+
+def test_scan_job_check_catches_doctored_jobs():
+    good = {"needs": "gate", "if": "needs.gate.outputs.run == 'true'", "runs-on": "windows-2025", "steps": [
+        {"run": "cmake --build --preset windows-clang-cl --target arcani-tapdump"},
+        {"run": "uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full -k test_full_sweep"}]}
+    assert not scan_job_problems(good)
+
+    def doctored(**change):
+        job = json.loads(json.dumps(good))
+        job.update(change)
+        return job
+
+    assert scan_job_problems(doctored(strategy={"matrix": {"rate": [44100, 48000]}}))
+    assert scan_job_problems(doctored(needs="windows-x64"))
+    assert scan_job_problems(doctored(**{"if": "always()"}))
+    steps = good["steps"]
+    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace(" --scan-tier full", "")}]))
+    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace("--scan-tier full",
+                                                                                         "--scan-tier fast")}]))
+    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace("test_render_scan.py",
+                                                                                         "test_loop_render.py")}]))
+    assert scan_job_problems(doctored(steps=[{"run": "cmake --build --preset windows-clang-cl"}, steps[1]]))
+    assert scan_job_problems(doctored(steps=[{"run": "cmake --workflow --preset windows-clang-cl"}, steps[1]]))
+    assert scan_job_problems(doctored(steps=steps + [{"run": "ctest --preset windows-clang-cl"}]))
+    assert scan_job_problems(doctored(steps=[steps[1]]))
+    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace(" -k test_full_sweep", "")}]))
+
+
+@pytest.mark.parametrize("job_id", sorted(LONG_CONTINUOUS_JOBS))
+def test_continuous_jobs_scan_the_8h_render_through_the_stream_scanner(job_id):
+    job = load("full.yml")["jobs"][job_id]
+    assert not continuous_scan_problems(job, LONG_CONTINUOUS_JOBS[job_id]), scan_wrapped(job)
+    # The options are unchanged otherwise (Story 5.1).
+    assert not continuous_problems(job, LONG_CONTINUOUS_JOBS[job_id]), scan_wrapped(job)
+
+
+@pytest.mark.parametrize("job_id", LONG_SHARD_JOBS)
+def test_shard_jobs_only_hash(job_id):
+    job = load("full.yml")["jobs"][job_id]
+    assert not shard_scan_problems(job), scan_wrapped(job)
+
+
+def scan_line(rate, *drop, wrap=True, wrapper_rate=None):
+    b = DRIFT["shard_bounds_s"]
+    inner = longrun_line(rate, b[0], b[2], "--no-seek", "--finite-check", "--pipe-out")
+    for option in drop:
+        inner = inner.replace(" " + option, "")
+    if not wrap:
+        return inner
+    return (f"uv run --locked python tools/scan_stream.py --recipe {LONG_FIXTURE} "
+            f"--rate {wrapper_rate or rate} -- {inner}")
+
+
+def test_continuous_and_shard_scan_checks_catch_doctored_jobs():
+    good = synthetic_long_job([scan_line(48000)])
+    assert not continuous_scan_problems(good, 48000)
+    assert not continuous_problems(good, 48000)
+    continued = synthetic_long_job([scan_line(48000).replace(" -- ", " `\n  -- ")])
+    assert not continuous_scan_problems(continued, 48000)
+    # Must fail: no wrapper, either option missing, the wrapper at the other rate.
+    assert continuous_scan_problems(synthetic_long_job([scan_line(48000, wrap=False)]), 48000)
+    assert continuous_scan_problems(synthetic_long_job([scan_line(48000, "--finite-check")]), 48000)
+    assert continuous_scan_problems(synthetic_long_job([scan_line(48000, "--pipe-out")]), 48000)
+    assert continuous_scan_problems(synthetic_long_job([scan_line(48000, wrapper_rate=44100)]), 48000)
+    assert continuous_scan_problems(synthetic_long_job([]), 48000)
+    # Shards only hash.
+    b = DRIFT["shard_bounds_s"]
+    shard = synthetic_long_job([longrun_line(44100, b[0], b[1]), longrun_line(48000, b[0], b[1])])
+    assert not shard_scan_problems(shard)
+    assert shard_scan_problems(synthetic_long_job([longrun_line(44100, b[0], b[1], "--finite-check")]))
+    assert shard_scan_problems(synthetic_long_job([longrun_line(44100, b[0], b[1], "--pipe-out")]))
+    assert shard_scan_problems(synthetic_long_job([scan_line(44100)]))

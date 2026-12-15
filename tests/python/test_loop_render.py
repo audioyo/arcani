@@ -557,18 +557,9 @@ def full(request, tapdump, tmp_path_factory):
     shutil.rmtree(out_dir, ignore_errors=True)
 
 
-def click_chunks(n, length, k):
-    """Chunk starts so that every sample outside the first and last k lies in some chunk's checked part."""
-    step = length - 2 * k
-    starts = list(range(0, max(n - length, 0) + 1, step))
-    if starts[-1] + length < n:
-        starts.append(n - length)
-    return starts
-
-
 def test_click_chunks_cover_every_checked_sample():
     for n, length, k in ((1000, 100, 5), (52_920_000, 882_000, 2205), (57_600_000, 960_000, 2400), (1000, 1000, 5)):
-        starts = click_chunks(n, length, k)
+        starts = tool("clicks").click_chunks(n, length, k)
         covered_to = k
         for s in starts:
             assert s + k <= covered_to, (n, s)
@@ -582,7 +573,7 @@ def test_whole_swell_render_has_no_click_anywhere(full):
     k = int(round(tool("clicks").EXCLUDE_S * fs))
     worst = -math.inf
     failed = []
-    for s in click_chunks(full.frames, length, k):
+    for s in tool("clicks").click_chunks(full.frames, length, k):
         part = full.read(s, length)
         for c, side in ((0, "left"), (1, "right")):
             r = tool("clicks").check(f"clicks {side} from frame {s}", channel(part, c), fs)

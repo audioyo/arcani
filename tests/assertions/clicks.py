@@ -18,6 +18,17 @@ Python-synthesized signals first (tests/python/test_click_tool.py).
   peak is strictly below the row; a NaN or infinite sample fails with note
   "not finite" and measured None.
 
+Story 5.2 scans whole renders in overlapping chunks (docs/signal-spec.md,
+Render scans, Clicks; the scan itself is `assertions.scan`):
+
+- CHUNK_S: 20 s, the chunk length of a whole-render scan.
+- exclude_frames(fs): k = round(EXCLUDE_S * fs), 2205 at 44.1 kHz, 2400 at
+  48 kHz.
+- chunk_frames(fs, frames): min(round(CHUNK_S * fs), frames).
+- click_chunks(n, length, k): chunk starts j * (length - 2k) while they fit,
+  then n - length, so every sample outside the first and last k of n lies in
+  the checked part of some chunk (moved here from the Story 2.7 loop test).
+
 NumPy and the standard library only.
 """
 
@@ -32,6 +43,7 @@ from . import row
 LEVEL_ROW = "click-level"
 HIGHPASS_ROW = "click-highpass"
 EXCLUDE_S = 0.05
+CHUNK_S = 20.0
 # Zero padding past the signal, in seconds, so the filter response of the
 # last samples does not wrap onto the first.
 _PAD_S = 0.1
@@ -84,3 +96,20 @@ def check(name, x, fs) -> dict:
     result["measured"] = measured
     result["result"] = "pass" if measured < level.value else "fail"
     return result
+
+
+def exclude_frames(fs) -> int:
+    return int(round(EXCLUDE_S * fs))
+
+
+def chunk_frames(fs, frames) -> int:
+    return min(int(round(CHUNK_S * fs)), int(frames))
+
+
+def click_chunks(n, length, k):
+    """Chunk starts so that every sample outside the first and last k lies in some chunk's checked part."""
+    step = length - 2 * k
+    starts = list(range(0, max(n - length, 0) + 1, step))
+    if starts[-1] + length < n:
+        starts.append(n - length)
+    return starts

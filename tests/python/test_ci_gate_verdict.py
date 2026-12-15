@@ -26,7 +26,8 @@ Contract with tools/ci_verdict.py:
   macos-arm64, android-build, android-arm64, contract-mustfail, hash-compare,
   and (Story 5.1) the long-run jobs long-<platform>-1 and long-<platform>-2
   for windows-x64, windows-arm64, macos-arm64, and android-arm64, and
-  long-continuous-44k and long-continuous-48k. The gate's outputs carry
+  long-continuous-44k and long-continuous-48k, and (Story 5.2) the render
+  scan job scan-full-windows-x64. The gate's outputs carry
   `run` ("true" or "false") and `reason`.
 - Pass (exit 0) when gate is success, its run output is `true`, and every
   other required job is `success`.
@@ -53,7 +54,7 @@ OLD = "b" * 40
 LONG_JOBS = [f"long-{p}-{i}" for p in ("windows-x64", "windows-arm64", "macos-arm64", "android-arm64")
              for i in (1, 2)] + ["long-continuous-44k", "long-continuous-48k"]
 REQUIRED = ["gate", "windows-x64", "windows-arm64", "macos-arm64", "android-build",
-            "android-arm64", "contract-mustfail", "hash-compare"] + LONG_JOBS
+            "android-arm64", "contract-mustfail", "hash-compare"] + LONG_JOBS + ["scan-full-windows-x64"]
 SKIP_REASON = f"skipped: main unchanged since run 111 ({MAIN})"
 
 
@@ -305,3 +306,19 @@ def test_a_missing_long_job_fails_the_verdict(tmp_path, job):
     code, out = verdict(tmp_path, needs(drop=(job,)))
     assert code == 1, out
     assert_one_line_names(out, job, "missing")
+
+
+# ------------------------------------------------ render scans (Story 5.2)
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
+def test_a_failed_scan_job_fails_the_verdict(tmp_path, result):
+    code, out = verdict(tmp_path, needs({"scan-full-windows-x64": result}))
+    assert code == 1, out
+    assert_one_line_names(out, "scan-full-windows-x64", result)
+
+
+def test_a_missing_scan_job_fails_the_verdict(tmp_path):
+    code, out = verdict(tmp_path, needs(drop=("scan-full-windows-x64",)))
+    assert code == 1, out
+    assert_one_line_names(out, "scan-full-windows-x64", "missing")

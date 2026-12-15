@@ -4,6 +4,7 @@
 // Usage: arcani-tapdump RECIPE RATE OUT_DIR [EXTRA_FRAMES]
 //        arcani-tapdump RECIPE RATE OUT_DIR --window START FRAMES
 //        arcani-tapdump RECIPE RATE OUT_DIR --output-only [FRAMES]
+//        arcani-tapdump RECIPE RATE - --stream [FRAMES] [--doctor-nonfinite STREAM FRAME]
 //
 // Compiles the recipe file RECIPE in measure mode at sample rate RATE (decimal
 // digits; the engine refuses any rate but 44100 and 48000), then renders the
@@ -77,17 +78,46 @@
 //   final mode, so the master tap and the output carry the stored gain.
 //   Every form is otherwise unchanged.
 //
+// Story 5.2 adds a streamed mode with a finite check (docs/signal-spec.md,
+// Render scans, Finite check; tests/scan/finite.hpp):
+//
+// --stream [FRAMES] (OUT_DIR must be "-"): frames [0, T) (T = FRAMES, the
+//   session's N by default; past N every sample is +0.0) in arc_render calls
+//   of kChunkFrames frames with every tap. The output goes to stdout as
+//   little-endian binary64, interleaved, in binary mode: the bytes of
+//   out.f64 of --output-only T. After each call the output and the eleven
+//   taps are checked for NaN and infinity; the first invalid sample (lowest
+//   frame; then out, theta, gamma, bus, join, master, theta_gained,
+//   gamma_gained, binaural, binaural_gained, master_gained, limiter_gain;
+//   left before right) stops the render with the stderr line
+//   "arcani-tapdump: invalid sample: stream=NAME frame=F channel=left|right
+//   value=nan|inf|-inf" and exit 4, and that call's output is not written.
+//   On success prints "arcani-tapdump: frames N total T" on stderr (stdout
+//   carries the samples only) and exits 0.
+// --doctor-nonfinite STREAM FRAME (test only, after --stream [FRAMES]): sets
+//   the left-channel sample of STREAM (out or a tap name above) at session
+//   frame FRAME to a quiet NaN before the check, so a test can prove the
+//   check fails. An unknown STREAM or a bad FRAME is a usage error.
+//
 // A rejection prints the rejected line, with " detail=<detail>" appended
 // when the error's detail is not empty (the spacing rule).
 
 #include <arcani/arcani.h>
 
+#include "scan/finite.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace {
 
@@ -97,6 +127,7 @@ const char* const kUsage =
     "usage: arcani-tapdump RECIPE RATE OUT_DIR [EXTRA_FRAMES]\n"
     "       arcani-tapdump RECIPE RATE OUT_DIR --window START FRAMES\n"
     "       arcani-tapdump RECIPE RATE OUT_DIR --output-only [FRAMES]\n"
+    "       arcani-tapdump RECIPE RATE - --stream [FRAMES] [--doctor-nonfinite STREAM FRAME]\n"
     "       arcani-tapdump RECIPE RATE OUT_DIR --components [--mute left|right]\n"
     "       arcani-tapdump RECIPE RATE OUT_DIR --spacing [--mute left|right]\n"
     "       (any form above) --final: compile in final mode\n";
@@ -159,15 +190,16 @@ bool write_f64(const std::string& path, const std::vector<double>& samples) {
   return written && closed;
 }
 
-enum class Mode { Whole, Window, OutputOnly, Components, Spacing };
+enum class Mode { Whole, Window, OutputOnly, Components, Spacing, Stream };
 
 struct Args {
   Mode mode = Mode::Whole;
   std::uint64_t rate = 0;
   std::uint64_t extra = 0;   // Whole: frames past the session end
   std::uint64_t start = 0;   // Window: the seek frame
-  std::uint64_t frames = 0;  // Window: the frames rendered; OutputOnly: the frame limit
-  bool limited = false;      // OutputOnly: FRAMES given (Story 4.5)
+  std::uint64_t frames = 0;  // Window: the frames rendered; OutputOnly, Stream: the frame limit
+  bool limited = false;      // OutputOnly, Stream: FRAMES given (Story 4.5, 5.2)
+  arcani::scan::Doctor doctor;  // Stream: the test-only doctor (Story 5.2)
   arc_mute_ear mute = ARC_MUTE_NONE;  // Components: the muted binaural ear
   bool final_mode = false;            // Story 4.2: --final last
 };
@@ -182,6 +214,25 @@ bool parse_args(int argc, char** argv, Args& a) {
   }
   if (argc == 4) {
     return true;
+  }
+  if (std::strcmp(argv[4], "--stream") == 0) {
+    if (std::strcmp(argv[3], "-") != 0) {
+      return false;
+    }
+    a.mode = Mode::Stream;
+    int i = 5;
+    if (i < argc && std::strcmp(argv[i], "--doctor-nonfinite") != 0) {
+      if (!parse_u64(argv[i], a.frames)) {
+        return false;
+      }
+      a.limited = true;
+      ++i;
+    }
+    if (i == argc) {
+      return true;
+    }
+    return i + 3 == argc && std::strcmp(argv[i], "--doctor-nonfinite") == 0 &&
+           a.doctor.parse(argv[i + 1], argv[i + 2]);
   }
   if (std::strcmp(argv[4], "--components") == 0 || std::strcmp(argv[4], "--spacing") == 0) {
     a.mode = std::strcmp(argv[4], "--spacing") == 0 ? Mode::Spacing : Mode::Components;
@@ -363,6 +414,45 @@ int dump_output(arc_renderer* renderer, std::uint64_t frames, const std::string&
   return 0;
 }
 
+// Streams frames [0, frames) of the output to stdout with every tap and the
+// finite check (Story 5.2). Returns 0, 1 (render or write failure), or 4 (an
+// invalid sample).
+int stream_output(arc_renderer* renderer, std::uint64_t frames, const arcani::scan::Doctor& doctor,
+                  arc_error& error) {
+#ifdef _WIN32
+  if (_setmode(_fileno(stdout), _O_BINARY) == -1) {
+    std::fprintf(stderr, "arcani-tapdump: cannot set stdout to binary mode\n");
+    return 1;
+  }
+#endif
+  std::vector<double> samples(2 * kChunkFrames);
+  arcani::scan::TapBuffers taps(kChunkFrames);
+  for (std::uint64_t done = 0; done < frames;) {
+    const std::uint64_t left = frames - done;
+    const std::size_t n = left < kChunkFrames ? static_cast<std::size_t>(left) : kChunkFrames;
+    if (arc_render(renderer, samples.data(), n, taps.taps(), &error) != ARC_OK) {
+      std::fprintf(stderr, "arcani-tapdump: render failed: %s\n", error.rule);
+      return 1;
+    }
+    doctor.apply(done, n, samples.data(), taps);
+    if (const std::optional<arcani::scan::Invalid> bad = arcani::scan::first_invalid(done, n, samples.data(), taps)) {
+      std::fflush(stdout);
+      std::fprintf(stderr, "arcani-tapdump: invalid sample: %s\n", arcani::scan::describe(*bad).c_str());
+      return 4;
+    }
+    if (!append_f64(stdout, samples.data(), 2 * n)) {
+      std::fprintf(stderr, "arcani-tapdump: cannot write stdout\n");
+      return 1;
+    }
+    done += n;
+  }
+  if (std::fflush(stdout) != 0) {
+    std::fprintf(stderr, "arcani-tapdump: cannot write stdout\n");
+    return 1;
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -408,7 +498,7 @@ int main(int argc, char** argv) {
   const std::uint64_t frames = arc_plan_frame_count(plan);
   std::uint64_t total = frames;  // OutputOnly
   bool wrapped = false;
-  if (args.mode == Mode::OutputOnly && args.limited) {
+  if ((args.mode == Mode::OutputOnly || args.mode == Mode::Stream) && args.limited) {
     total = args.frames;
   } else if (args.mode == Mode::Whole) {
     total = frames + args.extra;
@@ -432,6 +522,8 @@ int main(int argc, char** argv) {
   int status = 0;
   if (args.mode == Mode::OutputOnly) {
     status = dump_output(renderer, total, out_dir, error);
+  } else if (args.mode == Mode::Stream) {
+    status = stream_output(renderer, total, args.doctor, error);
   } else {
     if (args.mode == Mode::Window && arc_seek(renderer, args.start, &error) != ARC_OK) {
       std::fprintf(stderr, "arcani-tapdump: seek failed: %s\n", error.rule);
@@ -446,7 +538,10 @@ int main(int argc, char** argv) {
   if (status != 0) {
     return status;
   }
-  if (args.mode == Mode::Window) {
+  if (args.mode == Mode::Stream) {
+    std::fprintf(stderr, "arcani-tapdump: frames %llu total %llu\n", static_cast<unsigned long long>(frames),
+                 static_cast<unsigned long long>(total));
+  } else if (args.mode == Mode::Window) {
     std::printf("arcani-tapdump: frames %llu start %llu total %llu\n", static_cast<unsigned long long>(frames),
                 static_cast<unsigned long long>(args.start), static_cast<unsigned long long>(total));
   } else {

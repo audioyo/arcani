@@ -26,8 +26,8 @@ block-sizes	1 64 512 4096 997	frames per call	Block-size invariance	thresholds-a
 block-size-invariance	0	differing bytes	Block-size invariance	thresholds-and-ranges.md, Test thresholds; AD-10	
 click-level	-60	dBFS	Clicks	thresholds-and-ranges.md, Test thresholds; Plan Test thresholds	
 click-highpass	8	kHz	Clicks	thresholds-and-ranges.md, Test thresholds; Plan Test thresholds	
-dropout-length	1	ms	Dropouts	thresholds-and-ranges.md, Test thresholds; design log 2026-10-27 (i)	5-2-clicks-dropouts-nan-and-infinite-values
-invalid-samples	0	NaN or infinite samples	NaN or infinite values	thresholds-and-ranges.md, Test thresholds; FR-13	5-2-clicks-dropouts-nan-and-infinite-values
+dropout-length	1	ms	Dropouts	thresholds-and-ranges.md, Test thresholds; design log 2026-10-27 (i)	
+invalid-samples	0	NaN or infinite samples	NaN or infinite values	thresholds-and-ranges.md, Test thresholds; FR-13	
 gain-ramp-min	10	ms	Gain ramps	thresholds-and-ranges.md, Test thresholds; Plan Test thresholds; FR-5	
 limiter-idle	0	samples with gain reduction	Limiter idle	thresholds-and-ranges.md, Test thresholds; AD-4; design log 2026-10-27 (k), 2026-10-28 (p)	
 loudness-tolerance	1	LU	Loudness	thresholds-and-ranges.md, Test thresholds; Plan Test thresholds; FR-5	
