@@ -693,9 +693,9 @@ var EPICS = [
       ["x","Shards joined are byte-identical to one render and fit the wall-time budget"],
       ["x","Reference matches windows at start, hour four, hour eight"]
     ] },
-  { id:"5.2", title:"Clicks, dropouts, NaN and infinite values", status:"backlog",
+  { id:"5.2", title:"Clicks, dropouts, NaN and infinite values", status:"in-progress",
     plain:"Every render scanned end to end for clicks, dropouts, and invalid samples.",
-    steps:S7(), acs:[
+    steps:[true,false,false,false,false,false,false], acs:[
       [" ","Click scan covers the whole render; single-sample step must-fail fails"],
       [" ","Dropout tool calibrated; 1 ms zero run passes, one sample longer fails; silent stretches exempt"],
       [" ","Any NaN or infinite value fails (must-fails for each)"]
@@ -772,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-14","6a3c051","5.2","Spec approved by Audio (spec-5-2-clicks-dropouts-nan-and-infinite-values.md): one scan for clicks, dropouts and NaN or infinite values on every render; fast tier scans each recipe's first 60 s, new full job scan-full-windows-x64 scans full length; designed silences exempt from the dropout check (Audio, option A)"],
   ["2026-12-14","69b0ee9","5.1","PR #28 merged into main by Audio on the green 9931753 run (the e3ad510 guidebook-only rerun was cancelled); sprint-status.yaml 5.1 done; Epic 4 retro actions 1, 3, 4 done; deferred-work rows for 8 h sharding and store step 8 closed; next: Story 5.2"],
   ["2026-12-14","9931753","5.1","PR #28 CI green (full 49456549261, fast 49456543072): long-job budgets set from the first PR run (full 49447075920, macOS re-run once for runner capacity) to 10 min each, timeouts 20 (design log (jjj)); slowest long job 6.1 of 10 min; hash-compare: 18 manifests, shards equal the continuous render on 4 platforms at both rates; drift-8h pins match; full windows-arm64 21.4 of 40, no split; story stays in review until merge"],
   ["2026-12-03","cd040b6","5.1","Code review 2 done (four reviewers, 23 findings: 3 patched, 1 decision, 2 deferred, 17 rejected with evidence): gamma rate in the hour-eight windows covered by the reference match and coupling timing, accepted by Audio (design log (iii)); drift-8h pin note and vector spec text fixed; story stays in review until the PR run sets the budgets"],
