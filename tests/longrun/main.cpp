@@ -5,7 +5,8 @@
 //
 //   arcani-longrun RECIPE --rate 44100|48000 --start-s S --end-s E
 //                  [--segment-s G] [--no-seek] [--platform NAME] [--job NAME]
-//                  [--manifest FILE]
+//                  [--manifest FILE] [--finite-check] [--pipe-out]
+//                  [--doctor-nonfinite STREAM FRAME]
 //
 // Compiles RECIPE in measure mode at the rate through the public C API. The
 // range is frames [start, end), start = seconds_to_samples(S, fs) and end =
@@ -28,14 +29,31 @@
 // With --manifest it also writes those values as JSON (tools/hash_compare.py
 // --longrun reads them).
 //
+// Story 5.2 (docs/signal-spec.md, Render scans; tests/scan/finite.hpp):
+//
+// --finite-check: requests every tap with every block and checks the output
+//   and the eleven taps for NaN and infinity. The first invalid sample
+//   (lowest frame; then out, theta, gamma, bus, join, master, theta_gained,
+//   gamma_gained, binaural, binaural_gained, master_gained, limiter_gain;
+//   left before right) stops the render with the stderr line
+//   "invalid sample: stream=NAME frame=F channel=left|right
+//   value=nan|inf|-inf", exit 4, and no manifest. The hashes do not change.
+// --pipe-out: writes the binary64 output to stdout (little-endian,
+//   interleaved, frame order) for a stream scanner (tools/scan_stream.py);
+//   every text line above then goes to stderr instead.
+// --doctor-nonfinite STREAM FRAME (test only, needs --finite-check): sets
+//   the left-channel sample of STREAM (out or a tap name above) at session
+//   frame FRAME to a quiet NaN before the check.
+//
 // Exit codes: 0 rendered; 1 the engine rejected the recipe; 2 usage; 3 file
-// or internal error.
+// or internal error; 4 an invalid sample (--finite-check).
 
 #include <arcani/arcani.h>
 
 #include "block_render.hpp"
 #include "preview.hpp"
 #include "report.hpp"
+#include "scan/finite.hpp"
 #include "sha256_stream.hpp"
 #include "wav.hpp"
 
@@ -54,6 +72,11 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 namespace {
 
 namespace cli = arcani::cli;
@@ -62,10 +85,12 @@ constexpr int kExitOk = 0;
 constexpr int kExitRejected = 1;
 constexpr int kExitUsage = 2;
 constexpr int kExitFile = 3;
+constexpr int kExitInvalid = 4;
 
 const char* const kUsage =
     "usage: arcani-longrun RECIPE --rate 44100|48000 --start-s S --end-s E [--segment-s G] [--no-seek]\n"
-    "                      [--platform NAME] [--job NAME] [--manifest FILE]\n";
+    "                      [--platform NAME] [--job NAME] [--manifest FILE] [--finite-check] [--pipe-out]\n"
+    "                      [--doctor-nonfinite STREAM FRAME]\n";
 
 int usage(const char* why) {
   if (why != nullptr) {
@@ -85,6 +110,9 @@ struct Args {
   std::string platform;
   std::string job;
   std::string manifest;
+  bool finite_check = false;    // Story 5.2
+  bool pipe_out = false;        // Story 5.2
+  arcani::scan::Doctor doctor;  // Story 5.2, test only
 };
 
 std::optional<double> parse_seconds(const std::string& text) {
@@ -113,6 +141,21 @@ std::optional<Args> parse_args(int argc, char** argv) {
         return std::nullopt;
       }
       a.seek = false;
+      continue;
+    }
+    if (flag == "--finite-check" || flag == "--pipe-out") {
+      bool& on = flag == "--finite-check" ? a.finite_check : a.pipe_out;
+      if (on) {
+        return std::nullopt;
+      }
+      on = true;
+      continue;
+    }
+    if (flag == "--doctor-nonfinite") {
+      if (a.doctor.active || i + 2 >= argc || !a.doctor.parse(argv[i + 1], argv[i + 2])) {
+        return std::nullopt;
+      }
+      i += 2;
       continue;
     }
     if (i + 1 >= argc) {
@@ -155,6 +198,9 @@ std::optional<Args> parse_args(int argc, char** argv) {
     }
   }
   if (a.rate == 0 || !a.start_s || !a.end_s) {
+    return std::nullopt;
+  }
+  if (a.doctor.active && !a.finite_check) {
     return std::nullopt;
   }
   return a;
@@ -266,6 +312,24 @@ class Stream {
   std::vector<std::uint8_t> scratch_;
   std::vector<std::pair<std::uint64_t, std::string>> segments_;
 };
+
+// Writes samples to f as little-endian binary64 (Story 5.2, --pipe-out).
+bool write_f64(std::FILE* f, std::span<const double> samples) {
+  if constexpr (std::endian::native == std::endian::little) {
+    return std::fwrite(samples.data(), sizeof(double), samples.size(), f) == samples.size();
+  } else {
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(samples.size() * 8);
+    for (double s : samples) {
+      std::uint64_t bits = 0;
+      std::memcpy(&bits, &s, sizeof bits);
+      for (int b = 0; b < 8; ++b) {
+        bytes.push_back(static_cast<std::uint8_t>(bits >> (8 * b)));
+      }
+    }
+    return std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+  }
+}
 
 std::string json_string(const std::string& s) {
   std::string out = "\"";
@@ -382,10 +446,41 @@ int run(const Args& args) {
   if (args.seek) {
     pass.seek_to = start;
   }
+  // Story 5.2: with --finite-check every tap rides on the limiter tap set of
+  // the one block loop (its arc_taps points at all eleven buffers here, so
+  // Block::limiter_input and limiter_gain are not read).
+  cli::LimiterTaps all_taps;
+  arcani::scan::TapBuffers tap_buffers(cli::kBlockFrames);
+  if (args.finite_check) {
+    tap_buffers.attach(all_taps.taps);
+    pass.limiter = &all_taps;
+  }
+  std::optional<arcani::scan::Invalid> invalid;
+  bool pipe_failed = false;
+  std::FILE* text_out = args.pipe_out ? stderr : stdout;
+  if (args.pipe_out) {
+#ifdef _WIN32
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {
+      std::fprintf(stderr, "error: cannot set stdout to binary mode\n");
+      return kExitFile;
+    }
+#endif
+  }
   const auto t0 = std::chrono::steady_clock::now();
   const cli::RenderStatus rendered = cli::render_blocks(
       renderer, start, end - start, buffer, pass,
       [&](const cli::Block& block) {
+        if (args.finite_check) {
+          args.doctor.apply(block.first, block.frames, block.out.data(), tap_buffers);
+          invalid = arcani::scan::first_invalid(block.first, block.frames, block.out.data(), tap_buffers);
+          if (invalid) {
+            return false;
+          }
+        }
+        if (args.pipe_out && !write_f64(stdout, block.out)) {
+          pipe_failed = true;
+          return false;
+        }
         std::memcpy(chunks[filling].data() + 2 * filled, block.out.data(), block.out.size() * sizeof(double));
         filled += block.frames;
         if (filled == kChunkFrames) {
@@ -399,6 +494,17 @@ int run(const Args& args) {
   }
   join();
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  if (args.pipe_out && std::fflush(stdout) != 0) {
+    pipe_failed = true;
+  }
+  if (invalid) {
+    std::fprintf(stderr, "invalid sample: %s\n", arcani::scan::describe(*invalid).c_str());
+    return kExitInvalid;
+  }
+  if (pipe_failed) {
+    std::fprintf(stderr, "error: cannot write the output to stdout\n");
+    return kExitFile;
+  }
   if (rendered != cli::RenderStatus::ok) {
     std::fprintf(stderr, "error: %s\n", cli::render_failure(rendered, error).c_str());
     return kExitFile;
@@ -423,15 +529,15 @@ int run(const Args& args) {
   range.pcm24 = pcm24.whole();
 
   for (const Digest& d : segments) {
-    std::printf("segment %llu %llu %llu %s %s\n", static_cast<unsigned long long>(d.index),
+    std::fprintf(text_out, "segment %llu %llu %llu %s %s\n", static_cast<unsigned long long>(d.index),
                 static_cast<unsigned long long>(d.start), static_cast<unsigned long long>(d.frames), d.f64.c_str(),
                 d.pcm24.c_str());
   }
-  std::printf("range %llu %llu %s %s\n", static_cast<unsigned long long>(range.start),
+  std::fprintf(text_out, "range %llu %llu %s %s\n", static_cast<unsigned long long>(range.start),
               static_cast<unsigned long long>(range.frames), range.f64.c_str(), range.pcm24.c_str());
   const double audio_s = static_cast<double>(range.frames) / static_cast<double>(args.rate);
   const double speed = seconds > 0.0 ? audio_s / seconds : 0.0;
-  std::printf("arcani-longrun: rate %u frames %llu seconds %s times_real_time %s seek %s\n", args.rate,
+  std::fprintf(text_out, "arcani-longrun: rate %u frames %llu seconds %s times_real_time %s seek %s\n", args.rate,
               static_cast<unsigned long long>(range.frames), cli::json_number(seconds).c_str(),
               cli::json_number(speed).c_str(), args.seek ? "yes" : "no");
 

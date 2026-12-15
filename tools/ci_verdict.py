@@ -42,6 +42,8 @@ REQUIRED_JOBS = [
     "long-android-arm64-2",
     "long-continuous-44k",
     "long-continuous-48k",
+    # Story 5.2: the full-length render scans (docs/signal-spec.md, Render scans).
+    "scan-full-windows-x64",
 ]
 
 

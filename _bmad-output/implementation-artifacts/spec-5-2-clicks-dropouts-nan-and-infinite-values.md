@@ -82,13 +82,13 @@ Decisions (planning, 2026-12-14; Audio can overrule any of them at approval):
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md` -- Render scans passage, dropout `N` and exempt-frame vectors, decisions -- spec before code.
-- [ ] Failing tests (QA agent, tests-only commit) -- tool calibration, fast sweep, full-tier option, stream scanner, C++ finite check and doctor option, 8 h fixture has no exempt frames, CI structure for the new job -- tests first.
-- [ ] `tests/assertions/clicks.py`, new `tests/assertions/dropouts.py`, `invalid.py`, `scan.py` -- tools and chunked stream scanner -- one scan for every sweep.
-- [ ] `tests/tapdump/main.cpp`, `tests/longrun/main.cpp`, shared `tests/scan/finite.hpp` -- pipe output, finite check, doctor option.
-- [ ] `tests/python/conftest.py`, `tests/python/test_render_scan.py` -- `--scan-tier` option and the sweep.
-- [ ] `.github/workflows/full.yml`, `tools/ci_verdict.py`, `ci/wall_time_budget.json` -- `scan-full-windows-x64` and the continuous-job scan.
-- [ ] `tests/tables/thresholds.tsv` -- clear both pending fields.
+- [x] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md` -- Render scans passage, dropout `N` and exempt-frame vectors, decisions -- spec before code.
+- [x] Failing tests (QA agent, tests-only commit) -- tool calibration, fast sweep, full-tier option, stream scanner, C++ finite check and doctor option, 8 h fixture has no exempt frames, CI structure for the new job -- tests first.
+- [x] `tests/assertions/clicks.py`, new `tests/assertions/dropouts.py`, `invalid.py`, `scan.py` -- tools and chunked stream scanner -- one scan for every sweep.
+- [x] `tests/tapdump/main.cpp`, `tests/longrun/main.cpp`, shared `tests/scan/finite.hpp` -- pipe output, finite check, doctor option.
+- [x] `tests/python/conftest.py`, `tests/python/test_render_scan.py` -- `--scan-tier` option and the sweep.
+- [x] `.github/workflows/full.yml`, `tools/ci_verdict.py`, `ci/wall_time_budget.json` -- `scan-full-windows-x64` and the continuous-job scan.
+- [x] `tests/tables/thresholds.tsv` -- clear both pending fields.
 - [ ] After the PR run: set budgets and log timings in the design log.
 
 **Acceptance Criteria:**
@@ -96,6 +96,12 @@ Decisions (planning, 2026-12-14; Audio can overrule any of them at approval):
 - Given a PR into main, when the full tier runs, then every recipe is scanned at full length at both rates, the 8 h fixture is scanned in both continuous jobs, every job is within budget, and a doctored scan fails the verdict.
 
 ## Implementation Notes
+
+- **On-off at 100 percent (I/O matrix row "Theta on-off at 100 percent"):** `theta-smoothed-on-off-1hz.json` and the other three on-off fixtures are at 75 percent depth, where the theta level never reaches 0, so they pass trivially. The off-share exemption is proved on harness copies with `am_depth_percent` set to 100, written to the test's temporary folder (no new fixture, no starter); the swell copy keeps its gamma layer, so it has no exempt frame. Vectors cover the 1 Hz and 6 Hz copies.
+- **Fade with a carrier zero adjoining the silence:** no real render puts an engine zero right before the end of a fade (the engine gain at `n1 - 1` is about 2.8e-8, not 0). The test renders `gain-master-fade.json` across the fade end and doctors in the harness one 0.0 at `n1 - 1`, then `N` zeros ending at `n1` (pass) and `N + 1` (fail).
+- **Longrun all taps:** `arcani-longrun --finite-check` rides every tap on the limiter tap set of the one block loop (`cli::LimiterTaps::taps` pointed at `tests/scan/finite.hpp` buffers), so `cli/` is unchanged.
+- **Exit code 4** is an invalid sample in both C++ tools.
+- **QA test fix:** `scan_wrapped` in `test_ci_workflows.py` counted the `--target arcani-longrun` build step as a render; it now skips a step that only builds the target.
 
 ## Spec Change Log
 

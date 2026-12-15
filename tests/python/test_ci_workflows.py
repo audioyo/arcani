@@ -834,7 +834,9 @@ def scan_job_problems(job):
 
 
 def scan_wrapped(job):
-    return [joined(r) for r in runs(job) if "arcani-longrun" in r]
+    """Run steps that start arcani-longrun (a step that only builds the target is not a render)."""
+    return [joined(r) for r in runs(job)
+            if "arcani-longrun" in r and "arcani-longrun" in r.replace("--target arcani-longrun", "")]
 
 
 def continuous_scan_problems(job, rate):
