@@ -27,7 +27,8 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Gamma carrier range, theta carrier, levels | 200 to 500 Hz; 450 Hz; tones -36, master -16 LUFS-I | engineering defaults | 2026-10-27 (g) |
 | v0.1 provisional ranges | theta rate 1 to 6 Hz; theta carrier 100 to 500 Hz; depth 0 to 100 percent; burst 50 ms fixed | provisional | 2026-10-27 (h) |
 | Spectral component threshold (spacing rule) | within 40 dB of the layer's strongest line | provisional (placeholder) | 2026-10-27 (i) |
-| Dropout threshold | more than 1 ms of all-zero samples where signal is expected | provisional | 2026-10-27 (i) |
+| Dropout threshold | more than 1 ms of consecutive zero samples in an output channel (more than 44 at 44.1 kHz, 48 at 48 kHz); designed silences exempt (a gain held at 0, the theta on-off off share at 100 percent depth) | provisional | 2026-10-27 (i); 2026-12-15 (kkk) |
+| Render scans | every render in both tiers: clicks over the whole render in overlapping 20 s chunks, dropouts, and NaN or infinite values in the output and every tap; fast tier the first 60.05 s of every recipe, full tier full length (job `scan-full-windows-x64`) and the 8 h fixture in the continuous long jobs | engineering default | 2026-12-15 (kkk) |
 | Determinism scope | bit-exact across PC, Android, and iOS for the whole engine (S0.2: byte-identical on all four platforms); fallback to -100 dBFS only per cited (platform, component) entry whose cause lies outside the AD-9 rules, with a rule-4 review | locked | 2026-10-27 (j); 2026-11-04 (ee), supersedes (j) on the AD-9 wording |
 | Sample rates | Core renders natively at 44.1 and 48 kHz, never resampled; stems use an engine-owned deterministic resampler | proposed | 2026-10-27 (j) |
 | WAV output dither | none in v0.1 (24-bit rounding) | engineering default | 2026-10-27 (j) |
@@ -90,6 +91,19 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-15 (kkk): Render scans: clicks over the whole render, dropouts with designed silences exempt, NaN and infinite values (S5.2)
+
+- **What changes:** `docs/signal-spec.md`, Render scans, writes one scan for every engine render in a sweep: the click tool of entry (ll) unchanged, run over the whole render in overlapping chunks (`L = min(20 s, F)`, step `L - 2k`, `k = seconds_to_samples(0.05, fs)`), so every sample from 50 ms to the last 50 ms is checked; dropouts; and NaN or infinite values in the binary64 output and all eleven taps. No engine formula, sample, hash pin, or product `arcani-render` change. Two vector tables (72 in all).
+- **Dropout rule (decision 2):** row `dropout-length` (1 ms, value unchanged) becomes `N_drop = seconds_to_samples(1.0 / 1000.0, fs)`: 44 samples at 44.1 kHz (0.998 ms; 45 is 1.020 ms) and 48 at 48 kHz. A run of more than `N_drop` consecutive non-exempt zeros (`x == 0.0`, either sign) in one output channel fails; a run of `N_drop` passes. Entry (i) said "where signal is expected"; this entry makes that exact.
+- **Exempt frames (decision 9, Audio, 2026-12-14, option A):** a frame of an ear is exempt when every layer reaching that ear has an ideal level of exactly 0: an absent layer, a gain schedule zero frame (Gain ramps, Silent theta reference), or the theta on-off off share (`m >= H`) at 100 percent depth; a master gain zero frame makes both ears exempt. Gamma bursts are not a silence (the gamma carrier always plays, entries (o) and (qq)). The 8 h fixture has no exempt frame (vector table).
+- **Invalid samples (decisions 5 and 11):** row `invalid-samples` (0, value unchanged): any NaN or infinity in the output or any tap fails, reported first by stream and frame; clicks and dropouts of that render are `not checked: invalid samples`. The 24-bit writer still turns NaN into 0 (entry (ii)); the scan catches it before. A streaming finite check in a harness header (`tests/scan/finite.hpp`) runs in `arcani-tapdump --stream` and `arcani-longrun --finite-check`, with a test-only `--doctor-nonfinite STREAM FRAME`.
+- **Tiers (decisions 3, 4, 6):** fast tier `tests/python/test_render_scan.py` in every pytest job: every compile-accepted recipe under `recipes/`, the first `min(N, 60.05 s)` at both rates with every tap. Full tier: new job `scan-full-windows-x64` runs the module with `--scan-tier full`, every recipe but the 8 h fixture at full length, both rates, the output streamed over a pipe (no full-length file); `long-continuous-44k` and `long-continuous-48k` pipe the 8 h output to the Python stream scanner, hashes unchanged. One platform is enough: the hash compare already proves the output byte-identical across the AD-9 matrix. Planning estimate about 27 h of audio per full run, 10 to 15 min of job time, $0 billed (public repo); budgets are set from the PR run with a follow-up entry.
+- **Rows:** `dropout-length` and `invalid-samples`: `pending` cleared, values unchanged. No threshold changes.
+- **Harness note:** no recipe fixture has the theta on-off shape at 100 percent depth (the four on-off fixtures are at 75 percent, where the theta level never reaches 0). The off-share exemption is proved on harness copies of the four with `am_depth_percent` set to 100, written to a temporary folder; no fixture is added and no starter is written.
+- **Source:** Story 5.2 spec, decisions 1 to 11; entries (i), (ii), (ll), (qq), (eee), (hhh).
+- **Decided by:** Audio, 2026-12-14 (spec approval, decision 9 option A).
+- **Status:** engineering default.
 
 ### 2026-12-14 (jjj): Long-job budgets from the PR run, windows-arm64 left whole, drift probe pins confirmed (S5.1)
 

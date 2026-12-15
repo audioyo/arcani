@@ -1,5 +1,5 @@
 {
-  "spec": "docs/signal-spec.md (sections core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer, rate curve (the beat rate, Story 2.5; the theta and gamma rates, Story 2.6), loop (Story 2.7), components (Story 3.1), spacing (Story 3.2), preview (Story 3.3), gain ramps (Story 4.4), limiter (Story 4.5), loudness (Story 4.1), loudness gain (Story 4.2), true peak (Story 4.3), drift (Story 5.1), and 24-bit rounding)",
+  "spec": "docs/signal-spec.md (sections core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer, rate curve (the beat rate, Story 2.5; the theta and gamma rates, Story 2.6), loop (Story 2.7), components (Story 3.1), spacing (Story 3.2), preview (Story 3.3), gain ramps (Story 4.4), limiter (Story 4.5), loudness (Story 4.1), loudness gain (Story 4.2), true peak (Story 4.3), drift (Story 5.1), render scans (Story 5.2), and 24-bit rounding)",
   "generator": "tools/signal_spec_vectors.py",
   "cycle": "18446744073709551616",
   "sine_coefficients": [
@@ -66157,6 +66157,1684 @@
       "worst_signal": "binaural left carrier",
       "timing_s": "6.93889e-17",
       "timing_exact": "5/72057594037927936"
+    }
+  ],
+  "scan_constants": {
+    "rows": {
+      "click_level": "click-level",
+      "click_highpass": "click-highpass",
+      "dropout": "dropout-length",
+      "invalid": "invalid-samples"
+    },
+    "exclude_s": "0.05",
+    "chunk_s": "20.0",
+    "fast_s": "60.05",
+    "dropout_ms": "1.0",
+    "streams": [
+      "output",
+      "theta",
+      "gamma",
+      "bus",
+      "join",
+      "master",
+      "theta_gained",
+      "gamma_gained",
+      "binaural",
+      "binaural_gained",
+      "master_gained",
+      "limiter_gain"
+    ],
+    "exempt_cases": [
+      {
+        "fixture": "gain-master-fade.json",
+        "theta_depth": "as written"
+      },
+      {
+        "fixture": "gain-ramp-in-loop.json",
+        "theta_depth": "as written"
+      },
+      {
+        "fixture": "gain-layer-ramp-10min.json",
+        "theta_depth": "as written"
+      },
+      {
+        "fixture": "gain-end-fade-loop.json",
+        "theta_depth": "as written"
+      },
+      {
+        "fixture": "minimal-no-layers.json",
+        "theta_depth": "as written"
+      },
+      {
+        "fixture": "drift-8h-all-layers.json",
+        "theta_depth": "as written"
+      },
+      {
+        "fixture": "theta-smoothed-on-off-1hz.json",
+        "theta_depth": "100"
+      },
+      {
+        "fixture": "theta-smoothed-on-off-6hz.json",
+        "theta_depth": "100"
+      }
+    ]
+  },
+  "scan_rates": [
+    {
+      "fs": 44100,
+      "exclude_frames": "2205",
+      "chunk_frames": "882000",
+      "chunk_step": "877590",
+      "fast_frames": "2648205",
+      "dropout_frames": "44",
+      "dropout_ms": "0.998",
+      "over_frames": "45",
+      "over_ms": "1.020"
+    },
+    {
+      "fs": 48000,
+      "exclude_frames": "2400",
+      "chunk_frames": "960000",
+      "chunk_step": "955200",
+      "fast_frames": "2882400",
+      "dropout_frames": "48",
+      "dropout_ms": "1.000",
+      "over_frames": "49",
+      "over_ms": "1.021"
+    }
+  ],
+  "scan_exempt": [
+    {
+      "fixture": "gain-master-fade.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "21168000",
+      "ear": "left",
+      "interval_count": 1,
+      "exempt_frames": "2646000",
+      "first": "[18522000, 21168000)",
+      "last": "[18522000, 21168000)",
+      "intervals": [
+        [
+          "18522000",
+          "21168000"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-master-fade.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "21168000",
+      "ear": "right",
+      "interval_count": 1,
+      "exempt_frames": "2646000",
+      "first": "[18522000, 21168000)",
+      "last": "[18522000, 21168000)",
+      "intervals": [
+        [
+          "18522000",
+          "21168000"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-master-fade.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "23040000",
+      "ear": "left",
+      "interval_count": 1,
+      "exempt_frames": "2880000",
+      "first": "[20160000, 23040000)",
+      "last": "[20160000, 23040000)",
+      "intervals": [
+        [
+          "20160000",
+          "23040000"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-master-fade.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "23040000",
+      "ear": "right",
+      "interval_count": 1,
+      "exempt_frames": "2880000",
+      "first": "[20160000, 23040000)",
+      "last": "[20160000, 23040000)",
+      "intervals": [
+        [
+          "20160000",
+          "23040000"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-ramp-in-loop.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "52920000",
+      "ear": "left",
+      "interval_count": 1,
+      "exempt_frames": "1",
+      "first": "[0, 1)",
+      "last": "[0, 1)",
+      "intervals": [
+        [
+          "0",
+          "1"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-ramp-in-loop.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "52920000",
+      "ear": "right",
+      "interval_count": 1,
+      "exempt_frames": "1",
+      "first": "[0, 1)",
+      "last": "[0, 1)",
+      "intervals": [
+        [
+          "0",
+          "1"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-ramp-in-loop.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "57600000",
+      "ear": "left",
+      "interval_count": 1,
+      "exempt_frames": "1",
+      "first": "[0, 1)",
+      "last": "[0, 1)",
+      "intervals": [
+        [
+          "0",
+          "1"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-ramp-in-loop.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "57600000",
+      "ear": "right",
+      "interval_count": 1,
+      "exempt_frames": "1",
+      "first": "[0, 1)",
+      "last": "[0, 1)",
+      "intervals": [
+        [
+          "0",
+          "1"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-layer-ramp-10min.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "31752000",
+      "ear": "left",
+      "interval_count": 1,
+      "exempt_frames": "1",
+      "first": "[0, 1)",
+      "last": "[0, 1)",
+      "intervals": [
+        [
+          "0",
+          "1"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-layer-ramp-10min.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "31752000",
+      "ear": "right",
+      "interval_count": 1,
+      "exempt_frames": "1",
+      "first": "[0, 1)",
+      "last": "[0, 1)",
+      "intervals": [
+        [
+          "0",
+          "1"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-layer-ramp-10min.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "34560000",
+      "ear": "left",
+      "interval_count": 1,
+      "exempt_frames": "1",
+      "first": "[0, 1)",
+      "last": "[0, 1)",
+      "intervals": [
+        [
+          "0",
+          "1"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-layer-ramp-10min.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "34560000",
+      "ear": "right",
+      "interval_count": 1,
+      "exempt_frames": "1",
+      "first": "[0, 1)",
+      "last": "[0, 1)",
+      "intervals": [
+        [
+          "0",
+          "1"
+        ]
+      ]
+    },
+    {
+      "fixture": "gain-end-fade-loop.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "52920000",
+      "ear": "left",
+      "interval_count": 0,
+      "exempt_frames": "0",
+      "first": "none",
+      "last": "none",
+      "intervals": []
+    },
+    {
+      "fixture": "gain-end-fade-loop.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "52920000",
+      "ear": "right",
+      "interval_count": 0,
+      "exempt_frames": "0",
+      "first": "none",
+      "last": "none",
+      "intervals": []
+    },
+    {
+      "fixture": "gain-end-fade-loop.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "57600000",
+      "ear": "left",
+      "interval_count": 0,
+      "exempt_frames": "0",
+      "first": "none",
+      "last": "none",
+      "intervals": []
+    },
+    {
+      "fixture": "gain-end-fade-loop.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "57600000",
+      "ear": "right",
+      "interval_count": 0,
+      "exempt_frames": "0",
+      "first": "none",
+      "last": "none",
+      "intervals": []
+    },
+    {
+      "fixture": "minimal-no-layers.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "26460000",
+      "ear": "left",
+      "interval_count": 1,
+      "exempt_frames": "26460000",
+      "first": "[0, 26460000)",
+      "last": "[0, 26460000)",
+      "intervals": [
+        [
+          "0",
+          "26460000"
+        ]
+      ]
+    },
+    {
+      "fixture": "minimal-no-layers.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "26460000",
+      "ear": "right",
+      "interval_count": 1,
+      "exempt_frames": "26460000",
+      "first": "[0, 26460000)",
+      "last": "[0, 26460000)",
+      "intervals": [
+        [
+          "0",
+          "26460000"
+        ]
+      ]
+    },
+    {
+      "fixture": "minimal-no-layers.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "28800000",
+      "ear": "left",
+      "interval_count": 1,
+      "exempt_frames": "28800000",
+      "first": "[0, 28800000)",
+      "last": "[0, 28800000)",
+      "intervals": [
+        [
+          "0",
+          "28800000"
+        ]
+      ]
+    },
+    {
+      "fixture": "minimal-no-layers.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "28800000",
+      "ear": "right",
+      "interval_count": 1,
+      "exempt_frames": "28800000",
+      "first": "[0, 28800000)",
+      "last": "[0, 28800000)",
+      "intervals": [
+        [
+          "0",
+          "28800000"
+        ]
+      ]
+    },
+    {
+      "fixture": "drift-8h-all-layers.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "1270080000",
+      "ear": "left",
+      "interval_count": 0,
+      "exempt_frames": "0",
+      "first": "none",
+      "last": "none",
+      "intervals": []
+    },
+    {
+      "fixture": "drift-8h-all-layers.json",
+      "theta_depth": "as written",
+      "fs": 44100,
+      "end_frame": "1270080000",
+      "ear": "right",
+      "interval_count": 0,
+      "exempt_frames": "0",
+      "first": "none",
+      "last": "none",
+      "intervals": []
+    },
+    {
+      "fixture": "drift-8h-all-layers.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "1382400000",
+      "ear": "left",
+      "interval_count": 0,
+      "exempt_frames": "0",
+      "first": "none",
+      "last": "none",
+      "intervals": []
+    },
+    {
+      "fixture": "drift-8h-all-layers.json",
+      "theta_depth": "as written",
+      "fs": 48000,
+      "end_frame": "1382400000",
+      "ear": "right",
+      "interval_count": 0,
+      "exempt_frames": "0",
+      "first": "none",
+      "last": "none",
+      "intervals": []
+    },
+    {
+      "fixture": "theta-smoothed-on-off-1hz.json",
+      "theta_depth": "100",
+      "fs": 44100,
+      "end_frame": "441000",
+      "ear": "left",
+      "interval_count": 10,
+      "exempt_frames": "220500",
+      "first": "[11026, 33076)",
+      "last": "[407926, 429976)",
+      "intervals": [
+        [
+          "11026",
+          "33076"
+        ],
+        [
+          "55126",
+          "77176"
+        ],
+        [
+          "99226",
+          "121276"
+        ],
+        [
+          "143326",
+          "165376"
+        ],
+        [
+          "187426",
+          "209476"
+        ],
+        [
+          "231526",
+          "253576"
+        ],
+        [
+          "275626",
+          "297676"
+        ],
+        [
+          "319726",
+          "341776"
+        ],
+        [
+          "363826",
+          "385876"
+        ],
+        [
+          "407926",
+          "429976"
+        ]
+      ]
+    },
+    {
+      "fixture": "theta-smoothed-on-off-1hz.json",
+      "theta_depth": "100",
+      "fs": 44100,
+      "end_frame": "441000",
+      "ear": "right",
+      "interval_count": 10,
+      "exempt_frames": "220500",
+      "first": "[11026, 33076)",
+      "last": "[407926, 429976)",
+      "intervals": [
+        [
+          "11026",
+          "33076"
+        ],
+        [
+          "55126",
+          "77176"
+        ],
+        [
+          "99226",
+          "121276"
+        ],
+        [
+          "143326",
+          "165376"
+        ],
+        [
+          "187426",
+          "209476"
+        ],
+        [
+          "231526",
+          "253576"
+        ],
+        [
+          "275626",
+          "297676"
+        ],
+        [
+          "319726",
+          "341776"
+        ],
+        [
+          "363826",
+          "385876"
+        ],
+        [
+          "407926",
+          "429976"
+        ]
+      ]
+    },
+    {
+      "fixture": "theta-smoothed-on-off-1hz.json",
+      "theta_depth": "100",
+      "fs": 48000,
+      "end_frame": "480000",
+      "ear": "left",
+      "interval_count": 10,
+      "exempt_frames": "240000",
+      "first": "[12001, 36001)",
+      "last": "[444001, 468001)",
+      "intervals": [
+        [
+          "12001",
+          "36001"
+        ],
+        [
+          "60001",
+          "84001"
+        ],
+        [
+          "108001",
+          "132001"
+        ],
+        [
+          "156001",
+          "180001"
+        ],
+        [
+          "204001",
+          "228001"
+        ],
+        [
+          "252001",
+          "276001"
+        ],
+        [
+          "300001",
+          "324001"
+        ],
+        [
+          "348001",
+          "372001"
+        ],
+        [
+          "396001",
+          "420001"
+        ],
+        [
+          "444001",
+          "468001"
+        ]
+      ]
+    },
+    {
+      "fixture": "theta-smoothed-on-off-1hz.json",
+      "theta_depth": "100",
+      "fs": 48000,
+      "end_frame": "480000",
+      "ear": "right",
+      "interval_count": 10,
+      "exempt_frames": "240000",
+      "first": "[12001, 36001)",
+      "last": "[444001, 468001)",
+      "intervals": [
+        [
+          "12001",
+          "36001"
+        ],
+        [
+          "60001",
+          "84001"
+        ],
+        [
+          "108001",
+          "132001"
+        ],
+        [
+          "156001",
+          "180001"
+        ],
+        [
+          "204001",
+          "228001"
+        ],
+        [
+          "252001",
+          "276001"
+        ],
+        [
+          "300001",
+          "324001"
+        ],
+        [
+          "348001",
+          "372001"
+        ],
+        [
+          "396001",
+          "420001"
+        ],
+        [
+          "444001",
+          "468001"
+        ]
+      ]
+    },
+    {
+      "fixture": "theta-smoothed-on-off-6hz.json",
+      "theta_depth": "100",
+      "fs": 44100,
+      "end_frame": "441000",
+      "ear": "left",
+      "interval_count": 60,
+      "exempt_frames": "220500",
+      "first": "[1838, 5513)",
+      "last": "[435488, 439163)",
+      "intervals": [
+        [
+          "1838",
+          "5513"
+        ],
+        [
+          "9188",
+          "12863"
+        ],
+        [
+          "16538",
+          "20213"
+        ],
+        [
+          "23888",
+          "27563"
+        ],
+        [
+          "31238",
+          "34913"
+        ],
+        [
+          "38588",
+          "42263"
+        ],
+        [
+          "45938",
+          "49613"
+        ],
+        [
+          "53288",
+          "56963"
+        ],
+        [
+          "60638",
+          "64313"
+        ],
+        [
+          "67988",
+          "71663"
+        ],
+        [
+          "75338",
+          "79013"
+        ],
+        [
+          "82688",
+          "86363"
+        ],
+        [
+          "90038",
+          "93713"
+        ],
+        [
+          "97388",
+          "101063"
+        ],
+        [
+          "104738",
+          "108413"
+        ],
+        [
+          "112088",
+          "115763"
+        ],
+        [
+          "119438",
+          "123113"
+        ],
+        [
+          "126788",
+          "130463"
+        ],
+        [
+          "134138",
+          "137813"
+        ],
+        [
+          "141488",
+          "145163"
+        ],
+        [
+          "148838",
+          "152513"
+        ],
+        [
+          "156188",
+          "159863"
+        ],
+        [
+          "163538",
+          "167213"
+        ],
+        [
+          "170888",
+          "174563"
+        ],
+        [
+          "178238",
+          "181913"
+        ],
+        [
+          "185588",
+          "189263"
+        ],
+        [
+          "192938",
+          "196613"
+        ],
+        [
+          "200288",
+          "203963"
+        ],
+        [
+          "207638",
+          "211313"
+        ],
+        [
+          "214988",
+          "218663"
+        ],
+        [
+          "222338",
+          "226013"
+        ],
+        [
+          "229688",
+          "233363"
+        ],
+        [
+          "237038",
+          "240713"
+        ],
+        [
+          "244388",
+          "248063"
+        ],
+        [
+          "251738",
+          "255413"
+        ],
+        [
+          "259088",
+          "262763"
+        ],
+        [
+          "266438",
+          "270113"
+        ],
+        [
+          "273788",
+          "277463"
+        ],
+        [
+          "281138",
+          "284813"
+        ],
+        [
+          "288488",
+          "292163"
+        ],
+        [
+          "295838",
+          "299513"
+        ],
+        [
+          "303188",
+          "306863"
+        ],
+        [
+          "310538",
+          "314213"
+        ],
+        [
+          "317888",
+          "321563"
+        ],
+        [
+          "325238",
+          "328913"
+        ],
+        [
+          "332588",
+          "336263"
+        ],
+        [
+          "339938",
+          "343613"
+        ],
+        [
+          "347288",
+          "350963"
+        ],
+        [
+          "354638",
+          "358313"
+        ],
+        [
+          "361988",
+          "365663"
+        ],
+        [
+          "369338",
+          "373013"
+        ],
+        [
+          "376688",
+          "380363"
+        ],
+        [
+          "384038",
+          "387713"
+        ],
+        [
+          "391388",
+          "395063"
+        ],
+        [
+          "398738",
+          "402413"
+        ],
+        [
+          "406088",
+          "409763"
+        ],
+        [
+          "413438",
+          "417113"
+        ],
+        [
+          "420788",
+          "424463"
+        ],
+        [
+          "428138",
+          "431813"
+        ],
+        [
+          "435488",
+          "439163"
+        ]
+      ]
+    },
+    {
+      "fixture": "theta-smoothed-on-off-6hz.json",
+      "theta_depth": "100",
+      "fs": 44100,
+      "end_frame": "441000",
+      "ear": "right",
+      "interval_count": 60,
+      "exempt_frames": "220500",
+      "first": "[1838, 5513)",
+      "last": "[435488, 439163)",
+      "intervals": [
+        [
+          "1838",
+          "5513"
+        ],
+        [
+          "9188",
+          "12863"
+        ],
+        [
+          "16538",
+          "20213"
+        ],
+        [
+          "23888",
+          "27563"
+        ],
+        [
+          "31238",
+          "34913"
+        ],
+        [
+          "38588",
+          "42263"
+        ],
+        [
+          "45938",
+          "49613"
+        ],
+        [
+          "53288",
+          "56963"
+        ],
+        [
+          "60638",
+          "64313"
+        ],
+        [
+          "67988",
+          "71663"
+        ],
+        [
+          "75338",
+          "79013"
+        ],
+        [
+          "82688",
+          "86363"
+        ],
+        [
+          "90038",
+          "93713"
+        ],
+        [
+          "97388",
+          "101063"
+        ],
+        [
+          "104738",
+          "108413"
+        ],
+        [
+          "112088",
+          "115763"
+        ],
+        [
+          "119438",
+          "123113"
+        ],
+        [
+          "126788",
+          "130463"
+        ],
+        [
+          "134138",
+          "137813"
+        ],
+        [
+          "141488",
+          "145163"
+        ],
+        [
+          "148838",
+          "152513"
+        ],
+        [
+          "156188",
+          "159863"
+        ],
+        [
+          "163538",
+          "167213"
+        ],
+        [
+          "170888",
+          "174563"
+        ],
+        [
+          "178238",
+          "181913"
+        ],
+        [
+          "185588",
+          "189263"
+        ],
+        [
+          "192938",
+          "196613"
+        ],
+        [
+          "200288",
+          "203963"
+        ],
+        [
+          "207638",
+          "211313"
+        ],
+        [
+          "214988",
+          "218663"
+        ],
+        [
+          "222338",
+          "226013"
+        ],
+        [
+          "229688",
+          "233363"
+        ],
+        [
+          "237038",
+          "240713"
+        ],
+        [
+          "244388",
+          "248063"
+        ],
+        [
+          "251738",
+          "255413"
+        ],
+        [
+          "259088",
+          "262763"
+        ],
+        [
+          "266438",
+          "270113"
+        ],
+        [
+          "273788",
+          "277463"
+        ],
+        [
+          "281138",
+          "284813"
+        ],
+        [
+          "288488",
+          "292163"
+        ],
+        [
+          "295838",
+          "299513"
+        ],
+        [
+          "303188",
+          "306863"
+        ],
+        [
+          "310538",
+          "314213"
+        ],
+        [
+          "317888",
+          "321563"
+        ],
+        [
+          "325238",
+          "328913"
+        ],
+        [
+          "332588",
+          "336263"
+        ],
+        [
+          "339938",
+          "343613"
+        ],
+        [
+          "347288",
+          "350963"
+        ],
+        [
+          "354638",
+          "358313"
+        ],
+        [
+          "361988",
+          "365663"
+        ],
+        [
+          "369338",
+          "373013"
+        ],
+        [
+          "376688",
+          "380363"
+        ],
+        [
+          "384038",
+          "387713"
+        ],
+        [
+          "391388",
+          "395063"
+        ],
+        [
+          "398738",
+          "402413"
+        ],
+        [
+          "406088",
+          "409763"
+        ],
+        [
+          "413438",
+          "417113"
+        ],
+        [
+          "420788",
+          "424463"
+        ],
+        [
+          "428138",
+          "431813"
+        ],
+        [
+          "435488",
+          "439163"
+        ]
+      ]
+    },
+    {
+      "fixture": "theta-smoothed-on-off-6hz.json",
+      "theta_depth": "100",
+      "fs": 48000,
+      "end_frame": "480000",
+      "ear": "left",
+      "interval_count": 60,
+      "exempt_frames": "240000",
+      "first": "[2000, 6000)",
+      "last": "[474000, 478000)",
+      "intervals": [
+        [
+          "2000",
+          "6000"
+        ],
+        [
+          "10000",
+          "14000"
+        ],
+        [
+          "18000",
+          "22000"
+        ],
+        [
+          "26000",
+          "30000"
+        ],
+        [
+          "34000",
+          "38000"
+        ],
+        [
+          "42000",
+          "46000"
+        ],
+        [
+          "50000",
+          "54000"
+        ],
+        [
+          "58000",
+          "62000"
+        ],
+        [
+          "66000",
+          "70000"
+        ],
+        [
+          "74000",
+          "78000"
+        ],
+        [
+          "82000",
+          "86000"
+        ],
+        [
+          "90000",
+          "94000"
+        ],
+        [
+          "98000",
+          "102000"
+        ],
+        [
+          "106000",
+          "110000"
+        ],
+        [
+          "114000",
+          "118000"
+        ],
+        [
+          "122000",
+          "126000"
+        ],
+        [
+          "130000",
+          "134000"
+        ],
+        [
+          "138000",
+          "142000"
+        ],
+        [
+          "146000",
+          "150000"
+        ],
+        [
+          "154000",
+          "158000"
+        ],
+        [
+          "162000",
+          "166000"
+        ],
+        [
+          "170000",
+          "174000"
+        ],
+        [
+          "178000",
+          "182000"
+        ],
+        [
+          "186000",
+          "190000"
+        ],
+        [
+          "194000",
+          "198000"
+        ],
+        [
+          "202000",
+          "206000"
+        ],
+        [
+          "210000",
+          "214000"
+        ],
+        [
+          "218000",
+          "222000"
+        ],
+        [
+          "226000",
+          "230000"
+        ],
+        [
+          "234000",
+          "238000"
+        ],
+        [
+          "242000",
+          "246000"
+        ],
+        [
+          "250000",
+          "254000"
+        ],
+        [
+          "258000",
+          "262000"
+        ],
+        [
+          "266000",
+          "270000"
+        ],
+        [
+          "274000",
+          "278000"
+        ],
+        [
+          "282000",
+          "286000"
+        ],
+        [
+          "290000",
+          "294000"
+        ],
+        [
+          "298000",
+          "302000"
+        ],
+        [
+          "306000",
+          "310000"
+        ],
+        [
+          "314000",
+          "318000"
+        ],
+        [
+          "322000",
+          "326000"
+        ],
+        [
+          "330000",
+          "334000"
+        ],
+        [
+          "338000",
+          "342000"
+        ],
+        [
+          "346000",
+          "350000"
+        ],
+        [
+          "354000",
+          "358000"
+        ],
+        [
+          "362000",
+          "366000"
+        ],
+        [
+          "370000",
+          "374000"
+        ],
+        [
+          "378000",
+          "382000"
+        ],
+        [
+          "386000",
+          "390000"
+        ],
+        [
+          "394000",
+          "398000"
+        ],
+        [
+          "402000",
+          "406000"
+        ],
+        [
+          "410000",
+          "414000"
+        ],
+        [
+          "418000",
+          "422000"
+        ],
+        [
+          "426000",
+          "430000"
+        ],
+        [
+          "434000",
+          "438000"
+        ],
+        [
+          "442000",
+          "446000"
+        ],
+        [
+          "450000",
+          "454000"
+        ],
+        [
+          "458000",
+          "462000"
+        ],
+        [
+          "466000",
+          "470000"
+        ],
+        [
+          "474000",
+          "478000"
+        ]
+      ]
+    },
+    {
+      "fixture": "theta-smoothed-on-off-6hz.json",
+      "theta_depth": "100",
+      "fs": 48000,
+      "end_frame": "480000",
+      "ear": "right",
+      "interval_count": 60,
+      "exempt_frames": "240000",
+      "first": "[2000, 6000)",
+      "last": "[474000, 478000)",
+      "intervals": [
+        [
+          "2000",
+          "6000"
+        ],
+        [
+          "10000",
+          "14000"
+        ],
+        [
+          "18000",
+          "22000"
+        ],
+        [
+          "26000",
+          "30000"
+        ],
+        [
+          "34000",
+          "38000"
+        ],
+        [
+          "42000",
+          "46000"
+        ],
+        [
+          "50000",
+          "54000"
+        ],
+        [
+          "58000",
+          "62000"
+        ],
+        [
+          "66000",
+          "70000"
+        ],
+        [
+          "74000",
+          "78000"
+        ],
+        [
+          "82000",
+          "86000"
+        ],
+        [
+          "90000",
+          "94000"
+        ],
+        [
+          "98000",
+          "102000"
+        ],
+        [
+          "106000",
+          "110000"
+        ],
+        [
+          "114000",
+          "118000"
+        ],
+        [
+          "122000",
+          "126000"
+        ],
+        [
+          "130000",
+          "134000"
+        ],
+        [
+          "138000",
+          "142000"
+        ],
+        [
+          "146000",
+          "150000"
+        ],
+        [
+          "154000",
+          "158000"
+        ],
+        [
+          "162000",
+          "166000"
+        ],
+        [
+          "170000",
+          "174000"
+        ],
+        [
+          "178000",
+          "182000"
+        ],
+        [
+          "186000",
+          "190000"
+        ],
+        [
+          "194000",
+          "198000"
+        ],
+        [
+          "202000",
+          "206000"
+        ],
+        [
+          "210000",
+          "214000"
+        ],
+        [
+          "218000",
+          "222000"
+        ],
+        [
+          "226000",
+          "230000"
+        ],
+        [
+          "234000",
+          "238000"
+        ],
+        [
+          "242000",
+          "246000"
+        ],
+        [
+          "250000",
+          "254000"
+        ],
+        [
+          "258000",
+          "262000"
+        ],
+        [
+          "266000",
+          "270000"
+        ],
+        [
+          "274000",
+          "278000"
+        ],
+        [
+          "282000",
+          "286000"
+        ],
+        [
+          "290000",
+          "294000"
+        ],
+        [
+          "298000",
+          "302000"
+        ],
+        [
+          "306000",
+          "310000"
+        ],
+        [
+          "314000",
+          "318000"
+        ],
+        [
+          "322000",
+          "326000"
+        ],
+        [
+          "330000",
+          "334000"
+        ],
+        [
+          "338000",
+          "342000"
+        ],
+        [
+          "346000",
+          "350000"
+        ],
+        [
+          "354000",
+          "358000"
+        ],
+        [
+          "362000",
+          "366000"
+        ],
+        [
+          "370000",
+          "374000"
+        ],
+        [
+          "378000",
+          "382000"
+        ],
+        [
+          "386000",
+          "390000"
+        ],
+        [
+          "394000",
+          "398000"
+        ],
+        [
+          "402000",
+          "406000"
+        ],
+        [
+          "410000",
+          "414000"
+        ],
+        [
+          "418000",
+          "422000"
+        ],
+        [
+          "426000",
+          "430000"
+        ],
+        [
+          "434000",
+          "438000"
+        ],
+        [
+          "442000",
+          "446000"
+        ],
+        [
+          "450000",
+          "454000"
+        ],
+        [
+          "458000",
+          "462000"
+        ],
+        [
+          "466000",
+          "470000"
+        ],
+        [
+          "474000",
+          "478000"
+        ]
+      ]
     }
   ],
   "limiter_constants": {

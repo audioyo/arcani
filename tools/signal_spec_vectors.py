@@ -1,4 +1,4 @@
-"""Writes the worked test vectors of docs/signal-spec.md: core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer and rate curve, loop, components, spacing, preview, gain ramps, limiter, loudness, loudness gain, true peak, drift, 24-bit rounding.
+"""Writes the worked test vectors of docs/signal-spec.md: core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer and rate curve, loop, components, spacing, preview, gain ramps, limiter, loudness, loudness gain, true peak, drift, render scans, 24-bit rounding.
 
 Usage:
   python tools/signal_spec_vectors.py            write tests/data/signal_spec_vectors.json
@@ -142,6 +142,14 @@ engine or from binary64 library calls:
   for a rate cycle also the cycle increment's error against the exact
   1 / period_s), and the timing error over the run T (Drift), written to 6
   significant digits and as an exact fraction.
+- Render scans (Story 5.2): per native rate, the click scan's end
+  exclusion round(0.05 * fs), its chunk and step, the fast-tier render
+  length, and the dropout limit N, each by the seconds-to-samples rule, with
+  N and N + 1 in ms from exact Fraction arithmetic; per exempt case and
+  rate, each ear's exempt frames (Render scans, Exempt frames) as merged
+  intervals by exact integer arithmetic: the gain zero frames of Gain ramps,
+  and the theta on-off off share at 100 percent depth from the envelope
+  phase n * inc_E against H.
 - 24-bit rounding (Story 1.4): x = s * 2^23 in exact Fraction arithmetic,
   clamped to [-8388608, 8388607], else rounded to the nearest integer, ties
   to even; NaN gives 0. Written as 3 bytes, little-endian two's complement.
@@ -5868,9 +5876,174 @@ def drift_constants():
     return out
 
 
+# ------------------------------------------------------ render scans (S5.2)
+
+# Render scans (Story 5.2): the click scan's end exclusion and chunk, the
+# fast-tier render length, row dropout-length in ms (the tests cross-check it
+# against the row), and the exempt-frame cases: (fixture, theta depth), a
+# depth of None keeps the file's, 100 sets am_depth_percent to 100 in a copy.
+SCAN_EXCLUDE_S = 0.05
+SCAN_CHUNK_S = 20.0
+SCAN_FAST_S = 60.05
+SCAN_DROPOUT_MS = 1.0
+SCAN_EXEMPT_CASES = (
+    ("gain-master-fade.json", None),
+    ("gain-ramp-in-loop.json", None),
+    ("gain-layer-ramp-10min.json", None),
+    ("gain-end-fade-loop.json", None),
+    ("minimal-no-layers.json", None),
+    ("drift-8h-all-layers.json", None),
+    ("theta-smoothed-on-off-1hz.json", 100),
+    ("theta-smoothed-on-off-6hz.json", 100),
+)
+SCAN_EARS = ("left", "right")
+
+
+def scan_case_recipe(fixture, depth):
+    recipe = drift_fixture(fixture)
+    if depth is not None:
+        recipe = json.loads(json.dumps(recipe))
+        recipe["theta_reference"]["am_depth_percent"] = depth
+    return recipe
+
+
+def _merge(intervals):
+    merged = []
+    for s, e in sorted(intervals):
+        if s >= e:
+            continue
+        if merged and s <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def _intersect(a, b):
+    out = []
+    i = j = 0
+    while i < len(a) and j < len(b):
+        s, e = max(a[i][0], b[j][0]), min(a[i][1], b[j][1])
+        if s < e:
+            out.append((s, e))
+        if a[i][1] < b[j][1]:
+            i += 1
+        else:
+            j += 1
+    return out
+
+
+def theta_off_intervals(theta, end, fs):
+    """Frames of [0, end) in the smoothed on-off off share (m >= H) at 100 percent depth, merged."""
+    if theta.get("shape") != "smoothed_on_off" or float(theta["am_depth_percent"]) != 100.0:
+        return []
+    if theta.get("rate_cycle") is not None:
+        raise ValueError("the off share with a rate cycle has no exact vector here")
+    inc, _ = increment(float(theta["rate_hz"]), fs)
+    h = half_on_units()
+    out = []
+    j = 0
+    while True:
+        lo = -(-(j * CYCLE + h) // inc)              # ceil: first n with n * inc >= j * 2^64 + H
+        hi = (j * CYCLE + CYCLE - h) // inc          # floor: last n with n * inc <= j * 2^64 + 2^64 - H
+        if lo >= end:
+            break
+        out.append((lo, min(hi + 1, end)))
+        j += 1
+    return _merge(out)
+
+
+def scan_exempt_intervals(recipe, fs):
+    """Render scans, Exempt frames: (N, [left intervals, right intervals]), each merged [start, stop) in [0, N)."""
+    end, _ = samples(float(recipe["length_s"]), fs)
+
+    def silent(layer):
+        holder = recipe.get(layer)
+        if holder is None:
+            return [(0, end)]
+        out = gain_zero_frames(holder.get("gain"), end, fs)
+        if layer == "theta_reference":
+            out = out + theta_off_intervals(holder, end, fs)
+        return _merge(out)
+
+    master = gain_zero_frames((recipe.get("master") or {}).get("gain"), end, fs)
+    layers = _intersect(silent("theta_reference"), silent("gamma_pac"))
+    ears = []
+    for _ear in SCAN_EARS:
+        # The binaural layer reaches each ear through its own sine and one
+        # gain for both ears, so both ears get the same binaural silence.
+        ears.append(_merge(_intersect(layers, silent("binaural")) + master))
+    return end, ears
+
+
+def _ms3(frames, fs):
+    """frames / fs in ms, exact, written with 3 decimals (ties to even)."""
+    from decimal import ROUND_HALF_EVEN
+    x = Fraction(frames * 1000, fs)
+    with localcontext() as ctx:
+        ctx.prec = PREC
+        d = Decimal(x.numerator) / Decimal(x.denominator)
+        return str(d.quantize(Decimal("0.001"), rounding=ROUND_HALF_EVEN))
+
+
+def scan_rate_rows():
+    rows = []
+    for fs in RATES:
+        k, _ = samples(SCAN_EXCLUDE_S, fs)
+        chunk, _ = samples(SCAN_CHUNK_S, fs)
+        fast, _ = samples(SCAN_FAST_S, fs)
+        n, _ = samples(SCAN_DROPOUT_MS / 1000.0, fs)
+        rows.append({"fs": fs, "exclude_frames": str(k), "chunk_frames": str(chunk),
+                     "chunk_step": str(chunk - 2 * k), "fast_frames": str(fast),
+                     "dropout_frames": str(n), "dropout_ms": _ms3(n, fs),
+                     "over_frames": str(n + 1), "over_ms": _ms3(n + 1, fs)})
+    return rows
+
+
+def _interval_text(iv):
+    return f"[{iv[0]}, {iv[1]})"
+
+
+def scan_exempt_rows():
+    rows = []
+    for fixture, depth in SCAN_EXEMPT_CASES:
+        recipe = scan_case_recipe(fixture, depth)
+        for fs in RATES:
+            end, ears = scan_exempt_intervals(recipe, fs)
+            for ear, intervals in zip(SCAN_EARS, ears):
+                rows.append({
+                    "fixture": fixture,
+                    "theta_depth": "as written" if depth is None else str(depth),
+                    "fs": fs,
+                    "end_frame": str(end),
+                    "ear": ear,
+                    "interval_count": len(intervals),
+                    "exempt_frames": str(sum(e - s for s, e in intervals)),
+                    "first": _interval_text(intervals[0]) if intervals else "none",
+                    "last": _interval_text(intervals[-1]) if intervals else "none",
+                    "intervals": [[str(s), str(e)] for s, e in intervals],
+                })
+    return rows
+
+
+def scan_constants():
+    return {
+        "rows": {"click_level": "click-level", "click_highpass": "click-highpass",
+                 "dropout": "dropout-length", "invalid": "invalid-samples"},
+        "exclude_s": dec(SCAN_EXCLUDE_S),
+        "chunk_s": dec(SCAN_CHUNK_S),
+        "fast_s": dec(SCAN_FAST_S),
+        "dropout_ms": dec(SCAN_DROPOUT_MS),
+        "streams": ["output", "theta", "gamma", "bus", "join", "master", "theta_gained", "gamma_gained",
+                    "binaural", "binaural_gained", "master_gained", "limiter_gain"],
+        "exempt_cases": [{"fixture": f, "theta_depth": "as written" if d is None else str(d)}
+                         for f, d in SCAN_EXEMPT_CASES],
+    }
+
+
 def build():
     return {
-        "spec": "docs/signal-spec.md (sections core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer, rate curve (the beat rate, Story 2.5; the theta and gamma rates, Story 2.6), loop (Story 2.7), components (Story 3.1), spacing (Story 3.2), preview (Story 3.3), gain ramps (Story 4.4), limiter (Story 4.5), loudness (Story 4.1), loudness gain (Story 4.2), true peak (Story 4.3), drift (Story 5.1), and 24-bit rounding)",
+        "spec": "docs/signal-spec.md (sections core, sine, internal block size, stub chain, theta reference, gamma PAC layer, coupling, bursts, binaural layer, rate curve (the beat rate, Story 2.5; the theta and gamma rates, Story 2.6), loop (Story 2.7), components (Story 3.1), spacing (Story 3.2), preview (Story 3.3), gain ramps (Story 4.4), limiter (Story 4.5), loudness (Story 4.1), loudness gain (Story 4.2), true peak (Story 4.3), drift (Story 5.1), render scans (Story 5.2), and 24-bit rounding)",
         "generator": "tools/signal_spec_vectors.py",
         "cycle": str(CYCLE),
         "sine_coefficients": sine_coefficients(),
@@ -5981,6 +6154,9 @@ def build():
         "drift_constants": drift_constants(),
         "drift": drift_rows(),
         "drift_worst": drift_worst_rows(),
+        "scan_constants": scan_constants(),
+        "scan_rates": scan_rate_rows(),
+        "scan_exempt": scan_exempt_rows(),
         "limiter_constants": limiter_constants(),
         "limiter_cases": limiter_case_rows(),
         "loudness_constants": loudness_constants(),
@@ -6461,6 +6637,21 @@ def tables(data):
     for r in data["drift_worst"]:
         out.append(f"| {r['fixture']} | {r['fs']} | {r['run_s']} | {r['signals']} | {r['worst_signal']} "
                    f"| {r['timing_s']} |")
+    out.append("")
+    out.append("| fs | Click exclusion k | Click chunk | Chunk step | Fast-tier frames | Dropout N | N (ms) "
+               "| N + 1 | N + 1 (ms) |")
+    out.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for r in data["scan_rates"]:
+        out.append(f"| {r['fs']} | {r['exclude_frames']} | {r['chunk_frames']} | {r['chunk_step']} "
+                   f"| {r['fast_frames']} | {r['dropout_frames']} | {r['dropout_ms']} | {r['over_frames']} "
+                   f"| {r['over_ms']} |")
+    out.append("")
+    out.append("| Fixture | Theta depth | fs | End N | Ear | Exempt intervals | Exempt frames | First interval "
+               "| Last interval |")
+    out.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for r in data["scan_exempt"]:
+        out.append(f"| {r['fixture']} | {r['theta_depth']} | {r['fs']} | {r['end_frame']} | {r['ear']} "
+                   f"| {r['interval_count']} | {r['exempt_frames']} | {r['first']} | {r['last']} |")
     out.append("")
     out.append("| Case | Mode | m_L (hex) | m_R (hex) | C (hex) | p (hex) | Acts | r (hex) | r bits | out_L (hex) "
                "| out_R (hex) | out_L bits | out_R bits | Peak of out against C |")

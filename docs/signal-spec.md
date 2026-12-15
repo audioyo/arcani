@@ -2,7 +2,7 @@
 
 This file is the only source of signal formulas (AD-19). The engine (`engine/`) and the Python reference (`reference/`) each implement it on their own; neither defines a formula of its own, and neither is ported from the other. A shape or stage not in this file does not exist.
 
-Story 0.2 writes the core and sine sections. Story 1.2 writes the internal block size and the stub chain. Story 1.4 writes 24-bit rounding. Story 1.5 adds the theta reference oscillator to the stub chain. Story 2.1 writes the theta reference (envelope shapes, depth law). Story 2.2 writes the gamma PAC layer, uncoupled (AM law, constant depth). Story 2.3 writes coupling (coupling phase, smooth swell). Story 2.5 writes the binaural layer and the rate curve (beat rate cycle, closed-form phase integral). Story 2.4 writes bursts (burst gate, burst constants). Story 2.6 applies the rate curve to the theta and gamma rates. Story 2.7 writes the loop (opening, body, seams, and the end at the max run time). Story 3.1 writes the components (the spectral line model of every shape and the component table). Story 3.2 writes the spacing rule (the closed-form minimum distance per ear and pair, the error detail, and the margins). Story 3.3 writes the preview (the preview frames, the layer count per ear, and the preview gain; a step of the command-line renderer, not an engine stage). Story 4.1 writes loudness (K-weighting, integrated loudness with its gates, the calibration signals, the measurement window and its rule, and the report member; a measurement in the tooling, not an engine stage). Story 4.2 writes the loudness gain (the loudness hash, the gain rounding and its text, the linear gain and where it is applied, the final compile checks, the store command and its file rewrite, and the final-mode loudness checks). Story 4.4 writes the gain ramps (the per-layer and master gain schedules, their law and compile rules, the before- and after-gain taps, the silent theta reference rule, and the steady loudness window). Story 4.5 writes the limiter (the stereo-linked sample-peak clamp of the master chain, its ceiling, its taps, and the limiter idle assertion). Story 5.1 writes drift (the worst-case timing error of a whole session from its integer increments, including the beat rate and the rate cycles, and the run it is judged over; a check in the tests, not an engine stage). A later story adds the resampler.
+Story 0.2 writes the core and sine sections. Story 1.2 writes the internal block size and the stub chain. Story 1.4 writes 24-bit rounding. Story 1.5 adds the theta reference oscillator to the stub chain. Story 2.1 writes the theta reference (envelope shapes, depth law). Story 2.2 writes the gamma PAC layer, uncoupled (AM law, constant depth). Story 2.3 writes coupling (coupling phase, smooth swell). Story 2.5 writes the binaural layer and the rate curve (beat rate cycle, closed-form phase integral). Story 2.4 writes bursts (burst gate, burst constants). Story 2.6 applies the rate curve to the theta and gamma rates. Story 2.7 writes the loop (opening, body, seams, and the end at the max run time). Story 3.1 writes the components (the spectral line model of every shape and the component table). Story 3.2 writes the spacing rule (the closed-form minimum distance per ear and pair, the error detail, and the margins). Story 3.3 writes the preview (the preview frames, the layer count per ear, and the preview gain; a step of the command-line renderer, not an engine stage). Story 4.1 writes loudness (K-weighting, integrated loudness with its gates, the calibration signals, the measurement window and its rule, and the report member; a measurement in the tooling, not an engine stage). Story 4.2 writes the loudness gain (the loudness hash, the gain rounding and its text, the linear gain and where it is applied, the final compile checks, the store command and its file rewrite, and the final-mode loudness checks). Story 4.4 writes the gain ramps (the per-layer and master gain schedules, their law and compile rules, the before- and after-gain taps, the silent theta reference rule, and the steady loudness window). Story 4.5 writes the limiter (the stereo-linked sample-peak clamp of the master chain, its ceiling, its taps, and the limiter idle assertion). Story 5.1 writes drift (the worst-case timing error of a whole session from its integer increments, including the beat rate and the rate cycles, and the run it is judged over; a check in the tests, not an engine stage). Story 5.2 writes the render scans (clicks over the whole render, dropouts with the exempt frames of the designed silences, and NaN or infinite values in the output and every tap; a check in the tests, not an engine stage). A later story adds the resampler.
 
 **Conventions:**
 
@@ -2947,6 +2947,91 @@ Per drift fixture and native rate, every increment-driven signal: the run `T`, t
 | loop-swell-theta-cycle.json | 48000 | 1200.0 | 5 | theta rate cycle | 7.26086e-12 |
 | binaural-beat-0.json | 44100 | 5.0 | 3 | binaural left carrier | 1.32273e-16 |
 | binaural-beat-0.json | 48000 | 5.0 | 3 | binaural left carrier | 6.93889e-17 |
+
+## Render scans
+
+Story 5.2 writes one scan that every engine render in a sweep passes through: clicks and dropouts on both output channels, and NaN or infinite values on the binary64 output and every tap (rows `click-level`, `click-highpass`, `dropout-length`, `invalid-samples`). It is a check in the tests, not an engine stage: it adds no engine formula and changes no sample, hash, or pin. Story 5.2 decisions 1 to 11 (Audio, 2026-12-14); design log 2026-12-15 (kkk).
+
+**Render.** A scanned render is frames `[0, F)` of a session of `N` frames (Stub chain), `F <= N`, at a native rate `fs`, compiled in measure mode, with the output and the eleven taps of Stub chain, Gain ramps, Taps, and Limiter, Taps: theta reference, gamma PAC, stereo bus, binaural join, master, theta reference after gain, gamma PAC after gain, binaural, binaural after gain, master after gain (the limiter input), and limiter gain. Each is interleaved stereo, `2 * F` samples.
+
+**Invalid samples.** A sample is invalid when it is a NaN or an infinity (either sign). Row `invalid-samples` is 0: any invalid sample in the output or in any tap fails the render. The report names the stream, the frame, and the channel of the first invalid sample in frame order (output first, then the taps in the order above; left before right). The check runs first: a render with an invalid sample reports that failure, and its clicks and dropouts as `not checked: invalid samples`, never as more failures (decision 11). The 24-bit writer turns a NaN into 0 (24-bit rounding), so this check is the only place a NaN in the binary64 output is caught.
+
+**Clicks.** The click tool of Story 2.1 (design log 2026-11-06 (ll)), unchanged: a zero-phase 4th-order Butterworth high-pass at row `click-highpass`, and the peak of each output channel, strictly below row `click-level`, outside the first and last `k = seconds_to_samples(0.05, fs)` samples. A whole render is scanned in overlapping chunks, each filtered on its own with its own first and last `k` samples left out of its peak:
+
+```
+L   = min(seconds_to_samples(20.0, fs), F)          chunk length in frames
+s_j = j * (L - 2 * k)  for j = 0, 1, ... while s_j <= F - L
+      then F - L as the last start when the last s_j + L < F
+```
+
+Every sample of `[k, F - k)` lies in the checked part `[s_j + k, s_j + L - k)` of some chunk, so the scan checks the same samples as one filter over the whole render and never reads a chunk end as a step. A render with no sample outside the two exclusions (`F <= 2 * k`: 100 ms or shorter; range row `session-length` allows 0 s) reports `clicks: nothing to check` and passes clicks; its dropouts and invalid samples are still checked (decision 10).
+
+**Dropouts.** The limit in frames is
+
+```
+D = row dropout-length / 1000.0          binary64, one rounding (1 ms: 0x1.0624dd2f1a9fcp-10)
+N_drop = seconds_to_samples(D, fs)       44 at 44.1 kHz (0.998 ms), 48 at 48 kHz (1.000 ms)
+```
+
+A zero is a sample with `x == 0.0`, so `+0.0` and `-0.0` both count; a subnormal or any other nonzero value does not. A dropout is a run of more than `N_drop` consecutive non-exempt zeros in one output channel: a run of `N_drop` passes and one of `N_drop + 1` fails (45 samples, 1.020 ms, at 44.1 kHz; 49, 1.021 ms, at 48 kHz). Only non-exempt zeros count, so a zero run that starts or ends inside an exempt stretch counts only its frames outside it. The report names each failing run's first frame, its channel, and its length.
+
+**Exempt frames (Audio, 2026-12-14, option A).** A frame `n` of ear `c` is exempt when every layer reaching that ear has an ideal level of exactly 0 there. The theta reference and the gamma PAC layer reach both ears (the stereo bus); the binaural layer reaches ear `c` through its sine for that ear, with one gain for both ears. A layer is silent at `n` when
+
+- it is absent from the recipe (a missing layer counts as level 0), or
+- its gain schedule has a zero frame at `n` (Gain ramps, Silent theta reference: a hold at 0, the first frame of a ramp from 0, every frame of a ramp from 0 to 0), or
+- it is the theta reference, its `shape` is `smoothed_on_off`, its `am_depth_percent` is 100, and its envelope phase is in the off share, `m >= H` (Theta reference, Envelope shapes), where the depth law gives `a = 0`. The envelope phase is `n * inc_E` plus, with a rate cycle, the ideal offset `U` in phase units, as the Python reference computes it (Theta reference, Reference).
+
+A frame where the master gain schedule has a zero frame is exempt in both ears. Without a gain member a schedule has no zero frame. These are the two designed silences, a gain held at 0 and the off share of the theta on-off shape at 100 percent depth (decision 9). Nothing else is exempt. Gamma bursts and swells are not a silence: only the AM depth is gated and the gamma carrier always plays (Bursts), and gamma at 100 percent depth is 0 only at single trough samples. An engine zero a frame or so outside an ideal silence (where `1.0 - e` rounds to 1.0 at an on-off edge), or a carrier zero crossing, adds at most a few non-exempt frames to a run.
+
+**Streams.** The scan of a render read in parts equals the scan of the whole array: the stream scanner keeps the open zero run (its first frame and length, per channel) and the last chunk's overlap from one read to the next, so a run or a step split across two reads is found as in one array.
+
+**Tiers.** The fast tier scans every compile-accepted recipe under `recipes/` (the Epic 6 starters included as they arrive) at both native rates for `F = min(N, seconds_to_samples(60.05, fs))` frames, with every tap: the click tool's last-50 ms exclusion falls after 60 s, so every sample from 50 ms to 60 s is checked. The full tier scans every recipe except the 8 h fixture at full length (a looping recipe at its max run time, `N`), both rates, with the output streamed from the tap dump in parts and the taps checked by its finite check, so no full-length file is written. The 8 h fixture is scanned in the two continuous long jobs, streamed from the long-run tool with its finite check; its hashes are unchanged.
+
+**Finite check.** The test-only tap dump (streamed mode) and long-run tool request every tap with every render call and stop on the first invalid sample in the output or any tap, naming the stream and the frame, with a nonzero exit. The check lives in a harness header under `tests/`, never in `engine/` or the command-line renderer.
+
+### Vectors: render scans
+
+Per native rate: the click exclusion `k`, the chunk length and step at `F >= 20 s`, the fast-tier frames, and the dropout limit with `N_drop` and `N_drop + 1` in ms (exact, 3 decimals). Per exempt case, rate, and ear: the exempt frames of `[0, N)` as merged intervals. Theta depth 100 is the fixture with `am_depth_percent` set to 100 in a harness copy (no fixture carries the on-off shape at 100 percent depth). `drift-8h-all-layers.json`, the 8 h fixture, has no exempt frame.
+
+| fs | Click exclusion k | Click chunk | Chunk step | Fast-tier frames | Dropout N | N (ms) | N + 1 | N + 1 (ms) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 44100 | 2205 | 882000 | 877590 | 2648205 | 44 | 0.998 | 45 | 1.020 |
+| 48000 | 2400 | 960000 | 955200 | 2882400 | 48 | 1.000 | 49 | 1.021 |
+
+| Fixture | Theta depth | fs | End N | Ear | Exempt intervals | Exempt frames | First interval | Last interval |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| gain-master-fade.json | as written | 44100 | 21168000 | left | 1 | 2646000 | [18522000, 21168000) | [18522000, 21168000) |
+| gain-master-fade.json | as written | 44100 | 21168000 | right | 1 | 2646000 | [18522000, 21168000) | [18522000, 21168000) |
+| gain-master-fade.json | as written | 48000 | 23040000 | left | 1 | 2880000 | [20160000, 23040000) | [20160000, 23040000) |
+| gain-master-fade.json | as written | 48000 | 23040000 | right | 1 | 2880000 | [20160000, 23040000) | [20160000, 23040000) |
+| gain-ramp-in-loop.json | as written | 44100 | 52920000 | left | 1 | 1 | [0, 1) | [0, 1) |
+| gain-ramp-in-loop.json | as written | 44100 | 52920000 | right | 1 | 1 | [0, 1) | [0, 1) |
+| gain-ramp-in-loop.json | as written | 48000 | 57600000 | left | 1 | 1 | [0, 1) | [0, 1) |
+| gain-ramp-in-loop.json | as written | 48000 | 57600000 | right | 1 | 1 | [0, 1) | [0, 1) |
+| gain-layer-ramp-10min.json | as written | 44100 | 31752000 | left | 1 | 1 | [0, 1) | [0, 1) |
+| gain-layer-ramp-10min.json | as written | 44100 | 31752000 | right | 1 | 1 | [0, 1) | [0, 1) |
+| gain-layer-ramp-10min.json | as written | 48000 | 34560000 | left | 1 | 1 | [0, 1) | [0, 1) |
+| gain-layer-ramp-10min.json | as written | 48000 | 34560000 | right | 1 | 1 | [0, 1) | [0, 1) |
+| gain-end-fade-loop.json | as written | 44100 | 52920000 | left | 0 | 0 | none | none |
+| gain-end-fade-loop.json | as written | 44100 | 52920000 | right | 0 | 0 | none | none |
+| gain-end-fade-loop.json | as written | 48000 | 57600000 | left | 0 | 0 | none | none |
+| gain-end-fade-loop.json | as written | 48000 | 57600000 | right | 0 | 0 | none | none |
+| minimal-no-layers.json | as written | 44100 | 26460000 | left | 1 | 26460000 | [0, 26460000) | [0, 26460000) |
+| minimal-no-layers.json | as written | 44100 | 26460000 | right | 1 | 26460000 | [0, 26460000) | [0, 26460000) |
+| minimal-no-layers.json | as written | 48000 | 28800000 | left | 1 | 28800000 | [0, 28800000) | [0, 28800000) |
+| minimal-no-layers.json | as written | 48000 | 28800000 | right | 1 | 28800000 | [0, 28800000) | [0, 28800000) |
+| drift-8h-all-layers.json | as written | 44100 | 1270080000 | left | 0 | 0 | none | none |
+| drift-8h-all-layers.json | as written | 44100 | 1270080000 | right | 0 | 0 | none | none |
+| drift-8h-all-layers.json | as written | 48000 | 1382400000 | left | 0 | 0 | none | none |
+| drift-8h-all-layers.json | as written | 48000 | 1382400000 | right | 0 | 0 | none | none |
+| theta-smoothed-on-off-1hz.json | 100 | 44100 | 441000 | left | 10 | 220500 | [11026, 33076) | [407926, 429976) |
+| theta-smoothed-on-off-1hz.json | 100 | 44100 | 441000 | right | 10 | 220500 | [11026, 33076) | [407926, 429976) |
+| theta-smoothed-on-off-1hz.json | 100 | 48000 | 480000 | left | 10 | 240000 | [12001, 36001) | [444001, 468001) |
+| theta-smoothed-on-off-1hz.json | 100 | 48000 | 480000 | right | 10 | 240000 | [12001, 36001) | [444001, 468001) |
+| theta-smoothed-on-off-6hz.json | 100 | 44100 | 441000 | left | 60 | 220500 | [1838, 5513) | [435488, 439163) |
+| theta-smoothed-on-off-6hz.json | 100 | 44100 | 441000 | right | 60 | 220500 | [1838, 5513) | [435488, 439163) |
+| theta-smoothed-on-off-6hz.json | 100 | 48000 | 480000 | left | 60 | 240000 | [2000, 6000) | [474000, 478000) |
+| theta-smoothed-on-off-6hz.json | 100 | 48000 | 480000 | right | 60 | 240000 | [2000, 6000) | [474000, 478000) |
 
 ## Components
 
