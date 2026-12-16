@@ -681,7 +681,7 @@ var EPICS = [
   id: "5", title: "Holds up for hours",
   goal: "Eight-hour renders stay on time and no render has a click, dropout, or invalid sample, with the full tier sharded to fit CI limits.",
   frs: "FR-1 (whole-session drift), FR-13, FR-15 (full tier)",
-  retro: "optional",
+  retro: "done",
   stories: [
   { id:"5.1", title:"Whole-session 8-hour drift and full-tier sharding", status:"done",
     plain:"An 8-hour render stays on time at hour eight, with long renders split to fit CI.",
@@ -772,6 +772,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-15","b445e51","5","Epic 5 retrospective (epic-5-retro-2026-12-15.md): accepted with open items; 4 action items in sprint-status.yaml (tick the Story 5.1 PR-run task, estimate CI growth from measured dev PC to CI ratios from Story 6.1 on, ledger rows for the full.yml long-job duplication and the longrun limiter tap slot, ledger cleanup carried from Epic 4); Audio chose to keep the center-rate drift check for rates and reword the spec; next: Story 6.1"],
   ["2026-12-15","f2205eb","5.2","PR #29 merged (30d4d46) on green runs (full 49606471805: scan-full-windows-x64 11.5 min, continuous 11.3 and 5.6, full windows-x64 38.5, macos-arm64 30.8, windows-arm64 30.9; fast 49606422233: windows-x64 34.4, linux-x64 20.2); budgets set in design log (lll): scan job 20 min, continuous 20, full windows-x64 50, macos-arm64 40; Story 5.2 and Epic 5 done; next: Story 6.1 (Epic 5 retrospective optional)"],
   ["2026-12-15","4347f18","5.2","Code review pass 1: 22 findings from 3 reviewers; 3 patched in cd938e8 (exempt-branch tests, one line per click, full job runs only the full sweep), the rest rejected with evidence; fast sweep adds about 3 to 4 min per pytest job, all under budget (design log (kkk)); ctest 4 of 4, pytest 4719 pass, full tier 344 pass in 7.1 min; story in review"],
   ["2026-12-15","5591488","5.2","Implementation committed (34d9233, 5591488): click, dropout and invalid-sample tools, stream scanner, C++ finite check in arcani-tapdump --stream and arcani-longrun --finite-check, new job scan-full-windows-x64 (35 min provisional), continuous jobs 15 min provisional; rows dropout-length and invalid-samples no longer pending"],
