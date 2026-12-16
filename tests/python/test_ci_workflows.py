@@ -131,6 +131,32 @@ Render scans (Story 5.2), in full.yml:
   the scan wrapper or either option or with the wrong rate, and a shard job
   with any of them are each caught.
 
+Golden records (Story 6.1, decisions 2, 4, and 6; docs/signal-spec.md,
+Golden records):
+
+- fast.yml and full.yml set top-level `env` `GIT_LFS_SKIP_SMUDGE` to "1"
+  (string or integer 1). No `actions/checkout` step in any workflow has an
+  `lfs` key, so no job fetches an LFS object. No workflow file mentions
+  `golden_signoff` (no CI job signs off).
+- Each probe job (windows-x64, windows-arm64, macos-arm64, android-arm64)
+  runs `tools/golden_check.py render` with `--platform <job id>` and
+  `--golden-dir tests/data/golden-selftest`, with an `--out` that is not
+  under `golden/`, and uploads artifact `golden-<job id>` with
+  `retention-days: 1`.
+- android-build's `android-probe-binary` upload path includes
+  build/android-arm64/cli/arcani-render, and its static-binary check step
+  (the step whose `run` checks `statically linked`) checks
+  build/android-arm64/cli/arcani-render; cli/CMakeLists.txt links
+  arcani-render statically on Android (`if(ANDROID)` with
+  `target_link_options(arcani-render PRIVATE -static)`).
+- hash-compare downloads the artifacts with `pattern: golden-*` and runs
+  `golden_check.py compare` with `--golden-dir tests/data/golden-selftest`,
+  `golden_check.py pointers`, and `golden_check.py unchanged`.
+- The golden steps add no job: the job list above is unchanged.
+- Must-fails, on synthetic texts: a checkout with `lfs: true`, a workflow
+  without the skip-smudge variable, a workflow that runs the sign-off tool,
+  and a render step writing under golden/ are each caught.
+
 YAML 1.1 parses the `on:` key as Python True; both spellings are handled.
 """
 
@@ -962,3 +988,148 @@ def test_continuous_and_shard_scan_checks_catch_doctored_jobs():
     assert shard_scan_problems(synthetic_long_job([longrun_line(44100, b[0], b[1], "--finite-check")]))
     assert shard_scan_problems(synthetic_long_job([longrun_line(44100, b[0], b[1], "--pipe-out")]))
     assert shard_scan_problems(synthetic_long_job([scan_line(44100)]))
+
+
+# ------------------------------------------------ golden records (Story 6.1)
+
+SELFTEST_DIR = "tests/data/golden-selftest"
+
+
+def workflow_files():
+    return sorted(list(WORKFLOWS.glob("*.yml")) + list(WORKFLOWS.glob("*.yaml")))
+
+
+def lfs_problems(wf):
+    """Problems of a parsed workflow against the no-LFS-fetch rule."""
+    p = []
+    env = wf.get("env") or {}
+    if env.get("GIT_LFS_SKIP_SMUDGE") not in ("1", 1):
+        p.append(f"top-level env GIT_LFS_SKIP_SMUDGE is {env.get('GIT_LFS_SKIP_SMUDGE')!r}")
+    for job_id, job in (wf.get("jobs") or {}).items():
+        for step in job.get("steps", []):
+            if str(step.get("uses", "")).startswith("actions/checkout@") and "lfs" in (step.get("with") or {}):
+                p.append(f"{job_id}: checkout has an lfs key")
+    return p
+
+
+def names_signoff(text):
+    return "golden_signoff" in text
+
+
+@both
+def test_workflow_skips_lfs_smudge_and_never_fetches_lfs(name):
+    assert lfs_problems(load(name)) == []
+
+
+def test_no_workflow_checkout_fetches_lfs():
+    for path in workflow_files():
+        wf = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for job_id, job in (wf.get("jobs") or {}).items():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    assert "lfs" not in (step.get("with") or {}), (path.name, job_id)
+
+
+def test_no_workflow_runs_the_signoff_tool():
+    files = workflow_files()
+    assert files
+    for path in files:
+        assert not names_signoff(path.read_text(encoding="utf-8")), path.name
+
+
+def golden_render_out(text):
+    """The --out value of a golden_check.py render line, unquoted."""
+    m = re.search(r"--out[ =](\S+)", text)
+    return None if m is None else m.group(1).strip("'\"")
+
+
+def under_golden(value):
+    return re.match(r"^(\./)?golden([/\\]|$)", value or "") is not None
+
+
+def golden_render_problems(job, job_id):
+    p = []
+    lines = [joined(r) for r in runs(job)]
+    found = [t for t in lines if "tools/golden_check.py render" in t]
+    if not found:
+        return ["no step runs tools/golden_check.py render"]
+    text = found[0]
+    if not re.search(rf"--platform[ =]{re.escape(job_id)}(?![\w-])", text):
+        p.append(f"render without --platform {job_id}")
+    if not re.search(rf"--golden-dir[ =]{re.escape(SELFTEST_DIR)}(?![\w/-])", text):
+        p.append(f"render without --golden-dir {SELFTEST_DIR}")
+    out = golden_render_out(text)
+    if out is None:
+        p.append("render without --out")
+    elif under_golden(out):
+        p.append(f"render --out {out} is under golden/")
+    uploads = [s for s in job.get("steps", []) if str(s.get("uses", "")).startswith("actions/upload-artifact@")
+               and (s.get("with") or {}).get("name") == f"golden-{job_id}"]
+    if len(uploads) != 1:
+        p.append(f"{len(uploads)} uploads of golden-{job_id}")
+    elif uploads[0]["with"].get("retention-days") != 1:
+        p.append(f"golden-{job_id} retention-days {uploads[0]['with'].get('retention-days')!r}")
+    return p
+
+
+@pytest.mark.parametrize("job_id", PROBE_JOBS)
+def test_probe_job_renders_the_selftest_golden_and_uploads_it(job_id):
+    assert golden_render_problems(load("full.yml")["jobs"][job_id], job_id) == []
+
+
+def test_android_build_ships_a_static_arcani_render():
+    job = load("full.yml")["jobs"]["android-build"]
+    uploads = [s for s in job.get("steps", []) if (s.get("with") or {}).get("name") == "android-probe-binary"]
+    assert len(uploads) == 1, uploads
+    assert "build/android-arm64/cli/arcani-render" in str(uploads[0]["with"].get("path", "")), uploads[0]
+    static = [s for s in job.get("steps", []) if "statically linked" in str(s.get("run", ""))]
+    assert len(static) == 1, static
+    assert "build/android-arm64/cli/arcani-render" in static[0]["run"], static[0]["run"]
+
+
+def test_cli_cmake_links_arcani_render_statically_on_android():
+    text = (REPO_ROOT / "cli" / "CMakeLists.txt").read_text(encoding="utf-8")
+    m = re.search(r"if\s*\(\s*ANDROID\s*\)(.*?)endif\s*\(", text, re.DOTALL)
+    assert m, "cli/CMakeLists.txt has no if(ANDROID) block"
+    assert re.search(r"target_link_options\s*\(\s*arcani-render\s+PRIVATE\s+-static\s*\)", m.group(1)), m.group(1)
+
+
+def test_hash_compare_runs_the_golden_check():
+    job = load("full.yml")["jobs"]["hash-compare"]
+    downloads = [s for s in job.get("steps", []) if str(s.get("uses", "")).startswith("actions/download-artifact@")]
+    assert any((s.get("with") or {}).get("pattern") == "golden-*" for s in downloads), downloads
+    lines = [joined(r) for r in runs(job)]
+    compare = [t for t in lines if "golden_check.py compare" in t]
+    assert compare, lines
+    assert re.search(rf"--golden-dir[ =]{re.escape(SELFTEST_DIR)}(?![\w/-])", compare[0]), compare[0]
+    assert any("golden_check.py pointers" in t for t in lines), lines
+    assert any("golden_check.py unchanged" in t for t in lines), lines
+
+
+def test_golden_checks_catch_doctored_workflows():
+    checkout = {"uses": "actions/checkout@" + "0" * 40, "with": {"persist-credentials": False}}
+    good = {"env": {"GIT_LFS_SKIP_SMUDGE": "1"}, "jobs": {"a": {"steps": [checkout]}}}
+    assert lfs_problems(good) == []
+    assert lfs_problems({**good, "env": {"GIT_LFS_SKIP_SMUDGE": 1}}) == []
+    assert lfs_problems({**good, "env": {}}), "no skip-smudge variable"
+    assert lfs_problems({**good, "env": {"GIT_LFS_SKIP_SMUDGE": "0"}})
+    bad = {"env": good["env"], "jobs": {"a": {"steps": [{"uses": "actions/checkout@" + "0" * 40,
+                                                          "with": {"lfs": True}}]}}}
+    assert lfs_problems(bad), "a checkout with lfs: true"
+    assert names_signoff("run: uv run python tools/golden_signoff.py --recipe x")
+    upload = {"uses": "actions/upload-artifact@" + "0" * 40,
+              "with": {"name": "golden-macos-arm64", "path": "golden-out", "retention-days": 1}}
+
+    def job(line, up=upload):
+        return {"steps": [{"run": line}, up]}
+
+    ok = ("uv run --no-project python tools/golden_check.py render --renderer build/x --platform macos-arm64 "
+          f"--golden-dir {SELFTEST_DIR} --out golden-out")
+    assert golden_render_problems(job(ok), "macos-arm64") == []
+    assert golden_render_problems(job(ok.replace("--out golden-out", "--out golden/wav")), "macos-arm64")
+    assert golden_render_problems(job(ok.replace("--out golden-out", "--out ./golden")), "macos-arm64")
+    assert golden_render_problems(job(ok.replace("macos-arm64", "windows-x64")), "macos-arm64")
+    assert golden_render_problems(job(ok.replace(SELFTEST_DIR, "golden")), "macos-arm64")
+    assert golden_render_problems(job(ok, {**upload, "with": {**upload["with"], "retention-days": 7}}),
+                                  "macos-arm64")
+    assert golden_render_problems({"steps": [{"run": ok}]}, "macos-arm64")

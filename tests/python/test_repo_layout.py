@@ -1,11 +1,24 @@
-"""Source tree, Git LFS routing for golden files, and CLAUDE.md commands."""
+"""Source tree, Git LFS routing for golden files, and CLAUDE.md commands.
+
+Golden routing (Story 6.1, decisions 1 and 2): `.gitattributes` routes
+`golden/wav/**` through `filter=lfs`, and no line routes `golden/**` as a
+whole (the golden/README.md negation line is gone); `git check-attr filter`
+reports lfs for golden/wav/x.wav and not for golden/manifest.json,
+golden/records/x.json, golden/README.md, or the self-test files under
+tests/data/golden-selftest/. `.lfsconfig` sets `lfs.fetchexclude` to
+`golden/**`. Every blob `git ls-files -s golden/wav` lists is a strict LFS
+pointer (three lines, LF or CRLF). The git tests skip without git.
+"""
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+GIT = shutil.which("git")
 
 SPINE_DIRS = ["engine", "cli", "reference", "tests", "recipes", "golden", "docs"]
 
@@ -15,19 +28,81 @@ def test_spine_directory_exists(name):
     assert (REPO_ROOT / name).is_dir(), f"missing directory {name}/"
 
 
-def test_golden_routed_to_lfs():
+def attribute_lines():
     attrs = REPO_ROOT / ".gitattributes"
     assert attrs.is_file(), "missing .gitattributes"
-    lines = [
+    return [
         line.strip()
         for line in attrs.read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
+
+
+def test_golden_wav_routed_to_lfs():
+    """Story 6.1, decision 1: only golden/wav/** goes to Git LFS."""
     matches = [
-        line for line in lines
-        if line.split()[0] == "golden/**" and "filter=lfs" in line.split()[1:]
+        line for line in attribute_lines()
+        if line.split()[0] == "golden/wav/**" and "filter=lfs" in line.split()[1:]
     ]
-    assert matches, "no .gitattributes line routes golden/** through filter=lfs"
+    assert matches, "no .gitattributes line routes golden/wav/** through filter=lfs"
+
+
+def test_golden_is_not_routed_to_lfs_as_a_whole():
+    lines = attribute_lines()
+    assert not [line for line in lines if line.split()[0] in ("golden/**", "golden/*", "golden")], lines
+    assert not [line for line in lines if line.split()[0] == "golden/README.md"], (
+        "the golden/README.md negation line is no longer needed")
+
+
+def git(*args):
+    if GIT is None:
+        pytest.skip("git is not on PATH")
+    r = subprocess.run([GIT, *args], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return r.stdout
+
+
+def filter_attr(path):
+    out = git("check-attr", "filter", "--", path).strip()
+    prefix = f"{path}: filter: "
+    assert out.startswith(prefix), out
+    return out[len(prefix):]
+
+
+def test_check_attr_routes_only_golden_wavs_to_lfs():
+    assert filter_attr("golden/wav/x.wav") == "lfs"
+    for path in ("golden/manifest.json", "golden/records/x.json", "golden/README.md",
+                 "tests/data/golden-selftest/wav/x.wav", "tests/data/golden-selftest/manifest.json"):
+        assert filter_attr(path) != "lfs", path
+
+
+def test_lfsconfig_excludes_golden_from_fetch():
+    """Story 6.1, decision 2: a plain clone fetches no golden."""
+    path = REPO_ROOT / ".lfsconfig"
+    assert path.is_file(), "missing .lfsconfig"
+    assert git("config", "-f", ".lfsconfig", "lfs.fetchexclude").strip() == "golden/**"
+
+
+POINTER_RE = re.compile(r"\Aversion https://git-lfs\.github\.com/spec/v1\r?\n"
+                        r"oid sha256:[0-9a-f]{64}\r?\n"
+                        r"size [0-9]+\r?\n\Z")
+
+
+def test_every_indexed_golden_wav_is_an_lfs_pointer():
+    for line in git("ls-files", "-s", "--", "golden/wav").splitlines():
+        meta, path = line.split("\t", 1)
+        blob = meta.split()[1]
+        text = git("cat-file", "-p", blob)
+        assert POINTER_RE.match(text), f"{path} is indexed as {text[:80]!r}, not an LFS pointer"
+
+
+def test_pointer_rule_catches_a_real_wav_and_passes_a_pointer():
+    good = "version https://git-lfs.github.com/spec/v1\noid sha256:" + "0" * 64 + "\nsize 288044\n"
+    assert POINTER_RE.match(good)
+    assert POINTER_RE.match(good.replace("\n", "\r\n"))
+    assert not POINTER_RE.match("RIFF....WAVEfmt ")
+    assert not POINTER_RE.match(good.replace("0" * 64, "A" * 64))
+    assert not POINTER_RE.match(good + "extra\n")
 
 
 def commands_block():
