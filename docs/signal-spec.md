@@ -2,7 +2,7 @@
 
 This file is the only source of signal formulas (AD-19). The engine (`engine/`) and the Python reference (`reference/`) each implement it on their own; neither defines a formula of its own, and neither is ported from the other. A shape or stage not in this file does not exist.
 
-Story 0.2 writes the core and sine sections. Story 1.2 writes the internal block size and the stub chain. Story 1.4 writes 24-bit rounding. Story 1.5 adds the theta reference oscillator to the stub chain. Story 2.1 writes the theta reference (envelope shapes, depth law). Story 2.2 writes the gamma PAC layer, uncoupled (AM law, constant depth). Story 2.3 writes coupling (coupling phase, smooth swell). Story 2.5 writes the binaural layer and the rate curve (beat rate cycle, closed-form phase integral). Story 2.4 writes bursts (burst gate, burst constants). Story 2.6 applies the rate curve to the theta and gamma rates. Story 2.7 writes the loop (opening, body, seams, and the end at the max run time). Story 3.1 writes the components (the spectral line model of every shape and the component table). Story 3.2 writes the spacing rule (the closed-form minimum distance per ear and pair, the error detail, and the margins). Story 3.3 writes the preview (the preview frames, the layer count per ear, and the preview gain; a step of the command-line renderer, not an engine stage). Story 4.1 writes loudness (K-weighting, integrated loudness with its gates, the calibration signals, the measurement window and its rule, and the report member; a measurement in the tooling, not an engine stage). Story 4.2 writes the loudness gain (the loudness hash, the gain rounding and its text, the linear gain and where it is applied, the final compile checks, the store command and its file rewrite, and the final-mode loudness checks). Story 4.4 writes the gain ramps (the per-layer and master gain schedules, their law and compile rules, the before- and after-gain taps, the silent theta reference rule, and the steady loudness window). Story 4.5 writes the limiter (the stereo-linked sample-peak clamp of the master chain, its ceiling, its taps, and the limiter idle assertion). Story 5.1 writes drift (the worst-case timing error of a whole session from its integer increments, including the beat rate and the rate cycles, and the run it is judged over; a check in the tests, not an engine stage). Story 5.2 writes the render scans (clicks over the whole render, dropouts with the exempt frames of the designed silences, and NaN or infinite values in the output and every tap; a check in the tests, not an engine stage). A later story adds the resampler.
+Story 0.2 writes the core and sine sections. Story 1.2 writes the internal block size and the stub chain. Story 1.4 writes 24-bit rounding. Story 1.5 adds the theta reference oscillator to the stub chain. Story 2.1 writes the theta reference (envelope shapes, depth law). Story 2.2 writes the gamma PAC layer, uncoupled (AM law, constant depth). Story 2.3 writes coupling (coupling phase, smooth swell). Story 2.5 writes the binaural layer and the rate curve (beat rate cycle, closed-form phase integral). Story 2.4 writes bursts (burst gate, burst constants). Story 2.6 applies the rate curve to the theta and gamma rates. Story 2.7 writes the loop (opening, body, seams, and the end at the max run time). Story 3.1 writes the components (the spectral line model of every shape and the component table). Story 3.2 writes the spacing rule (the closed-form minimum distance per ear and pair, the error detail, and the margins). Story 3.3 writes the preview (the preview frames, the layer count per ear, and the preview gain; a step of the command-line renderer, not an engine stage). Story 4.1 writes loudness (K-weighting, integrated loudness with its gates, the calibration signals, the measurement window and its rule, and the report member; a measurement in the tooling, not an engine stage). Story 4.2 writes the loudness gain (the loudness hash, the gain rounding and its text, the linear gain and where it is applied, the final compile checks, the store command and its file rewrite, and the final-mode loudness checks). Story 4.4 writes the gain ramps (the per-layer and master gain schedules, their law and compile rules, the before- and after-gain taps, the silent theta reference rule, and the steady loudness window). Story 4.5 writes the limiter (the stereo-linked sample-peak clamp of the master chain, its ceiling, its taps, and the limiter idle assertion). Story 5.1 writes drift (the worst-case timing error of a whole session from its integer increments, including the beat rate and the rate cycles, and the run it is judged over; a check in the tests, not an engine stage). Story 5.2 writes the render scans (clicks over the whole render, dropouts with the exempt frames of the designed silences, and NaN or infinite values in the output and every tap; a check in the tests, not an engine stage). Story 6.1 writes the golden records (the sign-off record, the golden manifest, the sign-off tool, and the golden check in CI; tooling, not an engine stage). A later story adds the resampler.
 
 **Conventions:**
 
@@ -2888,7 +2888,9 @@ e(f) = |inc * fs / 2^64 - f|      exact rational arithmetic
 - **Rate:** `theta_reference.rate_hz` (`inc_E`) and `gamma_pac.rate_hz` (`inc_M`). The center term is `e(r) * T` cycles of envelope phase.
 - **Beat rate:** the beat phase is `phase_R[n] - phase_L[n] = n * (inc_C - inc_L) + U[n]` (Binaural layer, Oscillators; Rate curve, Engine), so the center term is `|(inc_C - inc_L) * fs / 2^64 - r| * T` cycles, with `r = beat_rate_hz`. The binary64 rounding of `f_C = f_L + r` is inside it.
 - **Rate cycle:** any `rate_cycle` or `beat_rate_cycle`. The cycle phase plays `inc_P` (from the binary64 `q_P = 1.0 / period_s`, Rate curve, Engine), not exactly `1 / P`, so the curve itself drifts by `tau_P = e_P * T * P` seconds, with `e_P = |inc_P * fs / 2^64 - 1 / P|` against the exact `1 / P` (the rounding of `q_P` is inside it). The offset `U = K * (c0 - cos(2 * pi * theta + phi0))` of the cycle phase `theta` (in cycles) has slope at most `2 * pi * K = s * P` cycles per cycle, so the drifted cycle phase moves the curved rate's phase by at most `s * P * e_P * T` cycles.
-- **Timing error of a rate or the beat rate:** its phase error over its center rate, `tau = (center term + s * P * e_P * T) / r`; without a cycle the second term is 0. At `r = 0`, which only a beat rate can have, `s = 0` (`r - s >= 0`, Rate curve, Range checks) and `inc_C = inc_L`, so `tau = 0`. Every compile-accepted cycle has `s <= r`, so the cycle term adds at most `tau_P`.
+- **Timing error of a rate or the beat rate:** a rate's phase error, judged against 1 ms at its center rate: `tau = (center term + s * P * e_P * T) / r`; without a cycle the second term is 0. At `r = 0`, which only a beat rate can have, `s = 0` (`r - s >= 0`, Rate curve, Range checks) and `inc_C = inc_L`, so `tau = 0`. Every compile-accepted cycle has `s <= r`, so the cycle term adds at most `tau_P`.
+
+**Tiny center beat rates (Story 6.1, Epic 5 retro F11, Audio option A, 2026-12-15).** Dividing by the center rate is what turns a phase error into a time, so a tiny nonzero center beat rate can false-fail: its phase error is far below one cycle, yet divided by a center rate near 0 Hz it exceeds 1 ms. The worked case below (Vectors: drift, the tiny center beat rate table) is an inline recipe, not a fixture under `recipes/`: an 8 h binaural layer with a 400 Hz left carrier and a 1e-8 Hz beat rate, no cycle. Its beat phase error is about 6.1e-10 cycles at 44.1 kHz and 2.4e-11 cycles at 48 kHz, and its timing error is about 61 ms and 2.4 ms, so it fails row `drift-8h`. The check is kept as written, and row `drift-8h` is unchanged.
 
 The roundings of `K`, `c0 - c`, and the cycle cosine (Rate curve, Error bound) are bounded for every `n` and do not grow with it, so they belong to each tap's reference-match bound, not to drift. Seek changes nothing here: the phase at frame `k` is the same function of `k` with or without it (Rate curve, Seek; Loop, Seek).
 
@@ -2898,7 +2900,7 @@ The roundings of `K`, `c0 - c`, and the cycle cosine (Rate curve, Error bound) a
 
 ### Vectors: drift
 
-Per drift fixture and native rate, every increment-driven signal: the run `T`, the frequency `f` as a hex float (for a rate cycle the binary64 nearest `1 / P`), its increment (for the beat rate `inc_C - inc_L`), the played error, the cycle increment and its error where a cycle applies, and the timing error `tau` (for a rate cycle `tau_P`), each to 6 significant digits; the JSON also holds each as an exact fraction. `loop-swell-theta-cycle.json` loops, so its run is its 20 min max run time; `binaural-beat-0.json` has a 0 Hz beat rate, so its beat rate has no drift.
+Per drift fixture and native rate, every increment-driven signal: the run `T`, the frequency `f` as a hex float (for a rate cycle the binary64 nearest `1 / P`), its increment (for the beat rate `inc_C - inc_L`), the played error, the cycle increment and its error where a cycle applies, and the timing error `tau` (for a rate cycle `tau_P`), each to 6 significant digits; the JSON also holds each as an exact fraction. `loop-swell-theta-cycle.json` loops, so its run is its 20 min max run time; `binaural-beat-0.json` has a 0 Hz beat rate, so its beat rate has no drift. The third table is the tiny center beat rate case (inline recipe, Story 6.1): each signal's phase error in cycles (`e(f) * T`), its timing error, and the result against row `drift-8h`.
 
 | Fixture | fs | T (s) | Signal | f (hex) | inc | Error (Hz) | Period inc | Period error (Hz) | Timing error (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -2947,6 +2949,15 @@ Per drift fixture and native rate, every increment-driven signal: the run `T`, t
 | loop-swell-theta-cycle.json | 48000 | 1200.0 | 5 | theta rate cycle | 7.26086e-12 |
 | binaural-beat-0.json | 44100 | 5.0 | 3 | binaural left carrier | 1.32273e-16 |
 | binaural-beat-0.json | 48000 | 5.0 | 3 | binaural left carrier | 6.93889e-17 |
+
+| Case | fs | T (s) | Signal | f (hex) | inc | Error (Hz) | Phase error (cycles) | Timing error (s) | Row | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tiny center beat rate | 44100 | 28800.0 | binaural left carrier | `0x1.9000000000000p+8` | 167317406564258976 | 1.05818e-14 | 3.04756e-10 | 7.61891e-13 | drift-8h | pass |
+| tiny center beat rate | 44100 | 28800.0 | binaural right carrier at the center rate | `0x1.900000002af32p+8` | 167317406568441920 | 2.37727e-14 | 6.84652e-10 | 1.71163e-12 | drift-8h | pass |
+| tiny center beat rate | 44100 | 28800.0 | beat rate | `0x1.5798ee2308c3ap-27` | 4182944 | 2.11237e-14 | 6.08362e-10 | 6.08362e-2 | drift-8h | fail |
+| tiny center beat rate | 48000 | 28800.0 | binaural left carrier | `0x1.9000000000000p+8` | 153722867280912928 | 5.55112e-15 | 1.59872e-10 | 3.99680e-13 | drift-8h | pass |
+| tiny center beat rate | 48000 | 28800.0 | binaural right carrier at the center rate | `0x1.900000002af32p+8` | 153722867284756000 | 1.26565e-14 | 3.64508e-10 | 9.11271e-13 | drift-8h | pass |
+| tiny center beat rate | 48000 | 28800.0 | beat rate | `0x1.5798ee2308c3ap-27` | 3843072 | 8.27404e-16 | 2.38292e-11 | 2.38292e-3 | drift-8h | fail |
 
 ## Render scans
 
@@ -5823,3 +5834,77 @@ else:                   v = x rounded to the nearest integer, ties to even
 | round | -0.1 | `-0x1.999999999999ap-4` | `-0x1.999999999999ap+19` | -838861 | `3333f3` |
 | round | stub chain sample (beat 0, 44.1 kHz, n = 37, left) | `0x1.b7b6766e57522p-1` | `0x1.b7b6766e57522p+22` | 7204254 | `9eed6d` |
 | round | 406 Hz binaural sine sample (48 kHz, n = 63) | `-0x1.a4084ea41d438p-3` | `-0x1.a4084ea41d438p+20` | -1720453 | `7bbfe5` |
+
+## Golden records
+
+Story 6.1 writes the golden records: the sign-off record that binds a listener's approval to the exact bytes heard, the golden manifest, the sign-off tool, and the golden check in CI. It adds no engine formula and changes no sample, hash pin, or product `arcani-render` behavior; it is tooling, not an engine stage (AD-15; design log 2026-10-29 (q), 2026-11-01 (v), 2026-12-15 (mmm)).
+
+**Golden render.** `arcani-render RECIPE --out WAV --report REPORT --rate R --mode final`. Its hash is the SHA-256 of the whole WAV file, header included, as lowercase hex. Any non-zero exit fails the entry, exit 4 included (an assertion failed, though the WAV is written).
+
+**Layout.** A golden directory (default `golden/`; the self-test uses `tests/data/golden-selftest/`) holds:
+
+- `manifest.json`: `{"source": TEXT, "entries": [ENTRY, ...]}`.
+- `records/<stem>-<rate>.json`: one record per signed entry and rate, where `<stem>` is the recipe file name without `.json`.
+- `wav/<stem>-48000.wav`: the 48 kHz golden. Only `golden/wav/**` is routed to Git LFS, so `manifest.json` and the records stay plain text. A 44.1 kHz golden is never stored; Audio keeps it in a local backup, and its record alone binds it.
+
+**Manifest entries.** Each entry is one of:
+
+- **signed:** `{"name": NAME, "recipe": PATH, "rates": [R, ...], "mode": "final"}`, exactly these keys. `PATH` is the recipe file, relative to the repo root with `/` separators; each rate is 44100 or 48000, at least one, no repeat.
+- **pending:** `{"name": NAME, "status": "pending", "story": KEY}`, exactly these keys. `KEY` is a `development_status` key of `sprint-status.yaml`.
+
+A manifest fails as a whole, naming the entry, when an entry has another key set, an empty name, an unknown recipe (no such file), a rate outside 44100 and 48000, a repeated rate, a mode other than `final`, or a name or recipe that repeats in the manifest or in another golden directory of the same run (a duplicate entry). A record file whose recipe and rate match no signed entry is an orphan and fails, as does a WAV file that matches no 48 kHz signed entry.
+
+**Record.** A JSON object with exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `recipe` | the entry's recipe path |
+| `rate` | 44100 or 48000, matching the file name |
+| `stage` | `provisional` (Audio) or `full` (a second listener); CI accepts both |
+| `signer` | a non-empty name |
+| `date` | an ISO date `YYYY-MM-DD` that exists |
+| `sha256` | 64 lowercase hex digits, the hash of the WAV heard, computed by the sign-off tool |
+| `coverage` | `"full"`, or a non-empty list of heard ranges `[start_s, end_s]`, numbers with `0 <= start_s < end_s`; a 48 kHz record is always `"full"` (design log (v)) |
+| `determinism_key` | the render report's `determinism_key` at sign-off: `recipe_hash` (64 lowercase hex), `asset_hashes` (a list), `engine_version` (text), `sample_rate` (equal to `rate`) |
+| `audio` | `lfs` at 48 kHz, `local-backup` at 44.1 kHz |
+| `commit` | the 40 lowercase hex digit commit the sign-off tool ran at |
+
+A missing or extra key, an unknown stage, malformed coverage, or a value outside these fails the record, naming its file.
+
+**LFS pointer.** A stored 48 kHz golden is read without fetching LFS. Its file is a strict pointer: exactly the three lines `version https://git-lfs.github.com/spec/v1`, `oid sha256:<64 lowercase hex>`, and `size <decimal>`, in that order, each ended by LF or CRLF, nothing else. The pointer's oid is the golden's stored hash. In CI (environment variable `CI` or `GITHUB_ACTIONS` set and not empty, or `--strict-pointers`) anything else in `wav/` fails, naming the file. On the dev PC, after `git lfs pull --include`, a file that starts with `RIFF` is a real WAV and its SHA-256 is the stored hash.
+
+**Lookup and verdicts.** A record is found by recipe and rate, never by determinism key, so a re-key with unchanged bytes keeps its sign-off. For each signed entry and rate, on each platform:
+
+| State | Condition | Verdict |
+| --- | --- | --- |
+| signed | render hash equals the record `sha256`; at 48 kHz the stored hash equals it too | pass, the stage is reported |
+| carried over | as signed, but the render's determinism key differs from the record's | pass, reported `carried over` |
+| changed | render hash differs from the record `sha256` | fail, naming recipe, rate, and platform |
+| unsigned | the stored hash (pointer oid) differs from the record `sha256`, either stage | fail, reported `unsigned`, naming the record |
+| missing | no record, or a 48 kHz entry with no file in `wav/` | fail, naming the entry |
+| render failed | the render exited non-zero, or the platform has no render for the entry | fail, naming the exit code and platform |
+| pending | a pending entry while `6-7-provisional-sign-off-session-and-v0-1-gate-report` is not `done` | pass, reported `pending`, naming the entry and story |
+| pending late | a pending entry once that key is `done` | fail, naming the entry and story |
+
+A pending entry also fails when its story key, or the `6-7-provisional-sign-off-session-and-v0-1-gate-report` key, is absent from `development_status`. `sprint-status.yaml` is read with the standard library only: the lines indented under the top-level `development_status:` key, each `key: value`, with `#` comments and blank lines skipped.
+
+**Tolerance mode (S0.2 fallback).** A (platform, `golden-<stem>-<rate>`) pair listed in `ci/hash_tolerance.json`, read by `load_tolerance` of `tools/hash_compare.py` (citations and the reference rule unchanged), skips the golden hash on that platform. Instead its WAV is compared with the same run's windows-x64 WAV of the same entry: both data chunks are decoded as 24-bit signed little-endian samples, each divided by 2^23, and the pair passes only when `20 * log10(max |a - b|)` is strictly below `bound_dbfs` (minus infinity when equal). Two WAVs that are not 24-bit PCM, or whose sample counts differ, fail. The platform in tolerance mode uploads its WAV, and windows-x64 uploads its own WAV of each entry that any platform runs in tolerance mode.
+
+**Golden check.** `tools/golden_check.py`, standard library plus `tools/hash_compare.py`, exit 0 on pass, 1 on any failure (one line per failure), 2 on a usage error. Every mode takes `--golden-dir DIR`, repeatable (default `golden`), and `--repo-root DIR` (default the repo), against which recipe paths are read.
+
+- `render --renderer EXE --platform P --out DIR [--tolerance FILE] [--design-log FILE]`: renders every rate of every signed entry, writes `DIR/manifest.json` as `{"platform": P, "renders": [{"recipe": PATH, "rate": R, "exit_code": N, "sha256": HEX or null, "determinism_key": OBJECT or null}, ...]}`, and copies the WAV to `DIR/<stem>-<rate>.wav` where tolerance mode needs it. Pending entries render nothing. It exits 1, after writing the manifest, when any render exits non-zero.
+- `compare ROOT [--platforms a,b,c,d] [--reference windows-x64] [--tolerance FILE] [--design-log FILE] [--sprint-status FILE] [--strict-pointers]`: reads `ROOT/golden-<platform>/manifest.json` for each platform and applies the verdict table. It prints one line per entry and rate (state, stage, platforms) and one per pending entry.
+- `pointers [--max-bytes 1023]`: every file in each `wav/` is a strict pointer of at most `--max-bytes` bytes.
+- `unchanged`: like `tools/check_recipes_unchanged.py`, `git status --porcelain --untracked-files=all` on each golden directory prints nothing; exit 2 on a git error.
+
+**Sign-off tool.** `tools/golden_signoff.py --recipe PATH --rate R --heard WAV --record DRAFT [--renderer EXE] [--golden-dir DIR] [--repo-root DIR]`, dev PC only. `DRAFT` is a JSON object with exactly `stage`, `signer`, `date`, and `coverage`. The tool has no hash argument. It refuses, with a non-zero exit and a message naming the cause, when:
+
+- `CI` or `GITHUB_ACTIONS` is set and not empty;
+- there is no draft, or the draft is not exactly those four keys (a supplied `sha256`, `determinism_key`, `audio`, or `commit` included), or a value is invalid;
+- the recipe has no `loudness_gain_db` (no stored gain, so no final mode);
+- `git status --porcelain` in the repo root lists any path under `engine/`, `cli/`, or the recipe;
+- its own golden render exits non-zero, or the heard WAV is not byte-identical to it.
+
+Otherwise it writes `records/<stem>-<rate>.json` with the SHA-256 it computed, the render's determinism key, `audio`, and `git rev-parse HEAD` as `commit`, and at 48 kHz copies the heard WAV to `wav/<stem>-48000.wav`. It never edits the manifest. No CI job runs it or writes under `golden/`.
+
+**Self-test entry.** `tests/data/golden-selftest/` holds a manifest with one signed entry, `recipes/fixtures/valid/stub-chain-1s-beat-6.json` at 44100 and 48000 Hz in final mode (its stored gain -10.00 dB exits 0 at both rates), its two records, and a hand-written 48 kHz pointer, outside `golden/` and so not routed to LFS. The records come from dev PC renders through a test helper, pinned like `ci/hash_expected.json`, never through the sign-off tool. Every platform job renders it and `hash-compare` checks it with `--golden-dir`, so the render, pointer, and compare path is proven on all four platforms before any starter exists.

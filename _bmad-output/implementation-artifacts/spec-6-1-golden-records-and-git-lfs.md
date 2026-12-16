@@ -2,8 +2,8 @@
 title: 'Story 6.1: Golden records and Git LFS'
 type: 'feature'
 created: '2026-12-15'
-status: 'ready-for-dev'
-baseline_commit: '3c46ffa'
+status: 'in-progress'
+baseline_commit: '3c46ffa3645bb2acec17f2413503b30e738b0e55'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
