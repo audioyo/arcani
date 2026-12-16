@@ -708,13 +708,15 @@ var EPICS = [
   frs: "FR-14, FR-16, FR-17",
   retro: "optional",
   stories: [
-  { id:"6.1", title:"Golden records and Git LFS", status:"backlog",
+  { id:"6.1", title:"Golden records and Git LFS", status:"ready-for-dev",
     plain:"Approved renders stored as golden files with a sign-off record bound to the exact bytes heard.",
-    steps:S7(), acs:[
+    steps:[true,false,false,false,false,false,false],
+    stepNotes:["7e7ff7d: spec approved 2026-12-15 by Audio after one review pass (13 findings folded in); 48 kHz goldens only in LFS (Audio), sign-off tool bound to the heard bytes, golden check on all four platforms without fetching LFS, pending starters until 6.7; F11 Drift wording and CI ratio estimate ride along"],
+    acs:[
       [" ","golden/ in Git LFS, keyed by determinism key, with stage, signer, date, SHA-256, coverage"],
       [" ","CI compares render hash with the record; mismatch or missing golden fails; CI never downloads WAVs"],
       [" ","Tolerance-mode platforms compare against the Windows x64 render instead"],
-      [" ","LFS storage and bandwidth quota checked (about 4.6 GB)"],
+      [" ","LFS storage and bandwidth quota checked (48 kHz only, about 2.3 GiB; Audio 2026-12-15)"],
       [" ","Hash mismatch reports unsigned; sign-off survives a re-key when bytes match"],
       [" ","Only the sign-off tool writes goldens; pending entries fail once 6.7 is done"]
     ] },
@@ -772,6 +774,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-15","7e7ff7d","6.1","Spec approved by Audio (spec-6-1-golden-records-and-git-lfs.md) after one review pass: 48 kHz goldens only in Git LFS, 44.1 kHz bound by the hash in its record; sign-off tool renders and compares the heard file; golden check on all four platforms reads LFS pointers and never fetches WAVs; starters pending until 6.7; Drift wording (F11) and CI ratio estimate folded in"],
   ["2026-12-15","b445e51","5","Epic 5 retrospective (epic-5-retro-2026-12-15.md): accepted with open items; 4 action items in sprint-status.yaml (tick the Story 5.1 PR-run task, estimate CI growth from measured dev PC to CI ratios from Story 6.1 on, ledger rows for the full.yml long-job duplication and the longrun limiter tap slot, ledger cleanup carried from Epic 4); Audio chose to keep the center-rate drift check for rates and reword the spec; next: Story 6.1"],
   ["2026-12-15","f2205eb","5.2","PR #29 merged (30d4d46) on green runs (full 49606471805: scan-full-windows-x64 11.5 min, continuous 11.3 and 5.6, full windows-x64 38.5, macos-arm64 30.8, windows-arm64 30.9; fast 49606422233: windows-x64 34.4, linux-x64 20.2); budgets set in design log (lll): scan job 20 min, continuous 20, full windows-x64 50, macos-arm64 40; Story 5.2 and Epic 5 done; next: Story 6.1 (Epic 5 retrospective optional)"],
   ["2026-12-15","4347f18","5.2","Code review pass 1: 22 findings from 3 reviewers; 3 patched in cd938e8 (exempt-branch tests, one line per click, full job runs only the full sweep), the rest rejected with evidence; fast sweep adds about 3 to 4 min per pytest job, all under budget (design log (kkk)); ctest 4 of 4, pytest 4719 pass, full tier 344 pass in 7.1 min; story in review"],
