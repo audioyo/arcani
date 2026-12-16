@@ -82,8 +82,8 @@ development_status:
   5-2-clicks-dropouts-nan-and-infinite-values: done
   epic-5-retrospective: done
 
-  epic-6: backlog
-  6-1-golden-records-and-git-lfs: backlog
+  epic-6: in-progress
+  6-1-golden-records-and-git-lfs: ready-for-dev
   6-2-listening-checklist: backlog
   6-3-focus-starter: backlog
   6-4-learn-starter: backlog

@@ -32,8 +32,8 @@ Sources: Story 6.1 AC (`_bmad-output/planning-artifacts/epics.md`), design log 2
 
 | Mode | Source | Check |
 | --- | --- | --- |
-| exact | platform absent from `ci/hash_tolerance.json` | golden hash compare above |
-| tolerance | platform listed there (S0.2 fallback) | sample by sample against the same-run Windows x64 render of the same recipe, within -100 dBFS; no golden hash check |
+| exact | (platform, `golden-<stem>-<rate>`) pair absent from `ci/hash_tolerance.json` | golden hash compare above |
+| tolerance | pair listed there (S0.2 fallback) | sample by sample against the same-run Windows x64 render of the same recipe, within -100 dBFS; no golden hash check |
 
 ## Must-fail cases (harness only)
 
