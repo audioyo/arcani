@@ -98,7 +98,8 @@ def repo(tmp_path):
     return root
 
 
-def draft(tmp_path, rate=48000, **change):
+def draft(tmp_path, rate=48000, /, **change):
+    # rate is positional-only so a supplied "rate" key reaches the draft (Story 6.1 implementation fix).
     data = {"stage": "provisional", "signer": "Audio", "date": "2026-12-15",
             "coverage": "full" if rate == 48000 else [[0, 0.25], [0.75, 1]]}
     for k, v in change.items():

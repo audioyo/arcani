@@ -94,11 +94,11 @@ Decisions (planning, 2026-12-15; Audio can overrule any at approval):
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md` -- Drift rewording and worked vector; new Golden records passage (record, manifest, verdicts); entry (mmm) with the LFS quota figures and remedy -- spec before code.
-- [ ] Failing tests (QA agent, tests-only commit) -- record schema, sign-off tool, check verdicts, tolerance branch, pending, workflow structure (no LFS fetch, no golden writes, golden steps on four platforms), repo layout -- tests first.
-- [ ] `tools/golden_signoff.py`, `tools/golden_check.py`, `golden/manifest.json`, `golden/README.md`, `.gitattributes`, `.lfsconfig`, `tests/data/golden-selftest/` -- tools, pending manifest, routing, self-test records.
-- [ ] `cli/CMakeLists.txt`, `.github/workflows/full.yml`, `tools/ci_verdict.py`, `ci/wall_time_budget.json` -- Android static link; `GIT_LFS_SKIP_SMUDGE`; render steps; compare, pointer-size and golden-unchanged steps in `hash-compare`; android `arcani-render` upload.
-- [ ] `docs/ci-setup.md`, `deferred-work.md` -- ratios and estimate; close B6.
+- [x] `docs/signal-spec.md`, `tools/signal_spec_vectors.py`, `tests/data/signal_spec_vectors.json`, `docs/design-log.md` -- Drift rewording and worked vector; new Golden records passage (record, manifest, verdicts); entry (mmm) with the LFS quota figures and remedy -- spec before code.
+- [x] Failing tests (QA agent, tests-only commit) -- record schema, sign-off tool, check verdicts, tolerance branch, pending, workflow structure (no LFS fetch, no golden writes, golden steps on four platforms), repo layout -- tests first.
+- [x] `tools/golden_signoff.py`, `tools/golden_check.py`, `golden/manifest.json`, `golden/README.md`, `.gitattributes`, `.lfsconfig`, `tests/data/golden-selftest/` -- tools, pending manifest, routing, self-test records.
+- [x] `cli/CMakeLists.txt`, `.github/workflows/full.yml`, `tools/ci_verdict.py`, `ci/wall_time_budget.json` -- Android static link; `GIT_LFS_SKIP_SMUDGE`; render steps; compare, pointer-size and golden-unchanged steps in `hash-compare`; android `arcani-render` upload.
+- [x] `docs/ci-setup.md`, `deferred-work.md` -- ratios and estimate; close B6.
 - [ ] After the PR run: log job times against the estimate in the design log.
 
 **Acceptance Criteria:**
@@ -106,6 +106,12 @@ Decisions (planning, 2026-12-15; Audio can overrule any at approval):
 - Given a PR into main, when the full tier runs, then all four platforms render the self-test entry and match its record, no job fetches an LFS object, and a doctored compare (changed byte, missing record, late pending) fails the verdict.
 
 ## Implementation Notes
+
+- **Self-test fixture (decision 7):** `recipes/fixtures/valid/stub-chain-1s-beat-6.json` (1 s, stored gain -10.00 dB, exit 0 in final mode at both rates; its final render is already pinned on four platforms as `stub-chain-final-*`). Records and the 48 kHz pointer are written by the test helper `tests/python/golden_selftest.py` (dev PC renders; sha256 44100 `4bbd6511...`, 48000 `e83a9a82...`, 288044 bytes), never by the sign-off tool. Entry name `selftest-stub-chain`.
+- **Interfaces:** as written in `docs/signal-spec.md`, Golden records. `tools/golden_check.py` modes `render`, `compare`, `pointers`, `unchanged`; `--golden-dir` repeatable, relative paths read from the working directory, default `<repo root>/golden`. `tools/golden_signoff.py` imports its schema and render helpers from `tools/golden_check.py`.
+- **No new jobs:** render steps in the four probe jobs, and pointers, compare and unchanged steps in `hash-compare`, so `FULL_JOBS`, `REQUIRED_JOBS`, `verdict.needs` and `ci/wall_time_budget.json` are unchanged; budgets get revisited from the PR run.
+- **Test fix during implementation:** `tests/python/test_golden_signoff.py` helper `draft(tmp_path, rate=48000, **change)` swallowed a supplied `rate` key as its own parameter, so the `[rate]` supplied-field case never put `rate` in the draft. `rate` is now positional-only; no assertion changed.
+- **Dev PC configure:** a change to `tests/data/signal_spec_vectors.json` re-runs `tests/cpp/SpecTables.cmake`, about 8 to 10 min of configure on the dev PC; not a hang.
 
 ## Spec Change Log
 

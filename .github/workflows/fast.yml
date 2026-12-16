@@ -19,6 +19,12 @@ concurrency:
   group: fast-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Story 6.1: no job fetches a Git LFS object (the golden WAVs); a stored
+  # golden's hash is read from its LFS pointer oid (docs/signal-spec.md,
+  # Golden records; design log 2026-12-15 (mmm)).
+  GIT_LFS_SKIP_SMUDGE: "1"
+
 jobs:
   linux-x64:
     name: linux-x64
