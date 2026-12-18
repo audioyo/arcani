@@ -43,9 +43,8 @@ beat_rate_hz 1e-8} at both rates (each signal's f, increment, played error,
 phase error e(f) * T in cycles, and timing error, as exact fractions), and
 each row's result is pass or fail against row drift-8h, read as above: the
 beat rate fails (a phase error far below one cycle divided by a center rate
-near 0 Hz) and both carriers pass. The case is inline, not a fixture: no
-recipe under recipes/ has a beat rate strictly between 0 and 1e-6 Hz, where
-the all-recipes test would fail on it. Row drift-8h is unchanged (1 ms).
+near 0 Hz) and both carriers pass. The case is inline, not a fixture: as a
+recipe under recipes/ the all-recipes test would fail on it. Row drift-8h is unchanged (1 ms).
 
 The bound comes from row drift-8h and the length from row session-length;
 no threshold or range is written here as a literal. The binary tests skip
@@ -323,20 +322,6 @@ def test_tiny_center_beat_rate_fails_the_row_and_its_carriers_pass(fs):
     rows = {r["signal"]: r["result"] for r in VECTORS["drift_tiny_beat"] if r["fs"] == fs}
     assert rows == {"binaural left carrier": "pass", "binaural right carrier at the center rate": "pass",
                     "beat rate": "fail"}, rows
-
-
-def test_no_recipe_has_a_tiny_nonzero_beat_rate():
-    found = []
-    for path in sorted(RECIPES.rglob("*.json")):
-        try:
-            data = load(path)
-        except (ValueError, UnicodeDecodeError):
-            continue
-        b = data.get("binaural") if isinstance(data, dict) else None
-        r = b.get("beat_rate_hz") if isinstance(b, dict) else None
-        if isinstance(r, (int, float)) and not isinstance(r, bool) and 0 < r < 1e-6:
-            found.append(str(path.relative_to(REPO_ROOT)))
-    assert found == [], found
 
 
 # ------------------------------------------------------------ binaries

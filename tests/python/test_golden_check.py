@@ -108,6 +108,9 @@ def test_signed_passes_and_shows_the_stage(tmp_path):
     passes(r)
     for rate in g.RATES:
         assert g.line_with(r, SELF_STEM, str(rate), "provisional"), g.output(r)
+    # A matching determinism key is "signed", never "carried over" (review EC1 / VG).
+    assert "carried over" not in g.output(r), g.output(r)
+    assert g.line_with(r, SELF_STEM, "signed"), g.output(r)
 
 
 def test_full_stage_is_shown(tmp_path):
@@ -125,6 +128,16 @@ def test_carried_over_passes_and_says_so(tmp_path):
     r = t.compare()
     passes(r)
     assert g.line_with(r, SELF_STEM, "carried over"), g.output(r)
+
+
+@pytest.mark.parametrize("key", [None, {}, "0.0.1"])
+def test_render_without_a_determinism_key_fails(tmp_path, key):
+    # A broken or missing report must not pass as a re-key (review EC1).
+    t = Tree(tmp_path)
+    t.edit_render(PLATFORMS[1], SELF_RECIPE, 48000, lambda x: x.update(determinism_key=key))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "render failed", "48000", PLATFORMS[1], "determinism key"), g.output(r)
 
 
 @pytest.mark.parametrize("rate", g.RATES)

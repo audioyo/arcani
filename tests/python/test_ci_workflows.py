@@ -1067,8 +1067,29 @@ def golden_render_problems(job, job_id):
                and (s.get("with") or {}).get("name") == f"golden-{job_id}"]
     if len(uploads) != 1:
         p.append(f"{len(uploads)} uploads of golden-{job_id}")
-    elif uploads[0]["with"].get("retention-days") != 1:
-        p.append(f"golden-{job_id} retention-days {uploads[0]['with'].get('retention-days')!r}")
+    else:
+        if uploads[0]["with"].get("retention-days") != 1:
+            p.append(f"golden-{job_id} retention-days {uploads[0]['with'].get('retention-days')!r}")
+        # A failed render's manifest carries the exit code for compare, so the
+        # upload runs after a failed render too (Story 6.1 review BH2).
+        cond = str(uploads[0].get("if", ""))
+        if "!cancelled()" not in cond and "always()" not in cond:
+            p.append(f"golden-{job_id} upload is skipped after a failed render (if: {cond!r})")
+    # The job that renders also proves it wrote nothing under the golden dirs
+    # (Story 6.1 review BH3 / VG1).
+    steps = job.get("steps", [])
+    render_at = next((i for i, s in enumerate(steps) if "tools/golden_check.py render" in joined(s.get("run", ""))),
+                     None)
+    unchanged = [s for s in steps[(render_at or 0) + 1:] if "tools/golden_check.py unchanged" in joined(s.get("run", ""))]
+    if not unchanged:
+        p.append("no golden_check.py unchanged step after the render")
+    else:
+        text = joined(unchanged[0]["run"])
+        if str(unchanged[0].get("if", "")) != "always()":
+            p.append("golden unchanged step does not run with if: always()")
+        for d in ("golden", SELFTEST_DIR):
+            if not re.search(rf"--golden-dir[ =]{re.escape(d)}(?![\w/-])", text):
+                p.append(f"golden unchanged step without --golden-dir {d}")
     return p
 
 
@@ -1117,11 +1138,13 @@ def test_golden_checks_catch_doctored_workflows():
                                                           "with": {"lfs": True}}]}}}
     assert lfs_problems(bad), "a checkout with lfs: true"
     assert names_signoff("run: uv run python tools/golden_signoff.py --recipe x")
-    upload = {"uses": "actions/upload-artifact@" + "0" * 40,
+    upload = {"uses": "actions/upload-artifact@" + "0" * 40, "if": "${{ !cancelled() }}",
               "with": {"name": "golden-macos-arm64", "path": "golden-out", "retention-days": 1}}
+    unchanged = {"if": "always()", "run": "uv run --no-project python tools/golden_check.py unchanged "
+                 f"--golden-dir golden --golden-dir {SELFTEST_DIR}"}
 
-    def job(line, up=upload):
-        return {"steps": [{"run": line}, up]}
+    def job(line, up=upload, check=unchanged):
+        return {"steps": [{"run": line}, up] + ([check] if check else [])}
 
     ok = ("uv run --no-project python tools/golden_check.py render --renderer build/x --platform macos-arm64 "
           f"--golden-dir {SELFTEST_DIR} --out golden-out")
@@ -1133,3 +1156,8 @@ def test_golden_checks_catch_doctored_workflows():
     assert golden_render_problems(job(ok, {**upload, "with": {**upload["with"], "retention-days": 7}}),
                                   "macos-arm64")
     assert golden_render_problems({"steps": [{"run": ok}]}, "macos-arm64")
+    assert golden_render_problems(job(ok, {k: v for k, v in upload.items() if k != "if"}), "macos-arm64")
+    assert golden_render_problems(job(ok, check=None), "macos-arm64")
+    assert golden_render_problems(job(ok, check={**unchanged, "if": "success()"}), "macos-arm64")
+    assert golden_render_problems(job(ok, check={**unchanged, "run": unchanged["run"].replace(
+        f" --golden-dir {SELFTEST_DIR}", "")}), "macos-arm64")

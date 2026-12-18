@@ -5848,7 +5848,20 @@ def drift_worst_rows():
 # 400 Hz left carrier, 1e-8 Hz beat rate, no cycle.
 DRIFT_TINY_BEAT_CASE = "tiny center beat rate"
 DRIFT_TINY_BEAT_RECIPE = {"length_s": 28800, "binaural": {"carrier_left_hz": 400, "beat_rate_hz": 1e-8}}
-DRIFT_ROW_S = Fraction(1, 1000)  # row drift-8h, 1 ms (tests/tables)
+def drift_row_s():
+    """Row drift-8h from tests/tables/thresholds.tsv, in seconds (its unit is ms)."""
+    lines = (REPO_ROOT / "tests" / "tables" / "thresholds.tsv").read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    for line in lines[1:]:
+        row = dict(zip(header, line.split("\t")))
+        if row.get("id") == "drift-8h":
+            if row.get("unit") != "ms":
+                raise ValueError(f"row drift-8h unit is {row.get('unit')!r}, expected ms")
+            return Fraction(row["value"]) / 1000
+    raise ValueError("row drift-8h is missing from tests/tables/thresholds.tsv")
+
+
+DRIFT_ROW_S = drift_row_s()
 
 
 def drift_tiny_beat_rows():

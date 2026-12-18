@@ -352,39 +352,67 @@ def development_status(path):
 # ------------------------------------------------------------ WAV data
 
 
-def wav_samples(path):
-    """24-bit PCM data chunk samples, each divided by 2^23."""
-    data = Path(path).read_bytes()
-    if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
-        raise ValueError(f"{path} is not a RIFF WAVE file")
-    at, fmt, chunk = 12, None, None
-    while at + 8 <= len(data):
-        cid, size = data[at:at + 4], struct.unpack_from("<I", data, at + 4)[0]
-        body = data[at + 8:at + 8 + size]
-        if cid == b"fmt ":
-            fmt = struct.unpack_from("<HHIIHH", body)
-        elif cid == b"data":
-            chunk = body
-        at += 8 + size + (size & 1)
-    if fmt is None or chunk is None:
+WAV_CHUNK_SAMPLES = 1 << 20
+
+
+def wav_data_span(path):
+    """(offset, length) of the 24-bit PCM data chunk, read from the chunk headers only."""
+    with open(path, "rb") as f:
+        head = f.read(12)
+        if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+            raise ValueError(f"{path} is not a RIFF WAVE file")
+        at, fmt, span = 12, None, None
+        while True:
+            f.seek(at)
+            header = f.read(8)
+            if len(header) < 8:
+                break
+            cid, size = header[:4], struct.unpack("<I", header[4:])[0]
+            if cid == b"fmt ":
+                body = f.read(size)
+                if len(body) < 16:
+                    raise ValueError(f"{path} fmt chunk is shorter than 16 bytes")
+                fmt = struct.unpack_from("<HHIIHH", body)
+            elif cid == b"data":
+                span = (at + 8, size)
+            at += 8 + size + (size & 1)
+    if fmt is None or span is None:
         raise ValueError(f"{path} has no fmt or data chunk")
     if fmt[0] != 1 or fmt[5] != 24:
         raise ValueError(f"{path} is not 24-bit PCM (format {fmt[0]}, {fmt[5]} bits)")
-    if len(chunk) % 3:
+    if span[1] % 3:
         raise ValueError(f"{path} data chunk is not whole 24-bit samples")
-    out = []
-    for i in range(0, len(chunk), 3):
-        v = chunk[i] | (chunk[i + 1] << 8) | (chunk[i + 2] << 16)
-        if v & 0x800000:
-            v -= 1 << 24
-        out.append(v / 8388608.0)
-    return out
+    return span
 
 
-def measured_dbfs_24(a, b):
-    """20*log10(max|a-b|) on decoded 24-bit samples; -inf when equal."""
-    peak = max((abs(x - y) for x, y in zip(a, b)), default=0.0)
-    return -math.inf if peak == 0.0 else 20.0 * math.log10(peak)
+def wav_sample_chunks(path, span):
+    """Integer 24-bit samples of the data chunk, in chunks of at most WAV_CHUNK_SAMPLES."""
+    offset, length = span
+    with open(path, "rb") as f:
+        f.seek(offset)
+        left = length
+        while left:
+            raw = f.read(min(left, 3 * WAV_CHUNK_SAMPLES))
+            if not raw:
+                raise ValueError(f"{path} data chunk is truncated")
+            left -= len(raw)
+            # Sign-extend each 3-byte sample to 4 bytes, then unpack little-endian int32.
+            wide = bytearray(len(raw) // 3 * 4)
+            wide[0::4], wide[1::4], wide[2::4] = raw[0::3], raw[1::3], raw[2::3]
+            wide[3::4] = bytes(0xFF if b & 0x80 else 0 for b in raw[2::3])
+            yield struct.unpack(f"<{len(raw) // 3}i", wide)
+
+
+def measured_dbfs_wavs(ref, mine):
+    """(dBFS, None) for 20*log10(max|a-b| / 2^23) over two 24-bit WAVs, streamed;
+    -inf when equal. (None, (count_ref, count_mine)) when the sample counts differ."""
+    span_a, span_b = wav_data_span(ref), wav_data_span(mine)
+    if span_a[1] != span_b[1]:
+        return None, (span_a[1] // 3, span_b[1] // 3)
+    peak = 0
+    for a, b in zip(wav_sample_chunks(ref, span_a), wav_sample_chunks(mine, span_b)):
+        peak = max(peak, max((abs(x - y) for x, y in zip(a, b)), default=0))
+    return (-math.inf if peak == 0 else 20.0 * math.log10(peak / 8388608.0)), None
 
 
 # ------------------------------------------------------------ render
@@ -523,15 +551,14 @@ def compare_signed(entry, rate, args, platforms, renders, bound, tolerance, stri
             mine = args.root / f"golden-{platform}" / f"{entry.stem}-{rate}.wav"
             ref = args.root / f"golden-{args.reference}" / f"{entry.stem}-{rate}.wav"
             try:
-                a, b = wav_samples(ref), wav_samples(mine)
-            except (OSError, ValueError) as exc:
+                level, mismatch = measured_dbfs_wavs(ref, mine)
+            except (OSError, ValueError, struct.error) as exc:
                 problems.append(f"tolerance mode: {where} on {platform}: {exc}")
                 continue
-            if len(a) != len(b):
-                problems.append(f"tolerance mode: {where} on {platform}: sample counts differ: {len(a)} on "
-                                f"{args.reference}, {len(b)} on {platform}")
+            if mismatch:
+                problems.append(f"tolerance mode: {where} on {platform}: sample counts differ: {mismatch[0]} on "
+                                f"{args.reference}, {mismatch[1]} on {platform}")
                 continue
-            level = measured_dbfs_24(a, b)
             if bound is None or not level < bound:
                 problems.append(f"tolerance mode: {where} on {platform}: measured {level:.4f} dBFS against "
                                 f"{args.reference}, bound {bound} dBFS (must be strictly below; "
@@ -544,6 +571,10 @@ def compare_signed(entry, rate, args, platforms, renders, bound, tolerance, stri
                             f"record {record_path} sha256 {want}")
             continue
         key = row.get("determinism_key")
+        if determinism_key_problems(key, rate):
+            problems.append(f"render failed: {where} on {platform}: no determinism key in the render report "
+                            f"(found {key!r})")
+            continue
         states.append(f"{platform} {'signed' if key == record['determinism_key'] else 'carried over'}")
     if states:
         lines.append(f"golden: {entry.label()} ({where}): stage {record['stage']}: {', '.join(states)}")

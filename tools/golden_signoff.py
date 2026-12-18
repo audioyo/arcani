@@ -21,7 +21,10 @@ when the draft is missing, invalid, or carries any computed field (sha256,
 determinism_key, audio, commit), when the recipe has no stored gain
 (loudness_gain_db), when `git status --porcelain` lists a path under
 engine/, cli/, or the recipe, when its render exits non-zero, or when the
-heard WAV differs from the render. Exit 2 on a usage error. No CI job runs
+heard WAV differs from the render, or (at 48 kHz) when `git lfs version`
+fails or `git check-attr filter` does not route the target WAV to lfs, so
+a 0.78 GB WAV never lands in history as a plain blob. Exit 2 on a usage
+error. No CI job runs
 it.
 """
 
@@ -29,7 +32,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -94,6 +96,23 @@ def load_draft(path, rate):
     return draft
 
 
+def lfs_route_problem(repo_root, wav_path):
+    """None when Git LFS is installed and .gitattributes routes wav_path to it."""
+    try:
+        rel = wav_path.resolve().relative_to(repo_root)
+    except ValueError:
+        return f"{wav_path} is outside the repo {repo_root}, so Git LFS cannot store it"
+    try:
+        git(repo_root, "lfs", "version")
+    except Refused as exc:
+        return f"Git LFS is not installed ({exc}); install it before storing a golden WAV"
+    out = git(repo_root, "check-attr", "filter", "--", rel.as_posix()).strip()
+    if not out.endswith(": filter: lfs"):
+        return (f"{rel.as_posix()} is not routed to Git LFS ({out or 'no filter attribute'}); "
+                "check .gitattributes before storing a golden WAV")
+    return None
+
+
 def signoff(args):
     for var in ("CI", "GITHUB_ACTIONS"):
         if os.environ.get(var):
@@ -138,14 +157,19 @@ def signoff(args):
         raise Refused(f"the record would be invalid: {'; '.join(problems)}")
     golden = args.golden_dir if args.golden_dir.is_absolute() else repo_root / args.golden_dir
     stem = stem_of(recipe)
+    wav_path = golden / "wav" / f"{stem}-{LFS_RATE}.wav"
+    if args.rate == LFS_RATE:
+        problem = lfs_route_problem(repo_root, wav_path)
+        if problem:
+            raise Refused(problem)
     record_path = golden / "records" / f"{stem}-{args.rate}.json"
     record_path.parent.mkdir(parents=True, exist_ok=True)
     record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"signed: {record_path} ({record['stage']}, {record['signer']}, sha256 {sha})")
     if args.rate == LFS_RATE:
-        wav_path = golden / "wav" / f"{stem}-{LFS_RATE}.wav"
         wav_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(heard, wav_path)
+        # The bytes compared above, not the path, which could change meanwhile.
+        wav_path.write_bytes(heard_bytes)
         print(f"stored: {wav_path} (Git LFS)")
     else:
         print(f"not stored: the {args.rate} Hz WAV stays in your local backup; the record binds it")

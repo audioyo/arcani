@@ -93,6 +93,7 @@ def repo(tmp_path):
     (root / "golden" / "manifest.json").write_text(MANIFEST_TEXT, encoding="utf-8", newline="\n")
     for rel in (SELF_RECIPE, NO_GAIN):
         shutil.copyfile(g.REPO_ROOT / rel, root / rel)
+    shutil.copyfile(g.REPO_ROOT / ".gitattributes", root / ".gitattributes")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "base")
     return root
@@ -333,3 +334,12 @@ def test_signoff_refuses_when_its_render_fails(render, heard, repo, tmp_path):
     r = sign(render, repo, 48000, heard[48000][0], draft(tmp_path), recipe="recipes/doctored-gain-0.json")
     assert r.returncode != 0, g.output(r)
     nothing_written(repo)
+
+
+def test_signoff_refuses_at_48k_when_the_wav_is_not_routed_to_lfs(render, heard, repo, tmp_path):
+    # Review BH5: without the LFS filter a 0.78 GB golden would land in history as a plain blob.
+    (repo / ".gitattributes").write_text("* text=auto eol=lf\n", encoding="utf-8", newline="\n")
+    git(repo, "commit", "-q", "-am", "drop the LFS route")
+    wav, _ = heard[48000]
+    r = sign(render, repo, 48000, wav, draft(tmp_path))
+    refused(r, repo, "not routed to Git LFS")

@@ -2,7 +2,7 @@
 title: 'Story 6.1: Golden records and Git LFS'
 type: 'feature'
 created: '2026-12-15'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: '3c46ffa3645bb2acec17f2413503b30e738b0e55'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -113,9 +113,37 @@ Decisions (planning, 2026-12-15; Audio can overrule any at approval):
 - **Test fix during implementation:** `tests/python/test_golden_signoff.py` helper `draft(tmp_path, rate=48000, **change)` swallowed a supplied `rate` key as its own parameter, so the `[rate]` supplied-field case never put `rate` in the draft. `rate` is now positional-only; no assertion changed.
 - **Dev PC configure:** a change to `tests/data/signal_spec_vectors.json` re-runs `tests/cpp/SpecTables.cmake`, about 8 to 10 min of configure on the dev PC; not a hang.
 
+- **Review pass 1 patches (2026-12-18):** golden uploads run with `if: ${{ !cancelled() }}` and each of the four probe jobs runs `golden_check.py unchanged` after its render (`golden_render_problems` requires both); the tolerance compare streams the 24-bit data chunks (`wav_data_span`, `wav_sample_chunks`, `measured_dbfs_wavs`), checked against a direct decode with negative extremes across chunk boundaries; a render row with a missing or malformed determinism key fails as "render failed", and a matching key must read "signed"; the sign-off tool refuses at 48 kHz unless `git lfs version` succeeds and `git check-attr filter` routes the WAV to lfs, and writes the compared bytes; `DRIFT_ROW_S` reads row `drift-8h` from `tests/tables/thresholds.tsv` (vectors unchanged); `test_no_recipe_has_a_tiny_nonzero_beat_rate` deleted (unsourced 1e-6 Hz cutoff); the layout test sizes each blob and uses the tool's `parse_pointer`; docs name `git lfs pull --include ... --exclude ""` and the near-budget full jobs. The implementation agent was stopped mid-patch on 2026-12-15 (credits); the rest were applied directly.
+
 ## Spec Change Log
 
 ## Review Triage Log
+
+Review pass 1 (2026-12-15): blind hunter (BH), edge-case hunter (EC), verification gap (VG).
+
+| # | Finding | Verdict | Evidence | Route |
+| --- | --- | --- | --- | --- |
+| BH1 / EC6 | `git lfs pull --include` alone fetches nothing while `.lfsconfig` excludes `golden/**` | medium | git-lfs applies the configured `fetchexclude` alongside a command-line include, and exclude wins; the documented listening path in `golden/README.md`, `docs/ci-setup.md` and (mmm) is blocked | patch (add `--exclude ""`; confirm on the dev PC at the first real sign-off) |
+| BH2 | Golden artifact uploads lack `if: always()`, so a failed render loses its exit-code verdict | medium | `golden_check.py render` writes the manifest then exits 1; the next upload step is skipped, compare reports only "cannot read manifest", losing the matrix row "Render assertion" | patch |
+| BH3 / VG1 | "Golden unchanged" runs only in `hash-compare`, which never renders | medium | `full.yml:1836-1839` is the only call; the four probe jobs run render mode and have no golden status check; tests inspect only `--out` | patch |
+| BH4 | Tolerance compare decodes whole WAVs into Python lists | medium | `wav_samples` builds a float list per sample; a 45 min 48 kHz stereo starter is about 259 M samples per file, many GB on the `hash-compare` runner; unreachable today (no tolerance entry) but the path exists for starters | patch (stream in chunks) |
+| BH5 | Sign-off tool copies the 48 kHz WAV without checking the LFS filter applies | medium | `golden_signoff.py` copies into `golden/wav/` with no `git check-attr` or `git lfs` check; without the filter a 0.78 GB blob lands in local history and GitHub rejects the push | patch |
+| BH6 / EC7 / VG-o1 | Sign-off does not prove the renderer was built from HEAD; assets and build inputs not in the dirty check | low | Real, but every CI golden compare re-renders from committed sources on four platforms, so a stale build whose bytes differ fails as "changed" at once; if bytes match, the record is still true. v0.1 recipes have no assets. Fix needs a build-commit surface | reject |
+| BH7 / EC8 | Sign-off overwrites an existing record silently and does not check the manifest | low | Audio runs the tool deliberately and reviews the diff before commit; an orphan record fails CI compare loudly; fix adds guards and a flag | reject |
+| BH8 | CI estimate names only android-arm64 | low | Budgets after (lll): full windows-x64 38.5 of 50, macos-arm64 30.8 of 40; plus about 4.2 min puts both near the 85 percent raise rule; the 9.8 min basis includes scan time, so the estimate skews high | patch (doc) |
+| BH9 / EC11 | `DRIFT_ROW_S = Fraction(1, 1000)` hard-codes row `drift-8h` | low | The worked vector's pass or fail desyncs silently if the row changes; direct correction to read the row | patch |
+| BH10 | `test_no_recipe_has_a_tiny_nonzero_beat_rate` uses an unsourced 1e-6 Hz cutoff | medium | CLAUDE.md rule 3 (no invented values); the true boundary depends on the left carrier, and the all-recipes drift test already fails any recipe that false-fails | patch (delete the test) |
+| BH11 | Self-test records re-pin the stub-chain final render with no link to `ci/hash_expected.json` | low | A legitimate re-pin makes the self-test compare fail loudly naming the record file; a version bump shows "carried over" by design | reject |
+| BH12 | Layout test reads blobs as text and accepts leading-zero sizes | low | `git cat-file -p` with `text=True` raises on a real WAV instead of the intended message; `POINTER_RE` differs from the tool's; direct correction | patch |
+| BH13 / EC2 | `render_one` has no subprocess timeout | low | A hang is unlikely and every job has a timeout twice its budget; fix adds a parameter and branch | reject |
+| BH14 | Spec `in-review` while sprint-status says `in-progress` | false | The workflow syncs sprint-status to `review` when the story is presented (step 5), as in Story 5.2 | reject |
+| EC1 / VG-o2 / EC13 | A render row with no determinism key passes as "carried over"; no test pins that a matching key is "signed" | medium | `compare_signed` labels any key unequal to the record's, `None` included, as carried over; a broken report would hide as a re-key | patch |
+| EC3 | `struct.error` on a truncated fmt chunk crashes compare | low | Exits non-zero with a traceback (loud); `arcani-render` never writes such a file | reject |
+| EC4 | Tolerance compare ignores channel count and sample rate | low | Both WAVs come from `arcani-render` at the same rate and 2 channels; unreachable | reject |
+| EC5 | Two entries with the same stem collide on records and the render work dir | low | Needs two recipes with one file name; none exist; fix adds a guard | reject |
+| EC9 | Heard file could change between compare and copy | low | Direct correction: write the compared bytes instead of copying the path | patch |
+| EC10 | Non-UTF-8 sprint-status crashes compare | low | Loud failure on a file the repo keeps UTF-8 | reject |
+| EC12 | Spec task names `ci_verdict.py` and the budget file, which are unchanged | false | No new job was added, so the Always rule requires no change; Implementation Notes say so | reject |
 
 ## Verification
 
