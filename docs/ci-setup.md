@@ -54,6 +54,7 @@ Estimates:
 | Story 6.1 itself | near zero: record, manifest, and tool tests, plus two 1 s self-test renders per platform and the golden compare in `hash-compare` |
 | Each starter, signed, its full-length golden renders at both rates, per exact-mode platform | about 0.6 min (Learn) to 1.3 min (Focus, Sleep), scaled from the 8 h scanned render steps (4.5 min at 48 kHz, 9.8 min at 44.1 kHz) |
 | All four starters, signed | about 4.2 min per exact-mode platform; `android-arm64` (5 min budget) needs a raise when the first starter lands; full `windows-x64` (38.5 of 50 min) and full `macos-arm64` (30.8 of 40) reach about the 85 percent raise rule with about 4.2 min more, so Story 6.3 checks them too. The per-starter figure skews high, because its 8 h basis includes scan time |
+| Story 6.1 PR run, measured | near zero, as estimated: golden steps 1 s or less per probe job; full windows-arm64 at 89 percent of 40 min before any starter, raised to 45 (design log (nnn)) |
 | Billed minutes | 0 (public repo, GitHub-hosted runners) |
 
 Each story logs its PR run's measured times against its estimate in the design log.

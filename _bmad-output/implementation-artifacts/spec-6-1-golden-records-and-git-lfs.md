@@ -99,7 +99,7 @@ Decisions (planning, 2026-12-15; Audio can overrule any at approval):
 - [x] `tools/golden_signoff.py`, `tools/golden_check.py`, `golden/manifest.json`, `golden/README.md`, `.gitattributes`, `.lfsconfig`, `tests/data/golden-selftest/` -- tools, pending manifest, routing, self-test records.
 - [x] `cli/CMakeLists.txt`, `.github/workflows/full.yml`, `tools/ci_verdict.py`, `ci/wall_time_budget.json` -- Android static link; `GIT_LFS_SKIP_SMUDGE`; render steps; compare, pointer-size and golden-unchanged steps in `hash-compare`; android `arcani-render` upload.
 - [x] `docs/ci-setup.md`, `deferred-work.md` -- ratios and estimate; close B6.
-- [ ] After the PR run: log job times against the estimate in the design log.
+- [x] After the PR run: log job times against the estimate in the design log.
 
 **Acceptance Criteria:**
 - Given the full suite on the dev PC and in CI, when it runs, then everything passes, no existing hash pin changes, and the four starters report pending.

@@ -274,9 +274,9 @@
    Update after every completed section plus commit and/or push.
    ===================================================================== */
 
-var LAST_UPDATED = "2026-12-15";
-var CURRENT = "6.1";   // story id being worked on
-var NEXT    = "6.2";   // story id that comes next
+var LAST_UPDATED = "2026-12-18";
+var CURRENT = "6.2";   // story id being worked on
+var NEXT    = "6.3";   // story id that comes next
 
 // Workflow step names, used by every story unless it lists its own "stepNames".
 var STEP_NAMES = [
@@ -708,17 +708,17 @@ var EPICS = [
   frs: "FR-14, FR-16, FR-17",
   retro: "optional",
   stories: [
-  { id:"6.1", title:"Golden records and Git LFS", status:"review",
+  { id:"6.1", title:"Golden records and Git LFS", status:"done",
     plain:"Approved renders stored as golden files with a sign-off record bound to the exact bytes heard.",
-    steps:[true,true,true,true,false,false,false],
-    stepNotes:["7e7ff7d: spec approved 2026-12-15 by Audio after one review pass (13 findings folded in); 48 kHz goldens only in LFS (Audio), sign-off tool bound to the heard bytes, golden check on all four platforms without fetching LFS, pending starters until 6.7; F11 Drift wording and CI ratio estimate ride along","078b643: failing tests by a fresh QA agent (tests only), after the Golden records signal spec passage, the Drift rewording and tiny beat rate vector (73 tables), design log (mmm) in 67521c6","8833fa4: golden_check.py (render, compare, pointers, unchanged), golden_signoff.py, LFS routing of golden/wav only, .lfsconfig, pending manifest, self-test entry on stub-chain-1s-beat-6, golden steps on all four platforms, static Android arcani-render, ci-setup ratios, B6 closed","02ea8b1: review pass 1, 21 findings from 3 reviewers; 10 patched, 11 rejected with evidence, none deferred; ctest 4 of 4, pytest 4946 pass"],
+    steps:[true,true,true,true,true,true,true],
+    stepNotes:["7e7ff7d: spec approved 2026-12-15 by Audio after one review pass (13 findings folded in); 48 kHz goldens only in LFS (Audio), sign-off tool bound to the heard bytes, golden check on all four platforms without fetching LFS, pending starters until 6.7; F11 Drift wording and CI ratio estimate ride along","078b643: failing tests by a fresh QA agent (tests only), after the Golden records signal spec passage, the Drift rewording and tiny beat rate vector (73 tables), design log (mmm) in 67521c6","8833fa4: golden_check.py (render, compare, pointers, unchanged), golden_signoff.py, LFS routing of golden/wav only, .lfsconfig, pending manifest, self-test entry on stub-chain-1s-beat-6, golden steps on all four platforms, static Android arcani-render, ci-setup ratios, B6 closed","02ea8b1: review pass 1, 21 findings from 3 reviewers; 10 patched, 11 rejected with evidence, none deferred; ctest 4 of 4, pytest 4946 pass","PR #31: fast run 50318306073 and full run 50318343831 green on the first attempt; golden steps on all four platforms and the static Android arcani-render proven; run times against the estimate in design log (nnn), full windows-arm64 budget 40 to 45 min","PR #31 merged into main, 2026-12-18 (7c6cd6e)","sprint-status.yaml set to done"],
     acs:[
-      [" ","golden/ in Git LFS, keyed by determinism key, with stage, signer, date, SHA-256, coverage"],
-      [" ","CI compares render hash with the record; mismatch or missing golden fails; CI never downloads WAVs"],
-      [" ","Tolerance-mode platforms compare against the Windows x64 render instead"],
-      [" ","LFS storage and bandwidth quota checked (48 kHz only, about 2.3 GiB; Audio 2026-12-15)"],
-      [" ","Hash mismatch reports unsigned; sign-off survives a re-key when bytes match"],
-      [" ","Only the sign-off tool writes goldens; pending entries fail once 6.7 is done"]
+      ["x","golden/ in Git LFS, keyed by determinism key, with stage, signer, date, SHA-256, coverage"],
+      ["x","CI compares render hash with the record; mismatch or missing golden fails; CI never downloads WAVs"],
+      ["x","Tolerance-mode platforms compare against the Windows x64 render instead"],
+      ["x","LFS storage and bandwidth quota checked (48 kHz only, about 2.3 GiB; Audio 2026-12-15)"],
+      ["x","Hash mismatch reports unsigned; sign-off survives a re-key when bytes match"],
+      ["x","Only the sign-off tool writes goldens; pending entries fail once 6.7 is done"]
     ] },
   { id:"6.2", title:"Listening checklist", status:"backlog",
     plain:"A listening checklist a tester with no signal background can follow.",
@@ -774,6 +774,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-18","7c6cd6e","6.1","PR #31 merged (7c6cd6e); fast and full green on the first attempt; run times logged in design log (nnn), golden steps add 1 s or less per job as estimated; full windows-arm64 budget 40 to 45 min (89 percent of 40); Story 6.1 done; next: Story 6.2"],
   ["2026-12-18","02ea8b1","6.1","Tests (078b643), implementation (8833fa4) and review pass 1 (02ea8b1: 10 of 21 findings patched, 11 rejected, none deferred) done; ctest 4 of 4, pytest 4946 pass; story in review, not pushed yet"],
   ["2026-12-15","7e7ff7d","6.1","Spec approved by Audio (spec-6-1-golden-records-and-git-lfs.md) after one review pass: 48 kHz goldens only in Git LFS, 44.1 kHz bound by the hash in its record; sign-off tool renders and compares the heard file; golden check on all four platforms reads LFS pointers and never fetches WAVs; starters pending until 6.7; Drift wording (F11) and CI ratio estimate folded in"],
   ["2026-12-15","b445e51","5","Epic 5 retrospective (epic-5-retro-2026-12-15.md): accepted with open items; 4 action items in sprint-status.yaml (tick the Story 5.1 PR-run task, estimate CI growth from measured dev PC to CI ratios from Story 6.1 on, ledger rows for the full.yml long-job duplication and the longrun limiter tap slot, ledger cleanup carried from Epic 4); Audio chose to keep the center-rate drift check for rates and reword the spec; next: Story 6.1"],

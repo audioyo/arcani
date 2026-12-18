@@ -92,6 +92,16 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 ## Entries
 
+### 2026-12-18 (nnn): Story 6.1 PR run times against the estimate; full windows-arm64 budget raised (S6.1)
+
+- **PR run (PR #31, full run 50318343831, fast run 50318306073):** every job green on the first attempt; merged as 7c6cd6e. Full windows-x64 38.8 of 50 min (78 percent), full windows-arm64 35.5 of 40 (89 percent), full macos-arm64 29.8 of 40 (75 percent), android-arm64 0.2 of 5, android-build 0.7 of 5, hash-compare 3.7 of 5; long shards 2.5 to 5.4 min and continuous 5.2 and 6.6 min (budgets 10 and 20); scan-full-windows-x64 14.3 of 20; fast windows-x64 37.2 of 45 (83 percent), fast linux-x64 19.8 of 35.
+- **Against the estimate (entry (mmm), `docs/ci-setup.md`):** Story 6.1 itself adds near zero, as estimated: on every probe job the golden render step and the golden unchanged step took 1 s or less, and the main full runs before the story measured full windows-x64 36.5 and 38.8 min, windows-arm64 32.2 and 34.4, macos-arm64 25.5 and 21.7 (runs 49664694769, 49813213826). The four signed starters (about 4.2 min per exact-mode platform) are still to come in Stories 6.3 to 6.6.
+- **Budget:** full windows-arm64 40 to 45 min (79 percent of 45), timeout 80 to 90 min: above 85 percent, raised by 5 min as in entries (tt), (fff), and (lll). It was already 86 percent of 40 on main before the story (34.4 min), so this is suite growth and runner variance, not Story 6.1. Story 5.1 decision 6 (split its pytest into two shards above 85 percent) was scoped to that PR run; a 5 min raise is the smaller change, and Story 6.3 rechecks every probe job when the first starter is signed. No other job changes; fast windows-x64 (83 percent) is watched.
+- **Cost:** billed minutes stay 0 (public repo, GitHub-hosted runners free); a budget is a limit, not usage.
+- **Source:** Story 6.1 spec, last task; PR #31 run logs; entries (mmm), (lll), (fff), (tt).
+- **Decided by:** engineering default (budget method of entries (fff) and (lll)).
+- **Status:** engineering default.
+
 ### 2026-12-15 (mmm): Golden records, 48 kHz goldens in Git LFS, lookup by recipe and rate, Drift wording, CI growth estimate (S6.1)
 
 - **What changes:** `docs/signal-spec.md`, Golden records, writes the sign-off record (stage, signer, date, SHA-256 of the WAV heard, coverage, determinism key at sign-off, audio, commit), the golden manifest with signed and pending entries, the dev-PC sign-off tool `tools/golden_signoff.py`, and the golden check `tools/golden_check.py`, which renders every signed entry on all four AD-9 platforms and compares each WAV's SHA-256 with its record in `hash-compare`. No engine formula, sample, hash pin, or product `arcani-render` behavior changes; the only build change is a static link of `arcani-render` on Android, as for the probe and long-run tools. No starter, real golden WAV, or real sign-off lands; the manifest lists Focus, Learn, Relax, and Sleep as pending against Stories 6.3 to 6.6.
