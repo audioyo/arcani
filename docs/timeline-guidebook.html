@@ -708,10 +708,10 @@ var EPICS = [
   frs: "FR-14, FR-16, FR-17",
   retro: "optional",
   stories: [
-  { id:"6.1", title:"Golden records and Git LFS", status:"ready-for-dev",
+  { id:"6.1", title:"Golden records and Git LFS", status:"review",
     plain:"Approved renders stored as golden files with a sign-off record bound to the exact bytes heard.",
-    steps:[true,false,false,false,false,false,false],
-    stepNotes:["7e7ff7d: spec approved 2026-12-15 by Audio after one review pass (13 findings folded in); 48 kHz goldens only in LFS (Audio), sign-off tool bound to the heard bytes, golden check on all four platforms without fetching LFS, pending starters until 6.7; F11 Drift wording and CI ratio estimate ride along"],
+    steps:[true,true,true,true,false,false,false],
+    stepNotes:["7e7ff7d: spec approved 2026-12-15 by Audio after one review pass (13 findings folded in); 48 kHz goldens only in LFS (Audio), sign-off tool bound to the heard bytes, golden check on all four platforms without fetching LFS, pending starters until 6.7; F11 Drift wording and CI ratio estimate ride along","078b643: failing tests by a fresh QA agent (tests only), after the Golden records signal spec passage, the Drift rewording and tiny beat rate vector (73 tables), design log (mmm) in 67521c6","8833fa4: golden_check.py (render, compare, pointers, unchanged), golden_signoff.py, LFS routing of golden/wav only, .lfsconfig, pending manifest, self-test entry on stub-chain-1s-beat-6, golden steps on all four platforms, static Android arcani-render, ci-setup ratios, B6 closed","02ea8b1: review pass 1, 21 findings from 3 reviewers; 10 patched, 11 rejected with evidence, none deferred; ctest 4 of 4, pytest 4946 pass"],
     acs:[
       [" ","golden/ in Git LFS, keyed by determinism key, with stage, signer, date, SHA-256, coverage"],
       [" ","CI compares render hash with the record; mismatch or missing golden fails; CI never downloads WAVs"],
@@ -774,6 +774,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-18","02ea8b1","6.1","Tests (078b643), implementation (8833fa4) and review pass 1 (02ea8b1: 10 of 21 findings patched, 11 rejected, none deferred) done; ctest 4 of 4, pytest 4946 pass; story in review, not pushed yet"],
   ["2026-12-15","7e7ff7d","6.1","Spec approved by Audio (spec-6-1-golden-records-and-git-lfs.md) after one review pass: 48 kHz goldens only in Git LFS, 44.1 kHz bound by the hash in its record; sign-off tool renders and compares the heard file; golden check on all four platforms reads LFS pointers and never fetches WAVs; starters pending until 6.7; Drift wording (F11) and CI ratio estimate folded in"],
   ["2026-12-15","b445e51","5","Epic 5 retrospective (epic-5-retro-2026-12-15.md): accepted with open items; 4 action items in sprint-status.yaml (tick the Story 5.1 PR-run task, estimate CI growth from measured dev PC to CI ratios from Story 6.1 on, ledger rows for the full.yml long-job duplication and the longrun limiter tap slot, ledger cleanup carried from Epic 4); Audio chose to keep the center-rate drift check for rates and reword the spec; next: Story 6.1"],
   ["2026-12-15","f2205eb","5.2","PR #29 merged (30d4d46) on green runs (full 49606471805: scan-full-windows-x64 11.5 min, continuous 11.3 and 5.6, full windows-x64 38.5, macos-arm64 30.8, windows-arm64 30.9; fast 49606422233: windows-x64 34.4, linux-x64 20.2); budgets set in design log (lll): scan job 20 min, continuous 20, full windows-x64 50, macos-arm64 40; Story 5.2 and Epic 5 done; next: Story 6.1 (Epic 5 retrospective optional)"],
