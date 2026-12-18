@@ -1,0 +1,17 @@
+{
+  "recipe": "recipes/fixtures/valid/stub-chain-1s-beat-6.json",
+  "rate": 44100,
+  "stage": "provisional",
+  "signer": "Arcani test fixtures (Story 6.1 self-test, not a listening sign-off)",
+  "date": "2026-12-15",
+  "sha256": "4bbd65115665dfa3f47a9bcdfe575ac28f4046bc27a8405cf90408b065eecf25",
+  "coverage": "full",
+  "determinism_key": {
+    "recipe_hash": "f34be932b713eb2cd2a90e107b73a0117e35cf219e5d0377d2c2a583c6c2839a",
+    "asset_hashes": [],
+    "engine_version": "0.0.1",
+    "sample_rate": 44100
+  },
+  "audio": "local-backup",
+  "commit": "3c46ffa3645bb2acec17f2413503b30e738b0e55"
+}

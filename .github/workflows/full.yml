@@ -9,6 +9,11 @@
 # full length (pytest --scan-tier full -k test_full_sweep), and the two continuous long jobs
 # pipe the 8 h output to the stream scanner (docs/signal-spec.md, Render
 # scans).
+# Story 6.1: each probe job renders every signed golden entry and the
+# self-test entry (tools/golden_check.py render); hash-compare checks each
+# WAV's SHA-256 against its sign-off record, that every stored golden is a
+# Git LFS pointer, and that no golden changed (docs/signal-spec.md, Golden
+# records). No job fetches a Git LFS object.
 # Tool versions and SHA-256s come from toolchain.json only. Every runner is
 # GitHub-hosted (design log 2026-11-02 (aa)).
 # Branch rule for main (applied by hand, see docs/ci-setup.md): require the
@@ -25,6 +30,12 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Story 6.1: no job fetches a Git LFS object (the golden WAVs); a stored
+  # golden's hash is read from its LFS pointer oid (docs/signal-spec.md,
+  # Golden records; design log 2026-12-15 (mmm)).
+  GIT_LFS_SKIP_SMUDGE: "1"
 
 concurrency:
   group: full-${{ github.ref }}
@@ -203,6 +214,26 @@ jobs:
           path: probe-out/hashprobe-windows-x64
           if-no-files-found: error
 
+      - name: Golden renders (every signed entry and the self-test entry, final mode)
+        run: |
+          uv run --no-project python tools/golden_check.py render --renderer build/windows-clang-cl/cli/arcani-render.exe `
+            --platform windows-x64 --out golden-out/golden-windows-x64 --golden-dir golden --golden-dir tests/data/golden-selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Also after a failed render: its manifest carries the exit code for compare.
+        if: ${{ !cancelled() }}
+        with:
+          name: golden-windows-x64
+          path: golden-out/golden-windows-x64
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Golden unchanged (the render wrote nothing under the golden dirs)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/golden_check.py unchanged --golden-dir golden --golden-dir tests/data/golden-selftest
+
       - name: Recipes unchanged (no gain is stored in CI)
         if: always()
         shell: bash
@@ -324,6 +355,26 @@ jobs:
           path: probe-out/hashprobe-windows-arm64
           if-no-files-found: error
 
+      - name: Golden renders (every signed entry and the self-test entry, final mode)
+        run: |
+          uv run --no-project python tools/golden_check.py render --renderer build/windows-clang-cl/cli/arcani-render.exe `
+            --platform windows-arm64 --out golden-out/golden-windows-arm64 --golden-dir golden --golden-dir tests/data/golden-selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Also after a failed render: its manifest carries the exit code for compare.
+        if: ${{ !cancelled() }}
+        with:
+          name: golden-windows-arm64
+          path: golden-out/golden-windows-arm64
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Golden unchanged (the render wrote nothing under the golden dirs)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/golden_check.py unchanged --golden-dir golden --golden-dir tests/data/golden-selftest
+
       - name: Recipes unchanged (no gain is stored in CI)
         if: always()
         shell: bash
@@ -435,6 +486,26 @@ jobs:
           path: probe-out/hashprobe-macos-arm64
           if-no-files-found: error
 
+      - name: Golden renders (every signed entry and the self-test entry, final mode)
+        run: |
+          set -euo pipefail
+          uv run --no-project python tools/golden_check.py render --renderer build/macos-appleclang/cli/arcani-render \
+            --platform macos-arm64 --out golden-out/golden-macos-arm64 --golden-dir golden --golden-dir tests/data/golden-selftest
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Also after a failed render: its manifest carries the exit code for compare.
+        if: ${{ !cancelled() }}
+        with:
+          name: golden-macos-arm64
+          path: golden-out/golden-macos-arm64
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Golden unchanged (the render wrote nothing under the golden dirs)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/golden_check.py unchanged --golden-dir golden --golden-dir tests/data/golden-selftest
+
       - name: Recipes unchanged (no gain is stored in CI)
         if: always()
         shell: bash
@@ -529,9 +600,13 @@ jobs:
           ARCANI_TEST_ANDROID_NDK: "1"
         run: uv run --locked pytest tests/cmake/test_pin_check.py -k android
 
-      - name: Probe and long-run binaries are static arm64 executables
+      - name: Probe, long-run, and render binaries are static arm64 executables
         run: |
           set -euo pipefail
+          info=$(file build/android-arm64/cli/arcani-render)
+          echo "$info"
+          echo "$info" | grep -q 'ARM aarch64'
+          echo "$info" | grep -q 'statically linked'
           info=$(file build/android-arm64/tests/hashprobe/arcani-hashprobe)
           echo "$info"
           echo "$info" | grep -q 'ARM aarch64'
@@ -547,6 +622,7 @@ jobs:
           path: |
             build/android-arm64/tests/hashprobe/arcani-hashprobe
             build/android-arm64/tests/longrun/arcani-longrun
+            build/android-arm64/cli/arcani-render
             build/android-arm64/arcani_engine_check.json
           if-no-files-found: error
 
@@ -607,6 +683,27 @@ jobs:
           name: hashprobe-android-arm64
           path: probe-out/hashprobe-android-arm64
           if-no-files-found: error
+
+      - name: Golden renders (every signed entry and the self-test entry, final mode)
+        run: |
+          set -euo pipefail
+          chmod +x "android-bin/cli/arcani-render"
+          uv run --no-project python tools/golden_check.py render --renderer android-bin/cli/arcani-render \
+            --platform android-arm64 --out golden-out/golden-android-arm64 --golden-dir golden --golden-dir tests/data/golden-selftest
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Also after a failed render: its manifest carries the exit code for compare.
+        if: ${{ !cancelled() }}
+        with:
+          name: golden-android-arm64
+          path: golden-out/golden-android-arm64
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Golden unchanged (the render wrote nothing under the golden dirs)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/golden_check.py unchanged --golden-dir golden --golden-dir tests/data/golden-selftest
 
       - name: Recipes unchanged (no gain is stored in CI)
         if: always()
@@ -1737,6 +1834,11 @@ jobs:
           pattern: longrun-*
           path: longrun-artifacts
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: golden-*
+          path: golden-artifacts
+
       - name: Compare long-run segment hashes (shards on four platforms against the continuous render)
         run: |
           set -euo pipefail
@@ -1747,6 +1849,22 @@ jobs:
         run: |
           set -euo pipefail
           uv run --no-project python tools/hash_compare.py artifacts | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Golden pointers (every stored golden is a Git LFS pointer under 1 KiB)
+        if: ${{ !cancelled() }}
+        run: uv run --no-project python tools/golden_check.py pointers --golden-dir golden --golden-dir tests/data/golden-selftest
+
+      - name: Golden compare (render hashes against the sign-off records; pending starters; the self-test entry)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          uv run --no-project python tools/golden_check.py compare golden-artifacts --strict-pointers \
+            --golden-dir golden --golden-dir tests/data/golden-selftest | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Golden unchanged (no golden or record is written in CI)
+        if: always()
+        shell: bash
+        run: uv run --no-project python tools/golden_check.py unchanged --golden-dir golden --golden-dir tests/data/golden-selftest
 
       - name: Recipes unchanged (no gain is stored in CI)
         if: always()

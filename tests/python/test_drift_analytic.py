@@ -36,6 +36,16 @@ arcani-render with exit 1, nothing written, and the stderr line
 `rejected: parameter=/length_s value=<text> rule=range.max limit=<= 28800 s
 (row session-length)`.
 
+Tiny center beat rate (Story 6.1, decision 9; Epic 5 retro F11, Audio
+option A): the `drift_tiny_beat` vectors equal this module's exact drift of
+the inline recipe {length_s 28800, binaural carrier_left_hz 400,
+beat_rate_hz 1e-8} at both rates (each signal's f, increment, played error,
+phase error e(f) * T in cycles, and timing error, as exact fractions), and
+each row's result is pass or fail against row drift-8h, read as above: the
+beat rate fails (a phase error far below one cycle divided by a center rate
+near 0 Hz) and both carriers pass. The case is inline, not a fixture: as a
+recipe under recipes/ the all-recipes test would fail on it. Row drift-8h is unchanged (1 ms).
+
 The bound comes from row drift-8h and the length from row session-length;
 no threshold or range is written here as a literal. The binary tests skip
 only when cmake is not on PATH, or when Windows application control blocks
@@ -266,6 +276,52 @@ def test_must_fail_a_doctored_increment_pushes_the_8h_fixture_over_the_row(fs):
     offset = math.ceil(2 * bound / (t_run * p) * TWO_64 / fs)
     worst, name = recipe_drift(signals(recipe, fs, ("theta rate cycle", offset)))
     assert worst >= bound, (worst, name)
+
+
+# ------------------------------------------------------------ tiny center beat rate (Story 6.1)
+
+TINY_BEAT_RECIPE = {"length_s": 28800, "binaural": {"carrier_left_hz": 400, "beat_rate_hz": 1e-8}}
+
+
+def test_row_drift_8h_is_unchanged():
+    r = table_row("drift-8h")
+    assert r.kind == "thresholds" and r.unit == "ms" and Fraction(r.value_text) == 1, r
+
+
+@pytest.mark.parametrize("fs", SAMPLE_RATES)
+def test_tiny_center_beat_rate_vectors_equal_the_exact_drift(fs):
+    bound = drift_bound_s()
+    rows = [r for r in VECTORS["drift_tiny_beat"] if r["fs"] == fs]
+    got = signals(TINY_BEAT_RECIPE, fs)
+    assert [s.name for s in got] == [r["signal"] for r in rows], [s.name for s in got]
+    t_run = Fraction(TINY_BEAT_RECIPE["length_s"])
+    for s, r in zip(got, rows):
+        w = (fs, s.name)
+        assert r["case"] == "tiny center beat rate", w
+        assert Fraction(r["run_s"]) == t_run, w
+        assert float.fromhex(r["f_hex"]) == s.f, w
+        assert int(r["inc"]) == s.inc, w
+        assert Fraction(r["error_exact"]) == s.error, w
+        assert Fraction(r["phase_exact"]) == s.error * t_run, w
+        assert Fraction(r["timing_exact"]) == s.tau, w
+        assert math.isclose(float(r["timing_s"]), float(s.tau), rel_tol=1e-5, abs_tol=0.0), w
+        assert math.isclose(float(r["phase_cycles"]), float(s.error * t_run), rel_tol=1e-5, abs_tol=0.0), w
+        assert r["row"] == "drift-8h", w
+        assert r["result"] == ("pass" if s.tau < bound else "fail"), w
+
+
+@pytest.mark.parametrize("fs", SAMPLE_RATES)
+def test_tiny_center_beat_rate_fails_the_row_and_its_carriers_pass(fs):
+    bound = drift_bound_s()
+    by_name = {s.name: s for s in signals(TINY_BEAT_RECIPE, fs)}
+    beat = by_name["beat rate"]
+    assert beat.tau >= bound, float(beat.tau)
+    assert beat.error * Fraction(TINY_BEAT_RECIPE["length_s"]) < 1, "the phase error is far below one cycle"
+    for name in ("binaural left carrier", "binaural right carrier at the center rate"):
+        assert by_name[name].tau < bound, (name, float(by_name[name].tau))
+    rows = {r["signal"]: r["result"] for r in VECTORS["drift_tiny_beat"] if r["fs"] == fs}
+    assert rows == {"binaural left carrier": "pass", "binaural right carrier at the center rate": "pass",
+                    "beat rate": "fail"}, rows
 
 
 # ------------------------------------------------------------ binaries

@@ -1,0 +1,14 @@
+{
+  "source": "Story 6.1 self-test entry (docs/signal-spec.md, Golden records): written by tests/python/golden_selftest.py from dev PC renders, not by the sign-off tool.",
+  "entries": [
+    {
+      "name": "selftest-stub-chain",
+      "recipe": "recipes/fixtures/valid/stub-chain-1s-beat-6.json",
+      "rates": [
+        44100,
+        48000
+      ],
+      "mode": "final"
+    }
+  ]
+}

@@ -1,0 +1,816 @@
+"""The golden check on synthetic inputs (Story 6.1; docs/signal-spec.md,
+Golden records).
+
+Contract with tools/golden_check.py (standard library plus
+tools/hash_compare.py; exit 0 on pass, 1 on any failure with one line per
+failure, 2 on a usage error). Every mode takes `--golden-dir DIR`
+(repeatable, default `golden`) and `--repo-root DIR` (default the repo),
+given after the mode name here; recipe paths are read against the repo
+root.
+
+- `compare ROOT [--platforms] [--reference] [--tolerance FILE]
+  [--design-log FILE] [--sprint-status FILE] [--strict-pointers]` reads
+  `ROOT/golden-<platform>/manifest.json` for windows-x64, windows-arm64,
+  macos-arm64, and android-arm64 (`{"platform": P, "renders": [{"recipe",
+  "rate", "exit_code", "sha256", "determinism_key"}]}`) and applies the
+  verdict table: signed (pass, stage shown), carried over (pass, says
+  `carried over`), changed (fail naming recipe, rate, platform), unsigned
+  (fail, says `unsigned`, names the record), missing (no record or no 48 kHz
+  file: fail naming the entry), render failed (non-zero exit or no render on
+  a platform: fail naming the exit code and platform), pending (pass, says
+  `pending`, names entry and story, while the 6-7 key is not `done`),
+  pending late (fail once it is `done`); a pending entry whose story key or
+  the 6-7 key is absent from `development_status` fails.
+- Manifest: exactly the signed keys {name, recipe, rates, mode} or the
+  pending keys {name, status, story}; an unknown recipe, a rate outside
+  44100 and 48000, an empty or repeated rate, a mode other than `final`, an
+  extra key, an empty name, or a name or recipe repeated in the manifest or
+  in another golden directory of the run fails naming the entry. A record
+  matching no signed entry and rate, or a WAV matching no 48 kHz signed
+  entry, is an orphan and fails naming the file.
+- Record: exactly the ten keys recipe, rate, stage, signer, date, sha256,
+  coverage, determinism_key, audio, commit, each within its rule; any
+  violation fails naming the record file.
+- Strict LFS pointer (three lines, LF or CRLF): with `--strict-pointers`, or
+  `CI` or `GITHUB_ACTIONS` set and not empty, anything else in `wav/` fails
+  naming the file; without either, a file starting with `RIFF` is hashed.
+- Tolerance mode: a (platform, `golden-<stem>-<rate>`) pair in the
+  tolerance file skips the golden hash on that platform and compares its
+  WAV `ROOT/golden-<platform>/<stem>-<rate>.wav` with the windows-x64 one,
+  decoded as 24-bit signed samples over 2^23, passing only strictly below
+  `bound_dbfs`; non-24-bit, unequal counts, or a missing WAV fail.
+- `pointers [--max-bytes 1023]`: every file in each `wav/` is a strict
+  pointer of at most that many bytes; an empty or missing `wav/` passes.
+- `unchanged`: `git status --porcelain --untracked-files=all` on each golden
+  directory prints nothing (exit 0), else exit 1; exit 2 on a git error.
+- The real golden/manifest.json lists exactly four pending entries, named
+  for Focus, Learn, Relax, and Sleep, against 6-3-focus-starter,
+  6-4-learn-starter, 6-5-relax-starter, and 6-6-sleep-starter.
+
+Every must-fail input is doctored in a temp copy, never in a stored file.
+No threshold is a literal: the tolerance bound is read from
+ci/hash_tolerance.json.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+import golden_common as g
+from golden_common import OTHER_RECIPE, OTHER_STEM, PLATFORMS, SELF_RECIPE, SELF_STEM, Tree
+
+ENTRY = "selftest-entry"
+REC48 = f"{SELF_STEM}-48000.json"
+REC44 = f"{SELF_STEM}-44100.json"
+WAV48 = f"{SELF_STEM}-48000.wav"
+GIT = shutil.which("git")
+
+
+def fails(r):
+    assert r.returncode == 1, g.output(r)
+
+
+def passes(r):
+    assert r.returncode == 0, g.output(r)
+
+
+# ------------------------------------------------------------ the tool
+
+
+def test_check_tool_is_standard_library_only():
+    assert g.CHECK.is_file(), f"missing {g.CHECK} (Story 6.1)"
+    text = g.CHECK.read_text(encoding="utf-8")
+    for module in ("yaml", "numpy", "pytest", "requests"):
+        assert f"import {module}" not in text and f"from {module}" not in text, module
+
+
+@pytest.mark.parametrize("mode", ["render", "compare", "pointers", "unchanged"])
+def test_every_mode_has_help(mode):
+    r = g.check([mode, "--help"])
+    passes(r)
+    assert "--golden-dir" in g.output(r) and "--repo-root" in g.output(r), g.output(r)
+
+
+def test_unknown_mode_is_a_usage_error():
+    r = g.check(["sign"])
+    assert r.returncode == 2, g.output(r)
+
+
+# ------------------------------------------------------------ verdicts
+
+
+def test_signed_passes_and_shows_the_stage(tmp_path):
+    t = Tree(tmp_path)
+    r = t.compare()
+    passes(r)
+    for rate in g.RATES:
+        assert g.line_with(r, SELF_STEM, str(rate), "provisional"), g.output(r)
+    # A matching determinism key is "signed", never "carried over" (review EC1 / VG).
+    assert "carried over" not in g.output(r), g.output(r)
+    assert g.line_with(r, SELF_STEM, "signed"), g.output(r)
+
+
+def test_full_stage_is_shown(tmp_path):
+    r = Tree(tmp_path, stage="full").compare()
+    passes(r)
+    assert g.line_with(r, SELF_STEM, "full"), g.output(r)
+
+
+def test_carried_over_passes_and_says_so(tmp_path):
+    t = Tree(tmp_path)
+    for platform in PLATFORMS:
+        for rate in g.RATES:
+            t.edit_render(platform, SELF_RECIPE, rate,
+                          lambda x, rate=rate: x.update(determinism_key=g.det_key(SELF_STEM, rate, engine="0.0.2")))
+    r = t.compare()
+    passes(r)
+    assert g.line_with(r, SELF_STEM, "carried over"), g.output(r)
+
+
+@pytest.mark.parametrize("key", [None, {}, "0.0.1"])
+def test_render_without_a_determinism_key_fails(tmp_path, key):
+    # A broken or missing report must not pass as a re-key (review EC1).
+    t = Tree(tmp_path)
+    t.edit_render(PLATFORMS[1], SELF_RECIPE, 48000, lambda x: x.update(determinism_key=key))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "render failed", "48000", PLATFORMS[1], "determinism key"), g.output(r)
+
+
+@pytest.mark.parametrize("rate", g.RATES)
+def test_changed_fails_naming_recipe_rate_and_platform(tmp_path, rate):
+    t = Tree(tmp_path)
+    t.edit_render("windows-arm64", SELF_RECIPE, rate, lambda x: x.update(sha256=g.fake_sha(SELF_STEM, rate, "x")))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, SELF_STEM, str(rate), "windows-arm64"), g.output(r)
+
+
+def test_changed_on_every_platform_still_fails(tmp_path):
+    t = Tree(tmp_path)
+    for platform in PLATFORMS:
+        t.edit_render(platform, SELF_RECIPE, 44100, lambda x: x.update(sha256=g.fake_sha(SELF_STEM, 44100, "x")))
+    fails(t.compare())
+
+
+def test_unsigned_fails_and_names_the_record(tmp_path):
+    t = Tree(tmp_path, stage="full")
+    t.write_pointer(SELF_STEM, g.fake_sha(SELF_STEM, 48000, "one byte changed"))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "unsigned", REC48), g.output(r)
+
+
+def test_unsigned_fails_at_the_provisional_stage_too(tmp_path):
+    t = Tree(tmp_path)
+    t.write_pointer(SELF_STEM, g.fake_sha(SELF_STEM, 48000, "one byte changed"))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "unsigned", REC48), g.output(r)
+
+
+@pytest.mark.parametrize("rate", g.RATES)
+def test_missing_record_fails_naming_the_entry(tmp_path, rate):
+    t = Tree(tmp_path)
+    t.record_path(SELF_STEM, rate).unlink()
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, ENTRY), g.output(r)
+
+
+def test_missing_48k_pointer_fails_naming_the_entry(tmp_path):
+    t = Tree(tmp_path)
+    t.pointer_path(SELF_STEM).unlink()
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, ENTRY), g.output(r)
+
+
+def test_a_44k_only_entry_needs_no_wav(tmp_path):
+    passes(Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [44100]),)).compare())
+
+
+def test_render_exit_4_fails_naming_the_exit_code_and_platform(tmp_path):
+    t = Tree(tmp_path)
+    t.edit_render("windows-arm64", SELF_RECIPE, 48000, lambda x: x.update(exit_code=4))
+    r = t.compare()
+    fails(r)
+    hits = [line for line in g.line_with(r, "windows-arm64")
+            if "exit" in line.lower() and re.search(r"(?<![\d.])4(?![\d.])", line)]
+    assert hits, g.output(r)
+
+
+def test_platform_without_the_render_fails_naming_the_platform(tmp_path):
+    t = Tree(tmp_path)
+    t.drop_render("macos-arm64", SELF_RECIPE, 44100)
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "macos-arm64"), g.output(r)
+
+
+def test_missing_platform_manifest_fails_naming_the_platform(tmp_path):
+    t = Tree(tmp_path)
+    shutil.rmtree(t.platform_manifest("android-arm64").parent)
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "android-arm64"), g.output(r)
+
+
+# ------------------------------------------------------------ pending
+
+
+def pending_tree(tmp_path, story="6-3-focus-starter"):
+    return Tree(tmp_path, pending=(("Focus", story),))
+
+
+def test_pending_passes_while_6_7_is_not_done(tmp_path):
+    t = pending_tree(tmp_path)
+    r = t.compare()
+    passes(r)
+    assert g.line_with(r, "pending", "Focus", "6-3-focus-starter"), g.output(r)
+
+
+@pytest.mark.parametrize("status", ["backlog", "in-progress", "review"])
+def test_pending_passes_for_every_status_but_done(tmp_path, status):
+    t = pending_tree(tmp_path)
+    passes(t.compare(sprint=g.sprint_copy(tmp_path / "s.yaml", status)))
+
+
+def test_pending_late_fails_once_6_7_is_done(tmp_path):
+    t = pending_tree(tmp_path)
+    r = t.compare(sprint=g.sprint_copy(tmp_path / "s.yaml", "done"))
+    fails(r)
+    assert g.line_with(r, "Focus", "6-3-focus-starter"), g.output(r)
+
+
+def test_pending_fails_when_the_6_7_key_is_absent(tmp_path):
+    t = pending_tree(tmp_path)
+    r = t.compare(sprint=g.sprint_copy(tmp_path / "s.yaml", drop_gate=True))
+    fails(r)
+    assert g.line_with(r, "Focus"), g.output(r)
+
+
+def test_pending_fails_for_an_unknown_story_key(tmp_path):
+    t = pending_tree(tmp_path, story="6-9-no-such-story")
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "Focus", "6-9-no-such-story"), g.output(r)
+
+
+def test_pending_ignores_comments_in_sprint_status(tmp_path):
+    t = pending_tree(tmp_path)
+    s = g.sprint_copy(tmp_path / "s.yaml")
+    text = s.read_text(encoding="utf-8")
+    text = text.replace(f"  {g.GATE_KEY}:", f"  # {g.GATE_KEY}: done\n\n  {g.GATE_KEY}:")
+    s.write_text(text, encoding="utf-8", newline="\n")
+    passes(t.compare(sprint=s))
+
+
+# ------------------------------------------------------------ the real manifest
+
+
+STARTERS = {"focus": "6-3-focus-starter", "learn": "6-4-learn-starter", "relax": "6-5-relax-starter",
+            "sleep": "6-6-sleep-starter"}
+
+
+def test_real_manifest_lists_the_four_starters_pending():
+    path = g.GOLDEN / "manifest.json"
+    assert path.is_file(), f"missing {path}"
+    data = g.read_json(path)
+    assert set(data) == {"source", "entries"}, sorted(data)
+    assert isinstance(data["source"], str) and data["source"].strip()
+    entries = data["entries"]
+    assert len(entries) == 4, entries
+    found = {}
+    for e in entries:
+        assert set(e) == {"name", "status", "story"} and e["status"] == "pending", e
+        word = [w for w in STARTERS if w in e["name"].lower()]
+        assert len(word) == 1, e
+        found[word[0]] = e["story"]
+    assert found == STARTERS, found
+
+
+def test_real_manifest_validates_and_reports_pending(tmp_path):
+    root = tmp_path / "artifacts"
+    for p in PLATFORMS:
+        g.write_json(root / f"golden-{p}" / "manifest.json", {"platform": p, "renders": []})
+    r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--sprint-status",
+                 g.sprint_copy(tmp_path / "s.yaml"), "--design-log", g.DESIGN_LOG])
+    passes(r)
+    for e in g.read_json(g.GOLDEN / "manifest.json")["entries"]:
+        assert g.line_with(r, "pending", e["name"], e["story"]), g.output(r)
+
+
+def test_real_golden_dir_holds_no_records_or_wavs_yet():
+    """Story 6.1 adds no real sign-off and no real golden WAV."""
+    assert sorted((g.GOLDEN / "records").glob("*.json")) == []
+    assert sorted((g.GOLDEN / "wav").glob("*.wav")) == []
+
+
+# ------------------------------------------------------------ manifest must-fails
+
+
+def bad_entry(tmp_path, change, name=ENTRY):
+    t = Tree(tmp_path)
+
+    def edit(data):
+        change(data["entries"][0])
+
+    t.edit_manifest(edit)
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, name), g.output(r)
+    return r
+
+
+def test_manifest_unknown_recipe_fails(tmp_path):
+    bad_entry(tmp_path, lambda e: e.update(recipe="recipes/fixtures/valid/no-such-recipe.json"))
+
+
+@pytest.mark.parametrize("rates", [[22050], [44100, 96000], [], [48000, 48000], ["48000"]])
+def test_manifest_bad_rates_fail(tmp_path, rates):
+    bad_entry(tmp_path, lambda e: e.update(rates=rates))
+
+
+@pytest.mark.parametrize("mode", ["measure", "", None])
+def test_manifest_mode_not_final_fails(tmp_path, mode):
+    bad_entry(tmp_path, lambda e: e.update(mode=mode))
+
+
+def test_manifest_missing_mode_fails(tmp_path):
+    bad_entry(tmp_path, lambda e: e.pop("mode"))
+
+
+def test_manifest_extra_key_fails(tmp_path):
+    bad_entry(tmp_path, lambda e: e.update(note="extra"))
+
+
+def test_manifest_pending_extra_key_fails(tmp_path):
+    t = pending_tree(tmp_path)
+    t.edit_manifest(lambda d: d["entries"][1].update(recipe=SELF_RECIPE))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "Focus"), g.output(r)
+
+
+def test_manifest_empty_name_fails(tmp_path):
+    t = Tree(tmp_path)
+    t.edit_manifest(lambda d: d["entries"][0].update(name=""))
+    fails(t.compare())
+
+
+def test_manifest_duplicate_name_fails(tmp_path):
+    t = Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [44100]), (ENTRY, OTHER_RECIPE, [44100])))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, ENTRY), g.output(r)
+
+
+def test_manifest_duplicate_recipe_fails(tmp_path):
+    t = Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [44100]), ("second-entry", SELF_RECIPE, [48000])))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, ENTRY) or g.line_with(r, "second-entry"), g.output(r)
+
+
+def test_two_distinct_entries_pass(tmp_path):
+    passes(Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [44100, 48000]), ("other-entry", OTHER_RECIPE, [44100]))
+                ).compare())
+
+
+def test_duplicate_across_two_golden_dirs_fails(tmp_path):
+    a = Tree(tmp_path / "a", signed=((ENTRY, SELF_RECIPE, [44100]),))
+    b = Tree(tmp_path / "b", signed=(("dir-b-entry", SELF_RECIPE, [44100]),))
+    passes(a.compare())
+    passes(b.compare())
+    r = a.compare(golden_dirs=[a.golden, b.golden])
+    fails(r)
+    assert g.line_with(r, ENTRY) or g.line_with(r, "dir-b-entry"), g.output(r)
+
+
+def test_same_name_across_two_golden_dirs_fails(tmp_path):
+    a = Tree(tmp_path / "a", signed=((ENTRY, SELF_RECIPE, [44100]),))
+    b = Tree(tmp_path / "b", signed=((ENTRY, OTHER_RECIPE, [44100]),))
+    # b's artifacts would hold b's renders; give a's artifact tree both.
+    for p in PLATFORMS:
+        data = g.read_json(a.platform_manifest(p))
+        data["renders"] += g.read_json(b.platform_manifest(p))["renders"]
+        g.write_json(a.platform_manifest(p), data)
+    r = a.compare(golden_dirs=[a.golden, b.golden])
+    fails(r)
+    assert g.line_with(r, ENTRY), g.output(r)
+
+
+def test_orphan_record_fails_naming_the_file(tmp_path):
+    t = Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [48000]),))
+    g.write_json(t.record_path(SELF_STEM, 44100), g.record(SELF_RECIPE, 44100, g.fake_sha(SELF_STEM, 44100)))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, REC44), g.output(r)
+
+
+def test_orphan_record_of_another_recipe_fails(tmp_path):
+    t = Tree(tmp_path)
+    g.write_json(t.record_path(OTHER_STEM, 44100), g.record(OTHER_RECIPE, 44100, g.fake_sha(OTHER_STEM, 44100)))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, f"{OTHER_STEM}-44100.json"), g.output(r)
+
+
+def test_orphan_wav_fails_naming_the_file(tmp_path):
+    t = Tree(tmp_path)
+    path = t.golden / "wav" / f"{OTHER_STEM}-48000.wav"
+    path.write_bytes(g.pointer_text(g.fake_sha(OTHER_STEM, 48000), 100).encode())
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, f"{OTHER_STEM}-48000.wav"), g.output(r)
+
+
+def test_wav_for_a_44k_only_entry_is_an_orphan(tmp_path):
+    t = Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [44100]),))
+    t.write_pointer(SELF_STEM, g.fake_sha(SELF_STEM, 48000))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, WAV48), g.output(r)
+
+
+# ------------------------------------------------------------ record schema
+
+
+def test_complete_records_pass(tmp_path):
+    passes(Tree(tmp_path).compare())
+
+
+def test_44k_record_with_heard_ranges_passes(tmp_path):
+    t = Tree(tmp_path)
+    t.edit_record(SELF_STEM, 44100, lambda d: d.update(coverage=[[0, 0.25], [0.5, 1.0]]))
+    passes(t.compare())
+
+
+def bad_record(tmp_path, rate, change):
+    t = Tree(tmp_path)
+    t.edit_record(SELF_STEM, rate, change)
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, f"{SELF_STEM}-{rate}.json"), g.output(r)
+
+
+@pytest.mark.parametrize("key", g.RECORD_KEYS)
+@pytest.mark.parametrize("rate", g.RATES)
+def test_record_missing_key_fails(tmp_path, key, rate):
+    bad_record(tmp_path, rate, lambda d: d.pop(key))
+
+
+@pytest.mark.parametrize("rate", g.RATES)
+def test_record_extra_key_fails(tmp_path, rate):
+    bad_record(tmp_path, rate, lambda d: d.update(note="extra"))
+
+
+BAD_VALUES = [
+    ("stage", "draft"),
+    ("stage", "Provisional"),
+    ("signer", ""),
+    ("signer", 7),
+    ("date", "2026-02-30"),
+    ("date", "15-12-2026"),
+    ("date", "2026-12-15T10:00:00"),
+    ("sha256", "A" * 64),
+    ("sha256", "a" * 63),
+    ("sha256", "g" * 64),
+    ("commit", "a" * 39),
+    ("commit", "A" * 40),
+    ("recipe", OTHER_RECIPE),
+    ("rate", 48000),
+    ("coverage", []),
+    ("coverage", "partial"),
+    ("coverage", [[0.5, 0.5]]),
+    ("coverage", [[0.75, 0.25]]),
+    ("coverage", [[-0.1, 0.5]]),
+    ("coverage", [["0", 1]]),
+    ("coverage", [[0, True]]),
+    ("coverage", [[0, 0.5, 1]]),
+    ("audio", "lfs"),
+    ("audio", "none"),
+]
+
+
+@pytest.mark.parametrize("key, value", BAD_VALUES, ids=[f"{k}={v!r}" for k, v in BAD_VALUES])
+def test_record_44k_bad_value_fails(tmp_path, key, value):
+    bad_record(tmp_path, 44100, lambda d: d.update({key: value}))
+
+
+BAD_48K = [
+    ("coverage", [[0, 1]]),
+    ("audio", "local-backup"),
+    ("rate", 44100),
+]
+
+
+@pytest.mark.parametrize("key, value", BAD_48K, ids=[f"{k}={v!r}" for k, v in BAD_48K])
+def test_record_48k_bad_value_fails(tmp_path, key, value):
+    bad_record(tmp_path, 48000, lambda d: d.update({key: value}))
+
+
+BAD_KEYS = [
+    ("sample_rate", 44100),
+    ("recipe_hash", "F" * 64),
+    ("recipe_hash", None),
+    ("asset_hashes", "none"),
+    ("engine_version", 1),
+]
+
+
+@pytest.mark.parametrize("field, value", BAD_KEYS, ids=[f"{k}={v!r}" for k, v in BAD_KEYS])
+def test_record_bad_determinism_key_fails(tmp_path, field, value):
+    bad_record(tmp_path, 48000, lambda d: d["determinism_key"].update({field: value}))
+
+
+def test_record_determinism_key_extra_or_missing_field_fails(tmp_path):
+    bad_record(tmp_path, 48000, lambda d: d["determinism_key"].pop("engine_version"))
+
+
+def test_record_that_is_not_json_fails(tmp_path):
+    t = Tree(tmp_path)
+    t.record_path(SELF_STEM, 44100).write_text("{not json", encoding="utf-8")
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, REC44), g.output(r)
+
+
+# ------------------------------------------------------------ strict pointers
+
+
+def riff_tree(tmp_path):
+    """A tree whose 48 kHz file is a real RIFF WAV with the record hash."""
+    data = g.wav_bytes(g.base_samples(), rate=48000)
+    sha = g.sha256_bytes(data)
+    t = Tree(tmp_path, sha=lambda stem, rate: sha if rate == 48000 else g.fake_sha(stem, rate))
+    t.pointer_path(SELF_STEM).write_bytes(data)
+    return t, data
+
+
+def test_real_wav_is_hashed_off_ci(tmp_path):
+    t, _ = riff_tree(tmp_path)
+    passes(t.compare())
+
+
+def test_real_wav_with_another_hash_is_unsigned_off_ci(tmp_path):
+    t, data = riff_tree(tmp_path)
+    t.pointer_path(SELF_STEM).write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "unsigned", REC48), g.output(r)
+
+
+def test_real_wav_fails_with_strict_pointers(tmp_path):
+    t, _ = riff_tree(tmp_path)
+    r = t.compare("--strict-pointers")
+    fails(r)
+    assert g.line_with(r, WAV48), g.output(r)
+
+
+@pytest.mark.parametrize("var", ["CI", "GITHUB_ACTIONS"])
+def test_real_wav_fails_under_ci(tmp_path, var):
+    t, _ = riff_tree(tmp_path)
+    r = t.compare(env=g.clean_env(**{var: "true"}))
+    fails(r)
+    assert g.line_with(r, WAV48), g.output(r)
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["LF", "CRLF"])
+def test_lf_and_crlf_pointers_pass_strict(tmp_path, eol):
+    t = Tree(tmp_path)
+    t.write_pointer(SELF_STEM, g.fake_sha(SELF_STEM, 48000), eol=eol)
+    passes(t.compare("--strict-pointers"))
+    passes(t.compare(env=g.clean_env(CI="true")))
+
+
+def malformed(oid):
+    good = g.pointer_text(oid, 288044)
+    return {
+        "bad version line": good.replace("spec/v1", "spec/v2"),
+        "uppercase hex": good.replace(oid, oid.upper()),
+        "short oid": good.replace(oid, oid[:-1]),
+        "extra line": good + "ext-0-x sha256:" + oid + "\n",
+        "missing size": "\n".join(good.split("\n")[:2]) + "\n",
+        "no final newline": good[:-1],
+        "lines out of order": "\n".join([good.split("\n")[1], good.split("\n")[0], good.split("\n")[2]]) + "\n",
+        "md5 oid": good.replace("sha256:", "md5:"),
+        "leading space": " " + good,
+    }
+
+
+@pytest.mark.parametrize("case", list(malformed("0" * 64)))
+def test_malformed_pointer_fails_strict_naming_the_file(tmp_path, case):
+    t = Tree(tmp_path)
+    oid = g.fake_sha(SELF_STEM, 48000)
+    t.pointer_path(SELF_STEM).write_bytes(malformed(oid)[case].encode("ascii"))
+    r = t.compare("--strict-pointers")
+    fails(r)
+    assert g.line_with(r, WAV48), g.output(r)
+
+
+# ------------------------------------------------------------ tolerance mode
+
+
+def tolerance_tree(tmp_path, k, listed=True, frames=64, arm_bits=24, arm_frames=None):
+    """An entry at 44100 Hz; windows-arm64's WAV differs from windows-x64's
+    by -k LSB in one sample (so its hash differs from the record)."""
+    a = g.base_samples(frames)
+    b = list(g.base_samples(arm_frames or frames))
+    b[5] -= k
+    wav_a = g.wav_bytes(a, rate=44100)
+    wav_b = g.wav_bytes(b, rate=44100, bits=arm_bits)
+    sha_a = g.sha256_bytes(wav_a)
+    t = Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [44100]),), sha=lambda stem, rate: sha_a)
+    (t.root / "golden-windows-x64" / f"{SELF_STEM}-44100.wav").write_bytes(wav_a)
+    (t.root / "golden-windows-arm64" / f"{SELF_STEM}-44100.wav").write_bytes(wav_b)
+    t.edit_render("windows-arm64", SELF_RECIPE, 44100, lambda x: x.update(sha256=g.sha256_bytes(wav_b)))
+    if listed:
+        g.write_tolerance(t.tolerance, [g.tolerance_entry("windows-arm64", SELF_STEM, 44100)])
+    return t
+
+
+def test_tolerance_skips_the_golden_hash_below_the_bound(tmp_path):
+    below, _ = g.lsb_steps_around_bound()
+    passes(tolerance_tree(tmp_path, below).compare())
+
+
+def test_tolerance_passes_identical_wavs(tmp_path):
+    passes(tolerance_tree(tmp_path, 0).compare())
+
+
+def test_tolerance_fails_just_above_the_bound_naming_the_platform(tmp_path):
+    _, above = g.lsb_steps_around_bound()
+    r = tolerance_tree(tmp_path, above).compare()
+    fails(r)
+    assert g.line_with(r, "windows-arm64"), g.output(r)
+
+
+def test_without_a_tolerance_entry_the_same_difference_is_changed(tmp_path):
+    below, _ = g.lsb_steps_around_bound()
+    r = tolerance_tree(tmp_path, below, listed=False).compare()
+    fails(r)
+    assert g.line_with(r, SELF_STEM, "44100", "windows-arm64"), g.output(r)
+
+
+@pytest.mark.parametrize("platform", ["windows-arm64", "windows-x64"])
+def test_tolerance_fails_when_a_wav_is_missing(tmp_path, platform):
+    below, _ = g.lsb_steps_around_bound()
+    t = tolerance_tree(tmp_path, below)
+    (t.root / f"golden-{platform}" / f"{SELF_STEM}-44100.wav").unlink()
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "windows-arm64") or g.line_with(r, platform), g.output(r)
+
+
+def test_tolerance_fails_on_unequal_sample_counts(tmp_path):
+    fails(tolerance_tree(tmp_path, 0, arm_frames=65).compare())
+
+
+def test_tolerance_fails_on_a_16_bit_wav(tmp_path):
+    fails(tolerance_tree(tmp_path, 0, arm_bits=16).compare())
+
+
+def test_tolerance_entry_without_a_real_design_log_heading_fails(tmp_path):
+    below, _ = g.lsb_steps_around_bound()
+    t = tolerance_tree(tmp_path, below)
+    g.write_tolerance(t.tolerance, [g.tolerance_entry("windows-arm64", SELF_STEM, 44100, cite="2099-01-01 (zzz)")])
+    fails(t.compare())
+
+
+# ------------------------------------------------------------ pointers mode
+
+
+def pointer_dir(tmp_path):
+    d = tmp_path / "gd"
+    (d / "wav").mkdir(parents=True)
+    g.write_json(d / "manifest.json", {"source": "x", "entries": []})
+    return d
+
+
+def test_pointers_mode_passes_a_strict_pointer(tmp_path):
+    d = pointer_dir(tmp_path)
+    (d / "wav" / "a-48000.wav").write_bytes(g.pointer_text("0" * 64, 288044).encode())
+    (d / "wav" / "b-48000.wav").write_bytes(g.pointer_text("1" * 64, 288044, "\r\n").encode())
+    passes(g.check(["pointers", "--golden-dir", d]))
+
+
+def test_pointers_mode_fails_a_pointer_of_1024_bytes(tmp_path):
+    d = pointer_dir(tmp_path)
+    head = g.pointer_text("0" * 64, 0)[:-2]
+    size = "1" * (1024 - len(head) - 1)
+    text = head + size + "\n"
+    assert len(text.encode()) == 1024 and g.POINTER_RE.match(text.encode())
+    (d / "wav" / "big-48000.wav").write_bytes(text.encode())
+    r = g.check(["pointers", "--golden-dir", d])
+    fails(r)
+    assert g.line_with(r, "big-48000.wav"), g.output(r)
+    passes(g.check(["pointers", "--golden-dir", d, "--max-bytes", 1024]))
+
+
+def test_pointers_mode_honours_max_bytes(tmp_path):
+    d = pointer_dir(tmp_path)
+    (d / "wav" / "a-48000.wav").write_bytes(g.pointer_text("0" * 64, 288044).encode())
+    fails(g.check(["pointers", "--golden-dir", d, "--max-bytes", 100]))
+
+
+def test_pointers_mode_fails_a_real_wav(tmp_path):
+    d = pointer_dir(tmp_path)
+    (d / "wav" / "real-48000.wav").write_bytes(g.wav_bytes(g.base_samples(), 48000))
+    r = g.check(["pointers", "--golden-dir", d])
+    fails(r)
+    assert g.line_with(r, "real-48000.wav"), g.output(r)
+
+
+def test_pointers_mode_is_strict_without_ci(tmp_path):
+    d = pointer_dir(tmp_path)
+    (d / "wav" / "real-48000.wav").write_bytes(g.wav_bytes(g.base_samples(), 48000))
+    fails(g.check(["pointers", "--golden-dir", d], env=g.clean_env()))
+
+
+def test_pointers_mode_passes_an_empty_or_missing_wav_dir(tmp_path):
+    d = pointer_dir(tmp_path)
+    passes(g.check(["pointers", "--golden-dir", d]))
+    (d / "wav").rmdir()
+    passes(g.check(["pointers", "--golden-dir", d]))
+
+
+def test_pointers_mode_passes_the_real_golden_dirs():
+    passes(g.check(["pointers"]))
+    passes(g.check(["pointers", "--golden-dir", g.GOLDEN, "--golden-dir", g.SELFTEST]))
+
+
+# ------------------------------------------------------------ unchanged mode
+
+
+def git(repo, *args):
+    env = os.environ.copy()
+    env.update({"GIT_AUTHOR_NAME": "Arcani test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+                "GIT_COMMITTER_NAME": "Arcani test", "GIT_COMMITTER_EMAIL": "test@example.invalid"})
+    r = subprocess.run([GIT, *args], cwd=repo, capture_output=True, text=True, timeout=120, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return r
+
+
+@pytest.fixture
+def golden_repo(tmp_path):
+    if GIT is None:
+        pytest.skip("git is not on PATH")
+    root = tmp_path / "repo"
+    (root / "golden" / "records").mkdir(parents=True)
+    git(root, "init", "-q")
+    git(root, "config", "core.autocrlf", "false")
+    g.write_json(root / "golden" / "manifest.json", {"source": "x", "entries": []})
+    (root / "golden" / "records" / "keep.json").write_text("{}\n", encoding="utf-8")
+    (root / "README.md").write_text("readme\n", encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+def unchanged(repo):
+    return g.check(["unchanged", "--repo-root", repo, "--golden-dir", repo / "golden"], cwd=repo)
+
+
+def test_unchanged_clean_passes(golden_repo):
+    passes(unchanged(golden_repo))
+
+
+def test_unchanged_change_outside_golden_passes(golden_repo):
+    (golden_repo / "README.md").write_text("changed\n", encoding="utf-8")
+    (golden_repo / "new.txt").write_text("new\n", encoding="utf-8")
+    passes(unchanged(golden_repo))
+
+
+def test_unchanged_untracked_file_fails(golden_repo):
+    (golden_repo / "golden" / "records" / "x-48000.json").write_text("{}\n", encoding="utf-8")
+    r = unchanged(golden_repo)
+    fails(r)
+    assert g.line_with(r, "x-48000.json"), g.output(r)
+
+
+def test_unchanged_untracked_wav_in_new_dir_fails(golden_repo):
+    (golden_repo / "golden" / "wav").mkdir()
+    (golden_repo / "golden" / "wav" / "x-48000.wav").write_bytes(b"RIFF")
+    r = unchanged(golden_repo)
+    fails(r)
+    assert g.line_with(r, "x-48000.wav"), g.output(r)
+
+
+def test_unchanged_modified_file_fails(golden_repo):
+    (golden_repo / "golden" / "manifest.json").write_text('{"source": "y", "entries": []}\n', encoding="utf-8")
+    r = unchanged(golden_repo)
+    fails(r)
+    assert g.line_with(r, "manifest.json"), g.output(r)
+
+
+def test_unchanged_not_a_git_repo_exits_2(tmp_path):
+    plain = tmp_path / "plain"
+    (plain / "golden").mkdir(parents=True)
+    env = g.clean_env(GIT_CEILING_DIRECTORIES=str(tmp_path))
+    r = g.check(["unchanged", "--repo-root", plain, "--golden-dir", plain / "golden"], env=env, cwd=plain)
+    assert r.returncode == 2, g.output(r)

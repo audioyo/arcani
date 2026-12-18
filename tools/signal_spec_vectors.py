@@ -141,7 +141,10 @@ engine or from binary64 library calls:
   difference of the right center and left increments against the beat rate;
   for a rate cycle also the cycle increment's error against the exact
   1 / period_s), and the timing error over the run T (Drift), written to 6
-  significant digits and as an exact fraction.
+  significant digits and as an exact fraction. Story 6.1 (Epic 5 retro F11)
+  adds one inline recipe, not a fixture, with a 1e-8 Hz center beat rate:
+  its phase errors in cycles and timing errors against row drift-8h, the
+  worked case where a tiny nonzero center beat rate fails the 1 ms row.
 - Render scans (Story 5.2): per native rate, the click scan's end
   exclusion round(0.05 * fs), its chunk and step, the fast-tier render
   length, and the dropout limit N, each by the seconds-to-samples rule, with
@@ -5837,6 +5840,48 @@ def drift_worst_rows():
     return out
 
 
+# Story 6.1 (Epic 5 retro F11, Audio option A, 2026-12-15): a rate's phase
+# error is judged against 1 ms at its center rate, so a tiny nonzero center
+# beat rate can fail row drift-8h although its phase error is far below one
+# cycle. The worked case is an inline recipe (never a fixture under recipes/,
+# where the all-recipes drift test would fail on it): an 8 h binaural layer,
+# 400 Hz left carrier, 1e-8 Hz beat rate, no cycle.
+DRIFT_TINY_BEAT_CASE = "tiny center beat rate"
+DRIFT_TINY_BEAT_RECIPE = {"length_s": 28800, "binaural": {"carrier_left_hz": 400, "beat_rate_hz": 1e-8}}
+def drift_row_s():
+    """Row drift-8h from tests/tables/thresholds.tsv, in seconds (its unit is ms)."""
+    lines = (REPO_ROOT / "tests" / "tables" / "thresholds.tsv").read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    for line in lines[1:]:
+        row = dict(zip(header, line.split("\t")))
+        if row.get("id") == "drift-8h":
+            if row.get("unit") != "ms":
+                raise ValueError(f"row drift-8h unit is {row.get('unit')!r}, expected ms")
+            return Fraction(row["value"]) / 1000
+    raise ValueError("row drift-8h is missing from tests/tables/thresholds.tsv")
+
+
+DRIFT_ROW_S = drift_row_s()
+
+
+def drift_tiny_beat_rows():
+    out = []
+    for fs in RATES:
+        t_run, rows = drift_signals(DRIFT_TINY_BEAT_RECIPE, fs)
+        for signal, f, inc, err, inc_p, err_p, timing in rows:
+            assert inc_p is None, signal
+            phase = err * t_run
+            out.append({
+                "case": DRIFT_TINY_BEAT_CASE, "fs": fs, "run_s": dec(float(t_run)), "signal": signal,
+                "f_hex": hexf(f), "inc": str(inc),
+                "error_hz": sci(err), "error_exact": frac_text(err),
+                "phase_cycles": sci(phase), "phase_exact": frac_text(phase),
+                "timing_s": sci(timing), "timing_exact": frac_text(timing),
+                "row": "drift-8h", "result": "pass" if timing < DRIFT_ROW_S else "fail",
+            })
+    return out
+
+
 # Story 5.1 decisions 2, 5, and 8: the seek windows (each one 60 s curve
 # period, ending at 60 s, 4 h + 60 s, and 8 h), the reference slice of each,
 # the hash probe windows, the long-run segment, and the must-fail drop step.
@@ -6154,6 +6199,7 @@ def build():
         "drift_constants": drift_constants(),
         "drift": drift_rows(),
         "drift_worst": drift_worst_rows(),
+        "drift_tiny_beat": drift_tiny_beat_rows(),
         "scan_constants": scan_constants(),
         "scan_rates": scan_rate_rows(),
         "scan_exempt": scan_exempt_rows(),
@@ -6637,6 +6683,13 @@ def tables(data):
     for r in data["drift_worst"]:
         out.append(f"| {r['fixture']} | {r['fs']} | {r['run_s']} | {r['signals']} | {r['worst_signal']} "
                    f"| {r['timing_s']} |")
+    out.append("")
+    out.append("| Case | fs | T (s) | Signal | f (hex) | inc | Error (Hz) | Phase error (cycles) "
+               "| Timing error (s) | Row | Result |")
+    out.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for r in data["drift_tiny_beat"]:
+        out.append(f"| {r['case']} | {r['fs']} | {r['run_s']} | {r['signal']} | `{r['f_hex']}` | {r['inc']} "
+                   f"| {r['error_hz']} | {r['phase_cycles']} | {r['timing_s']} | {r['row']} | {r['result']} |")
     out.append("")
     out.append("| fs | Click exclusion k | Click chunk | Chunk step | Fast-tier frames | Dropout N | N (ms) "
                "| N + 1 | N + 1 (ms) |")

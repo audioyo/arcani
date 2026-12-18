@@ -33,6 +33,12 @@ if(WIN32)
   target_compile_definitions(arcani_cli_core PRIVATE _CRT_SECURE_NO_WARNINGS)
   target_compile_definitions(arcani-render PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
+if(ANDROID)
+  # Story 6.1: static bionic binary, as for the probe and long-run tools, so
+  # the android-arm64 job renders the golden entries on the hosted arm64
+  # Linux runner. Its behavior and output bytes are unchanged.
+  target_link_options(arcani-render PRIVATE -static)
+endif()
 
 # Story 5.1 decision 7: arcani-render-hooks, the same main.cpp with the
 # compile definition ARCANI_CLI_TEST_HOOKS, built only with the tests. In it
