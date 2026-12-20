@@ -115,6 +115,19 @@ def test_selftest_record_fields(rate):
     assert key["sample_rate"] == rate and g.HEX64.match(key["recipe_hash"]), key
 
 
+@pytest.mark.parametrize("rate", g.RATES)
+def test_selftest_record_links_a_listening_result_that_checks(rate):
+    # Story 6.2: the self-test record links a test result file inside the
+    # self-test folder (never docs/listening-results/, which holds real
+    # listening only), and the result check passes it for this render.
+    rec = g.read_json(g.SELFTEST / "records" / f"{SELF_STEM}-{rate}.json")
+    link = rec["listening_result"]
+    assert link == f"tests/data/golden-selftest/listening/{SELF_STEM}-{rate}.md", link
+    assert (g.REPO_ROOT / link).is_file(), link
+    r = g.run_tool(g.RESULT_CHECKER, [g.REPO_ROOT / link, "--recipe", SELF_RECIPE, "--rate", rate])
+    assert r.returncode == 0, g.output(r)
+
+
 def test_selftest_holds_no_44k_wav_and_only_the_48k_pointer():
     files = sorted(p.name for p in (g.SELFTEST / "wav").iterdir())
     assert files == [f"{SELF_STEM}-48000.wav"], files

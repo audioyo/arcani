@@ -494,6 +494,16 @@ BAD_VALUES = [
     ("coverage", [[0, 0.5, 1]]),
     ("audio", "lfs"),
     ("audio", "none"),
+    # Story 6.2: listening_result is a repo-relative POSIX path to a .md file
+    # (the sign-off tool checks the file itself; CI checks only the form).
+    ("listening_result", ""),
+    ("listening_result", 7),
+    ("listening_result", None),
+    ("listening_result", "/docs/listening-results/x-44100.md"),
+    ("listening_result", "C:/docs/listening-results/x-44100.md"),
+    ("listening_result", "docs/../x-44100.md"),
+    ("listening_result", "docs\\listening-results\\x-44100.md"),
+    ("listening_result", "docs/listening-results/x-44100.txt"),
 ]
 
 

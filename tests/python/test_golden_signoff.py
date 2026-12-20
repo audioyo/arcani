@@ -4,26 +4,32 @@ Golden records, Sign-off tool).
 Contract with `tools/golden_signoff.py --recipe PATH --rate R --heard WAV
 --record DRAFT [--renderer EXE] [--golden-dir DIR] [--repo-root DIR]`:
 
-- DRAFT is a JSON object with exactly `stage`, `signer`, `date`, and
-  `coverage`. There is no hash argument: `--sha256` is an unknown option
+- DRAFT is a JSON object with exactly `stage`, `signer`, `date`,
+  `coverage`, and `listening_result` (Story 6.2: the repo-relative path of
+  the render's listening result file). There is no hash argument: `--sha256` is an unknown option
   (argparse, exit 2).
 - It refuses, non-zero exit, a message naming the cause, and nothing
   written, when `CI` or `GITHUB_ACTIONS` is set and not empty; when there is
   no draft or the draft file is missing; when the draft has another key (a
   supplied `sha256`, `determinism_key`, `audio`, or `commit` included) or
-  lacks one, or a value is invalid; when the recipe has no
+  lacks one, or a value is invalid; when `listening_result` is not
+  `docs/listening-results/<stem>-<rate>.md` for this recipe and rate, the
+  file does not exist under the repo root, or `tools/listening_result.py`
+  rejects it for this recipe and rate (Story 6.2); when the recipe has no
   `loudness_gain_db`; when `git status --porcelain` in the repo root lists a
   path under `engine/`, `cli/`, or the recipe; and when its own golden render
   exits non-zero or the heard WAV is not byte-identical to it.
-- Otherwise it writes `records/<stem>-<rate>.json` (exactly the ten record
-  keys) with the SHA-256 it computed of the heard file, the render report's
+- Otherwise it writes `records/<stem>-<rate>.json` (exactly the eleven record
+  keys, in the order of `golden_common.RECORD_KEYS`, `listening_result`
+  copied from the draft right after `coverage`) with the SHA-256 it computed of the heard file, the render report's
   determinism key, `audio` (`lfs` at 48 kHz, `local-backup` at 44.1 kHz),
   and `git rev-parse HEAD` as `commit`; at 48 kHz it copies the heard WAV to
   `wav/<stem>-48000.wav`, at 44.1 kHz it copies nothing. It never edits the
   manifest. A dirty path elsewhere in the tree does not refuse.
 
 Every case runs in a temp git repo (engine/, cli/, recipes/ with a
-committed copy of stub-chain-1s-beat-6.json, golden/manifest.json) passed
+committed copy of stub-chain-1s-beat-6.json, golden/manifest.json, and a
+blank listening result per rate made from the Story 6.2 template) passed
 as `--repo-root`; the checkout is never touched. Success runs clear `CI` and
 `GITHUB_ACTIONS` from the environment, so the tests behave the same under
 CI. The binary tests skip only when cmake is not on PATH or Windows
@@ -93,6 +99,10 @@ def repo(tmp_path):
     (root / "golden" / "manifest.json").write_text(MANIFEST_TEXT, encoding="utf-8", newline="\n")
     for rel in (SELF_RECIPE, NO_GAIN):
         shutil.copyfile(g.REPO_ROOT / rel, root / rel)
+    for rate in g.RATES:
+        result = root / g.result_path(SELF_STEM, rate)
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text(g.result_text(SELF_RECIPE, rate), encoding="utf-8", newline="\n")
     shutil.copyfile(g.REPO_ROOT / ".gitattributes", root / ".gitattributes")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "base")
@@ -102,7 +112,8 @@ def repo(tmp_path):
 def draft(tmp_path, rate=48000, /, **change):
     # rate is positional-only so a supplied "rate" key reaches the draft (Story 6.1 implementation fix).
     data = {"stage": "provisional", "signer": "Audio", "date": "2026-12-15",
-            "coverage": "full" if rate == 48000 else [[0, 0.25], [0.75, 1]]}
+            "coverage": "full" if rate == 48000 else [[0, 0.25], [0.75, 1]],
+            "listening_result": g.result_path(SELF_STEM, rate)}
     for k, v in change.items():
         if v is _DROP:
             data.pop(k)
@@ -168,7 +179,9 @@ def test_signoff_at_48k_writes_the_record_and_copies_the_wav(render, heard, repo
     assert tuple(sorted(rec)) == tuple(sorted(g.RECORD_KEYS)), sorted(rec)
     assert rec == {"recipe": SELF_RECIPE, "rate": 48000, "stage": "provisional", "signer": "Audio",
                    "date": "2026-12-15", "sha256": g.sha256_file(wav), "coverage": "full",
+                   "listening_result": g.result_path(SELF_STEM, 48000),
                    "determinism_key": key, "audio": "lfs", "commit": head(repo)}
+    assert list(rec) == list(g.RECORD_KEYS), list(rec)
     copied = repo / "golden" / "wav" / f"{SELF_STEM}-48000.wav"
     assert copied.read_bytes() == wav.read_bytes()
     assert (repo / "golden" / "manifest.json").read_text(encoding="utf-8") == MANIFEST_TEXT
@@ -181,7 +194,7 @@ def test_signoff_at_44k_writes_a_local_backup_record_and_copies_nothing(render, 
     rec = g.read_json(repo / "golden" / "records" / f"{SELF_STEM}-44100.json")
     assert rec == {"recipe": SELF_RECIPE, "rate": 44100, "stage": "full", "signer": "Second listener",
                    "date": "2026-12-15", "sha256": g.sha256_file(wav), "coverage": [[0, 0.25], [0.75, 1]],
-                   "determinism_key": key, "audio": "local-backup", "commit": head(repo)}
+                   "listening_result": g.result_path(SELF_STEM, 44100), "determinism_key": key, "audio": "local-backup", "commit": head(repo)}
     wav_dir = repo / "golden" / "wav"
     assert not wav_dir.exists() or list(wav_dir.iterdir()) == []
     assert (repo / "golden" / "manifest.json").read_text(encoding="utf-8") == MANIFEST_TEXT
@@ -260,6 +273,13 @@ INVALID = [
     ("date", "12-15-2026"),
     ("coverage", [[0, 1]]),
     ("coverage", []),
+    # Story 6.2: the link must name this render's result file, and it must exist.
+    ("listening_result", ""),
+    ("listening_result", 7),
+    ("listening_result", "docs/notes.md"),
+    ("listening_result", f"docs/listening-results/{SELF_STEM}-44100.md"),
+    ("listening_result", "docs/listening-results/stub-chain-1s-beat-0-48000.md"),
+    ("listening_result", f"docs/listening-results/../listening-results/{SELF_STEM}-48000.md"),
 ]
 
 
@@ -343,3 +363,38 @@ def test_signoff_refuses_at_48k_when_the_wav_is_not_routed_to_lfs(render, heard,
     wav, _ = heard[48000]
     r = sign(render, repo, 48000, wav, draft(tmp_path))
     refused(r, repo, "not routed to Git LFS")
+
+
+# ------------------------------------------------------------ Story 6.2: the listening result link
+
+
+def test_signoff_refuses_a_missing_result_file(render, heard, repo, tmp_path):
+    (repo / g.result_path(SELF_STEM, 48000)).unlink()
+    r = sign(render, repo, 48000, heard[48000][0], draft(tmp_path))
+    refused(r, repo, "listening_result")
+
+
+def test_signoff_refuses_an_incomplete_result_file(render, heard, repo, tmp_path):
+    path = repo / g.result_path(SELF_STEM, 48000)
+    text = path.read_text(encoding="utf-8")
+    lines = [line for line in text.split("\n") if not line.lstrip("| `").startswith("ear-balance")]
+    assert len(lines) < len(text.split("\n"))
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    r = sign(render, repo, 48000, heard[48000][0], draft(tmp_path))
+    refused(r, repo, "ear-balance")
+
+
+def test_signoff_refuses_a_result_file_for_the_other_rate(render, heard, repo, tmp_path):
+    path = repo / g.result_path(SELF_STEM, 48000)
+    path.write_text(g.result_text(SELF_RECIPE, 44100), encoding="utf-8", newline="\n")
+    r = sign(render, repo, 48000, heard[48000][0], draft(tmp_path))
+    refused(r, repo, "rate")
+
+
+def test_signoff_accepts_a_blank_result_file_from_the_template(render, heard, repo, tmp_path):
+    # Spec success signal: a blank result made from the template, linked from the draft, is accepted.
+    r = sign(render, repo, 44100, heard[44100][0], draft(tmp_path, 44100))
+    assert r.returncode == 0, g.output(r)
+    rec = g.read_json(repo / "golden" / "records" / f"{SELF_STEM}-44100.json")
+    assert rec["listening_result"] == g.result_path(SELF_STEM, 44100)
+    assert list(rec) == list(g.RECORD_KEYS), list(rec)
