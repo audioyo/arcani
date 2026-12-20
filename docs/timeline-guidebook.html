@@ -274,7 +274,7 @@
    Update after every completed section plus commit and/or push.
    ===================================================================== */
 
-var LAST_UPDATED = "2026-12-18";
+var LAST_UPDATED = "2026-12-20";
 var CURRENT = "6.2";   // story id being worked on
 var NEXT    = "6.3";   // story id that comes next
 
@@ -720,9 +720,11 @@ var EPICS = [
       ["x","Hash mismatch reports unsigned; sign-off survives a re-key when bytes match"],
       ["x","Only the sign-off tool writes goldens; pending entries fail once 6.7 is done"]
     ] },
-  { id:"6.2", title:"Listening checklist", status:"backlog",
+  { id:"6.2", title:"Listening checklist", status:"in-progress",
     plain:"A listening checklist a tester with no signal background can follow.",
-    steps:S7(), acs:[
+    steps:[true,true,false,false,false,false,false],
+    stepNotes:["5710042: spec kernel (_bmad-output/specs/spec-6-2-listening-checklist/), 7 capabilities; Audio 2026-12-19: spot check 10 s either side of each transition entry, full 48 kHz listen on headphones, earbuds for carrier audibility and the 44.1 kHz spot check; no separate implementation spec file","a8e55e4: failing tests (tests only): transition list tool on a new three-seam fixture and the pinned loop and ramp vectors, checklist and result template, result file check, listening_result in the sign-off draft and record"],
+    acs:[
       [" ","docs/listening-checklist.md covers clicks and seams, 40 Hz gamma AM roughness, comfort, carrier audibility, loudness, ear balance, unevenness; asks about the sound only"],
       [" ","Names the setup (Reaper, RX, earbuds, headphones) and produces a result file per render"],
       [" ","Transition list tool lists opening, seams, ramps, fades, ending (tested on a fixture)"]
@@ -774,6 +776,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-20","a8e55e4","6.2","Spec kernel (5710042) and failing tests (a8e55e4, tests only) on story/6-2-listening-checklist: transition list tool, checklist, result template and check, listening_result link in sign-off records; spot check window 10 s either side (Audio); not pushed"],
   ["2026-12-18","7c6cd6e","6.1","PR #31 merged (7c6cd6e); fast and full green on the first attempt; run times logged in design log (nnn), golden steps add 1 s or less per job as estimated; full windows-arm64 budget 40 to 45 min (89 percent of 40); Story 6.1 done; next: Story 6.2"],
   ["2026-12-18","02ea8b1","6.1","Tests (078b643), implementation (8833fa4) and review pass 1 (02ea8b1: 10 of 21 findings patched, 11 rejected, none deferred) done; ctest 4 of 4, pytest 4946 pass; story in review, not pushed yet"],
   ["2026-12-15","7e7ff7d","6.1","Spec approved by Audio (spec-6-1-golden-records-and-git-lfs.md) after one review pass: 48 kHz goldens only in Git LFS, 44.1 kHz bound by the hash in its record; sign-off tool renders and compares the heard file; golden check on all four platforms reads LFS pointers and never fetches WAVs; starters pending until 6.7; Drift wording (F11) and CI ratio estimate folded in"],
