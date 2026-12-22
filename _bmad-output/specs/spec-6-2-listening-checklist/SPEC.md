@@ -66,3 +66,7 @@ Audio runs the transition list tool on the fixture and gets every opening, join,
 - The opening is the render start (0 s); the join into the first body pass is its own entry, apart from seams 1 to M, as in the report.
 - `listening_result` is a listener-supplied draft field; no record exists yet, so nothing migrates.
 - The fixture's location and whether it joins render sweeps is the dev's call, costed against the CI budget.
+
+## Open Questions
+
+- Should golden_check require listening_result on real sign-off records (golden/), exempting only the self-test records? The tests in 8c0f782 accept a record without it, so CI would not catch a link removed by hand. Agent suggests yes; Audio has not decided.
