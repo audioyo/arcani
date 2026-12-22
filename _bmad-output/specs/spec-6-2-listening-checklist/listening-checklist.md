@@ -39,7 +39,7 @@ One file per render at `docs/listening-results/<stem>-<rate>.md`, from `docs/lis
 | verdict | approve, or the items that failed; "nothing needs changing" is valid |
 | proposed changes | each routed to its owning story and logged in the design log |
 
-The sign-off draft gains `listening_result`, the repo-relative path of this file. The sign-off tool refuses a draft without it or whose file does not exist. Record field order places it after `coverage`. The golden check validates its form when present and accepts a record without it, so the 6.1 self-test records stay unchanged.
+The sign-off draft gains `listening_result`, the repo-relative path of this file. The sign-off tool refuses a draft without it or whose file does not exist. Record field order places it after `coverage`. The golden check fails a record without it, except in the self-test directory `tests/data/golden-selftest/` (Audio, 2026-12-22), so the 6.1 self-test records stay unchanged; a link that is present is checked for form everywhere.
 
 ## Transition list entries (CAP-6, CAP-7)
 

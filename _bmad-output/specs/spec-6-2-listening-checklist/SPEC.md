@@ -32,7 +32,7 @@ Mandate. v0.1 closes on Audio's provisional sign-off of eight renders (design lo
   - **success:** A template holds every field in `listening-checklist.md`, and a test fails a result file missing any field or item.
 - **CAP-5** Record links the result
   - **intent:** A sign-off record links to its render's result file.
-  - **success:** The sign-off tool writes `listening_result` into the record and refuses a draft without it or whose file does not exist; the golden record check accepts the new field.
+  - **success:** The sign-off tool writes `listening_result` into the record and refuses a draft without it or whose file does not exist; the golden record check requires the new field on every record except the self-test records (Audio, 2026-12-22).
 - **CAP-6** Transition list tool
   - **intent:** For a recipe, a tool lists the opening, the opening end, every loop seam, every gain ramp or fade start and end, and the ending, so a spot check can cover each.
   - **success:** Output carries each entry's kind, source path, seconds, and frame at 44100 and 48000 Hz, in time order, as JSON plus a readable table.
@@ -66,7 +66,3 @@ Audio runs the transition list tool on the fixture and gets every opening, join,
 - The opening is the render start (0 s); the join into the first body pass is its own entry, apart from seams 1 to M, as in the report.
 - `listening_result` is a listener-supplied draft field; no record exists yet, so nothing migrates.
 - The fixture's location and whether it joins render sweeps is the dev's call, costed against the CI budget.
-
-## Open Questions
-
-- Should golden_check require listening_result on real sign-off records (golden/), exempting only the self-test records? The tests in 8c0f782 accept a record without it, so CI would not catch a link removed by hand. Agent suggests yes; Audio has not decided.
