@@ -28,14 +28,17 @@ root.
   in another golden directory of the run fails naming the entry. A record
   matching no signed entry and rate, or a WAV matching no 48 kHz signed
   entry, is an orphan and fails naming the file.
-- Record: the ten keys recipe, rate, stage, signer, date, sha256,
-  coverage, determinism_key, audio, commit, each within its rule, plus
-  Story 6.2's `listening_result` (SPEC-6-2 CAP-5), which the check accepts
-  and validates by form only: when present it is exactly
-  `docs/listening-results/<stem>-<rate>.md` for the record's own recipe and
-  rate (repo-relative, `/` separators); the file need not exist in CI. A
-  record without it (the 6.1 form of the self-test pins) still passes. Any
-  violation fails naming the record file.
+- Record: the eleven keys recipe, rate, stage, signer, date, sha256,
+  coverage, listening_result, determinism_key, audio, commit, each within
+  its rule. `listening_result` (Story 6.2, SPEC-6-2 CAP-5) is validated by
+  form only: it is exactly `docs/listening-results/<stem>-<rate>.md` for the
+  record's own recipe and rate (repo-relative, `/` separators); the file
+  need not exist in CI. A record without it fails, naming the record and
+  `listening_result` (Audio, 2026-12-22). The only exemption is the
+  directory `tests/data/golden-selftest/` of the checkout the tool lives in
+  (the 6.1 pins), matched by exact path: `--repo-root` does not move it, a
+  copy elsewhere is not exempt, and a link that is present there is still
+  checked for form. Any violation fails naming the record file.
 - Strict LFS pointer (three lines, LF or CRLF): with `--strict-pointers`, or
   `CI` or `GITHUB_ACTIONS` set and not empty, anything else in `wav/` fails
   naming the file; without either, a file starting with `RIFF` is hashed.
@@ -489,10 +492,84 @@ def test_listening_result_is_checked_by_form_only(tmp_path):
 
 
 @pytest.mark.parametrize("rate", g.RATES)
-def test_record_without_listening_result_passes(tmp_path, rate):
+def test_record_without_listening_result_fails(tmp_path, rate):
     t = Tree(tmp_path)
     t.edit_record(SELF_STEM, rate, lambda d: d.pop("listening_result"))
-    passes(t.compare())
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, f"{SELF_STEM}-{rate}.json", "listening_result"), g.output(r)
+    # The other rate's record keeps its link and is not named, so the missing link is the only cause.
+    other = REC44 if rate == 48000 else REC48
+    assert not g.line_with(r, other), g.output(r)
+
+
+SELFTEST_REL = g.SELFTEST.relative_to(g.REPO_ROOT)
+
+
+def compare_selftest(tmp_path, golden_dir, repo_root=g.REPO_ROOT, tool=g.CHECK):
+    """Compare mode on a self-test directory (the stored one or a copy), with
+    every platform rendering what the stored records pin."""
+    root = tmp_path / "artifacts"
+    renders = []
+    for rate in g.RATES:
+        rec = g.read_json(g.SELFTEST / "records" / f"{SELF_STEM}-{rate}.json")
+        assert "listening_result" not in rec, rec
+        renders.append({"recipe": SELF_RECIPE, "rate": rate, "exit_code": 0, "sha256": rec["sha256"],
+                        "determinism_key": rec["determinism_key"]})
+    for p in PLATFORMS:
+        g.write_json(root / f"golden-{p}" / "manifest.json", {"platform": p, "renders": renders})
+    return g.run_tool(tool, ["compare", root, "--golden-dir", golden_dir, "--repo-root", repo_root,
+                             "--strict-pointers", "--tolerance", g.TOLERANCE, "--design-log", g.DESIGN_LOG,
+                             "--sprint-status", g.sprint_copy(tmp_path / "sprint-status.yaml")])
+
+
+def other_root(tmp_path):
+    """A temp repo root holding the entry's recipe and a copy of the self-test
+    directory at the same relative path."""
+    root = tmp_path / "other-root"
+    (root / SELF_RECIPE).parent.mkdir(parents=True)
+    shutil.copyfile(g.REPO_ROOT / SELF_RECIPE, root / SELF_RECIPE)
+    shutil.copytree(g.SELFTEST, root / SELFTEST_REL)
+    return root
+
+
+def fails_without_link(r):
+    fails(r)
+    for rec in (REC44, REC48):
+        assert g.line_with(r, rec, "listening_result"), g.output(r)
+
+
+@pytest.mark.parametrize("golden_dir", [g.SELFTEST, SELFTEST_REL], ids=["absolute", "relative"])
+def test_selftest_records_are_exempt_from_listening_result(tmp_path, golden_dir):
+    # The relative form is how CI names it, from the repo root.
+    passes(compare_selftest(tmp_path, golden_dir))
+
+
+def test_selftest_exemption_does_not_move_with_repo_root(tmp_path):
+    root = other_root(tmp_path)
+    fails_without_link(compare_selftest(tmp_path, root / SELFTEST_REL, repo_root=root))
+    passes(compare_selftest(tmp_path, g.SELFTEST, repo_root=root))
+
+
+def test_selftest_exemption_is_of_the_checkout_the_tool_lives_in(tmp_path):
+    # The tool copied into another checkout exempts that checkout's directory, not this one's.
+    root = other_root(tmp_path)
+    (root / "tools").mkdir()
+    for name in ("golden_check.py", "hash_compare.py"):
+        shutil.copyfile(g.REPO_ROOT / "tools" / name, root / "tools" / name)
+    tool = root / "tools" / "golden_check.py"
+    passes(compare_selftest(tmp_path, root / SELFTEST_REL, repo_root=root, tool=tool))
+    fails_without_link(compare_selftest(tmp_path, g.SELFTEST, repo_root=root, tool=tool))
+    # Exempt from having the link, not from its form: a good one passes, the other rate's fails.
+    path = root / SELFTEST_REL / "records" / REC44
+    rec = g.read_json(path)
+    g.write_json(path, {**rec, "listening_result": g.result_rel(SELF_RECIPE, 44100)})
+    passes(compare_selftest(tmp_path, root / SELFTEST_REL, repo_root=root, tool=tool))
+    g.write_json(path, {**rec, "listening_result": g.result_rel(SELF_RECIPE, 48000)})
+    r = compare_selftest(tmp_path, root / SELFTEST_REL, repo_root=root, tool=tool)
+    fails(r)
+    assert g.line_with(r, REC44, "listening_result"), g.output(r)
+    assert not g.line_with(r, REC48), g.output(r)
 
 
 BAD_RESULT_44K = [

@@ -50,9 +50,10 @@ OTHER_RECIPE = "recipes/fixtures/valid/stub-chain-1s-beat-0.json"
 OTHER_STEM = "stub-chain-1s-beat-0"
 MMM_CITE = "2026-12-15 (mmm)"
 # Record keys in the sign-off tool's order (Story 6.2 places listening_result
-# after coverage). The golden check accepts a record with or without
-# listening_result, so the 6.1 self-test pins (no listening sign-off) stay
-# valid unchanged; the sign-off tool always writes it.
+# after coverage). The golden check requires all of them, except that the
+# records in tests/data/golden-selftest/ of the checkout the tool lives in (the
+# 6.1 pins, no listening sign-off) may lack listening_result (Audio,
+# 2026-12-22). REQUIRED_RECORD_KEYS are the keys required there too.
 RECORD_KEYS = ("recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "listening_result",
                "determinism_key", "audio", "commit")
 REQUIRED_RECORD_KEYS = tuple(k for k in RECORD_KEYS if k != "listening_result")

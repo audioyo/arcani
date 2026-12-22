@@ -202,7 +202,7 @@ def test_layers_are_named_by_carrier_modulation_and_rate_from_the_recipe():
 
 def test_checklist_has_a_result_file_section():
     text = checklist_text()
-    m = re.search(r"^#+ .*Result file.*$(.*?)(?=^## |\Z)", text, flags=re.M | re.S)
+    m = re.search(r"^#+ [^\n]*Result file[^\n]*$(.*?)(?=^## |\Z)", text, flags=re.M | re.S)
     assert m, "no Result file heading"
     body = m.group(1)
     for needle in ("docs/listening-results/<stem>-<rate>.md", "TEMPLATE.md", "listening_result",

@@ -104,7 +104,8 @@ def test_selftest_record_fields(rate):
     assert path.is_file(), f"missing {path}"
     rec = g.read_json(path)
     # The self-test records are pins, not a listening sign-off, so they carry no
-    # listening_result (Story 6.2: nothing migrates; the check accepts both forms).
+    # listening_result (Story 6.2: nothing migrates; the check exempts this one
+    # directory, by exact path, and fails any other record without it).
     assert tuple(sorted(rec)) == tuple(sorted(g.REQUIRED_RECORD_KEYS)), sorted(rec)
     assert rec["recipe"] == SELF_RECIPE and rec["rate"] == rate, rec
     assert rec["stage"] in ("provisional", "full"), rec
@@ -265,3 +266,6 @@ def test_end_to_end_selftest_on_four_platforms_with_the_real_golden_dir(render, 
     r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", copy,
                  "--sprint-status", sprint, "--design-log", g.DESIGN_LOG])
     assert r.returncode == 1, g.output(r)
+    # The copy is not exempt from listening_result (Story 6.2), so its 48 kHz record
+    # may fail too; the missing 44.1 kHz record must have its own line.
+    assert g.line_with(r, "missing", "no record", f"{SELF_STEM}-44100.json"), g.output(r)

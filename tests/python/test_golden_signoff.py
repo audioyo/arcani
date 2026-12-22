@@ -350,11 +350,14 @@ def test_signoff_refuses_when_its_render_fails(render, heard, repo, tmp_path):
     doctored = repo / "recipes" / "doctored-gain-0.json"
     doctored.write_text(src.replace('"loudness_gain_db": -10.00,', '"loudness_gain_db": 0.00,'), encoding="utf-8",
                         newline="\n")
+    # Its own whole result file and link, so the refusal can only be the failed render.
+    recipe = "recipes/doctored-gain-0.json"
+    lc.write_result(repo, recipe, 48000)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "doctored")
-    r = sign(render, repo, 48000, heard[48000][0], draft(tmp_path), recipe="recipes/doctored-gain-0.json")
-    assert r.returncode != 0, g.output(r)
-    nothing_written(repo)
+    r = sign(render, repo, 48000, heard[48000][0],
+             draft(tmp_path, listening_result=g.result_rel(recipe, 48000)), recipe=recipe)
+    refused(r, repo, "exit code 4")
 
 
 def test_signoff_refuses_at_48k_when_the_wav_is_not_routed_to_lfs(render, heard, repo, tmp_path):
