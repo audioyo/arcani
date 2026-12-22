@@ -48,13 +48,9 @@ SELF_STEM = "stub-chain-1s-beat-6"
 OTHER_RECIPE = "recipes/fixtures/valid/stub-chain-1s-beat-0.json"
 OTHER_STEM = "stub-chain-1s-beat-0"
 MMM_CITE = "2026-12-15 (mmm)"
-# Story 6.2 adds listening_result (the repo-relative path of the render's
-# listening result file) after coverage, in the draft and in the record.
-RECORD_KEYS = ("recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "listening_result",
-               "determinism_key", "audio", "commit")
-DRAFT_KEYS = ("stage", "signer", "date", "coverage", "listening_result")
-RESULT_TEMPLATE = REPO_ROOT / "docs" / "listening-results" / "TEMPLATE.md"
-RESULT_CHECKER = REPO_ROOT / "tools" / "listening_result.py"
+RECORD_KEYS = ("recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "determinism_key", "audio",
+               "commit")
+DRAFT_KEYS = ("stage", "signer", "date", "coverage")
 POINTER_VERSION = "version https://git-lfs.github.com/spec/v1"
 POINTER_RE = re.compile(rb"\Aversion https://git-lfs\.github\.com/spec/v1\r?\n"
                         rb"oid sha256:([0-9a-f]{64})\r?\n"
@@ -100,23 +96,9 @@ def det_key(stem, rate, engine="0.0.1"):
 COMMIT = hashlib.sha1(b"golden test commit").hexdigest()
 
 
-def result_path(stem, rate):
-    """The listening result file of one render (Story 6.2), repo-relative."""
-    return f"docs/listening-results/{stem}-{rate}.md"
-
-
-def result_text(recipe, rate):
-    """A blank listening result for one render, made from the Story 6.2 template."""
-    assert RESULT_TEMPLATE.is_file(), f"missing {RESULT_TEMPLATE} (Story 6.2)"
-    text = RESULT_TEMPLATE.read_text(encoding="utf-8")
-    text = re.sub(r"^- recipe:.*$", f"- recipe: {recipe}", text, count=1, flags=re.M)
-    return re.sub(r"^- rate:.*$", f"- rate: {rate}", text, count=1, flags=re.M)
-
-
 def record(recipe, rate, sha, stage="provisional", coverage="full"):
     return {"recipe": recipe, "rate": rate, "stage": stage, "signer": "Audio", "date": "2026-12-15",
-            "sha256": sha, "coverage": coverage, "listening_result": result_path(stem_of(recipe), rate),
-            "determinism_key": det_key(stem_of(recipe), rate),
+            "sha256": sha, "coverage": coverage, "determinism_key": det_key(stem_of(recipe), rate),
             "audio": "lfs" if rate == 48000 else "local-backup", "commit": COMMIT}
 
 
