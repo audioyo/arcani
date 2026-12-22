@@ -1,6 +1,7 @@
 """Shared harness of the Story 6.1 golden record tests (not a test file).
 
-docs/signal-spec.md, Golden records, is the contract. Everything here builds
+docs/signal-spec.md, Golden records, is the contract (with Story 6.2's
+`listening_result` record field, SPEC-6-2 CAP-5). Everything here builds
 synthetic inputs in a temp directory: golden directories (manifest, records,
 48 kHz LFS pointers), artifact trees `ROOT/golden-<platform>/manifest.json`
 as `tools/golden_check.py render` writes them, small 24-bit stereo PCM WAVs,
@@ -48,9 +49,15 @@ SELF_STEM = "stub-chain-1s-beat-6"
 OTHER_RECIPE = "recipes/fixtures/valid/stub-chain-1s-beat-0.json"
 OTHER_STEM = "stub-chain-1s-beat-0"
 MMM_CITE = "2026-12-15 (mmm)"
-RECORD_KEYS = ("recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "determinism_key", "audio",
-               "commit")
-DRAFT_KEYS = ("stage", "signer", "date", "coverage")
+# Record keys in the sign-off tool's order (Story 6.2 places listening_result
+# after coverage). The golden check accepts a record with or without
+# listening_result, so the 6.1 self-test pins (no listening sign-off) stay
+# valid unchanged; the sign-off tool always writes it.
+RECORD_KEYS = ("recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "listening_result",
+               "determinism_key", "audio", "commit")
+REQUIRED_RECORD_KEYS = tuple(k for k in RECORD_KEYS if k != "listening_result")
+DRAFT_KEYS = ("stage", "signer", "date", "coverage", "listening_result")
+RESULTS_REL = "docs/listening-results"
 POINTER_VERSION = "version https://git-lfs.github.com/spec/v1"
 POINTER_RE = re.compile(rb"\Aversion https://git-lfs\.github\.com/spec/v1\r?\n"
                         rb"oid sha256:([0-9a-f]{64})\r?\n"
@@ -96,10 +103,21 @@ def det_key(stem, rate, engine="0.0.1"):
 COMMIT = hashlib.sha1(b"golden test commit").hexdigest()
 
 
-def record(recipe, rate, sha, stage="provisional", coverage="full"):
-    return {"recipe": recipe, "rate": rate, "stage": stage, "signer": "Audio", "date": "2026-12-15",
-            "sha256": sha, "coverage": coverage, "determinism_key": det_key(stem_of(recipe), rate),
+def result_rel(recipe, rate):
+    """The repo-relative result file path a record links (Story 6.2, CAP-5)."""
+    return f"{RESULTS_REL}/{stem_of(recipe)}-{rate}.md"
+
+
+def record(recipe, rate, sha, stage="provisional", coverage="full", listening_result=True):
+    """A record as the sign-off tool writes it; listening_result=False gives
+    the 6.1 form without the link (the self-test pins)."""
+    data = {"recipe": recipe, "rate": rate, "stage": stage, "signer": "Audio", "date": "2026-12-15",
+            "sha256": sha, "coverage": coverage, "listening_result": result_rel(recipe, rate),
+            "determinism_key": det_key(stem_of(recipe), rate),
             "audio": "lfs" if rate == 48000 else "local-backup", "commit": COMMIT}
+    if not listening_result:
+        del data["listening_result"]
+    return data
 
 
 def pointer_text(oid, size, eol="\n"):

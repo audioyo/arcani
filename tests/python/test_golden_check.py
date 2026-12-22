@@ -28,8 +28,13 @@ root.
   in another golden directory of the run fails naming the entry. A record
   matching no signed entry and rate, or a WAV matching no 48 kHz signed
   entry, is an orphan and fails naming the file.
-- Record: exactly the ten keys recipe, rate, stage, signer, date, sha256,
-  coverage, determinism_key, audio, commit, each within its rule; any
+- Record: the ten keys recipe, rate, stage, signer, date, sha256,
+  coverage, determinism_key, audio, commit, each within its rule, plus
+  Story 6.2's `listening_result` (SPEC-6-2 CAP-5), which the check accepts
+  and validates by form only: when present it is exactly
+  `docs/listening-results/<stem>-<rate>.md` for the record's own recipe and
+  rate (repo-relative, `/` separators); the file need not exist in CI. A
+  record without it (the 6.1 form of the self-test pins) still passes. Any
   violation fails naming the record file.
 - Strict LFS pointer (three lines, LF or CRLF): with `--strict-pointers`, or
   `CI` or `GITHUB_ACTIONS` set and not empty, anything else in `wav/` fails
@@ -458,10 +463,67 @@ def bad_record(tmp_path, rate, change):
     assert g.line_with(r, f"{SELF_STEM}-{rate}.json"), g.output(r)
 
 
-@pytest.mark.parametrize("key", g.RECORD_KEYS)
+@pytest.mark.parametrize("key", g.REQUIRED_RECORD_KEYS)
 @pytest.mark.parametrize("rate", g.RATES)
 def test_record_missing_key_fails(tmp_path, key, rate):
     bad_record(tmp_path, rate, lambda d: d.pop(key))
+
+
+# ------------------------------------------------------------ listening_result (Story 6.2, CAP-5)
+
+
+@pytest.mark.parametrize("rate", g.RATES)
+def test_record_with_listening_result_passes(tmp_path, rate):
+    t = Tree(tmp_path)
+    rec = g.read_json(t.record_path(SELF_STEM, rate))
+    assert rec["listening_result"] == f"docs/listening-results/{SELF_STEM}-{rate}.md", rec
+    assert list(rec) == list(g.RECORD_KEYS), list(rec)
+    passes(t.compare())
+
+
+def test_listening_result_is_checked_by_form_only(tmp_path):
+    # The linked file does not exist under the repo root: the check reads no result file.
+    for rate in g.RATES:
+        assert not (g.REPO_ROOT / g.result_rel(SELF_RECIPE, rate)).exists()
+    passes(Tree(tmp_path).compare())
+
+
+@pytest.mark.parametrize("rate", g.RATES)
+def test_record_without_listening_result_passes(tmp_path, rate):
+    t = Tree(tmp_path)
+    t.edit_record(SELF_STEM, rate, lambda d: d.pop("listening_result"))
+    passes(t.compare())
+
+
+BAD_RESULT_44K = [
+    7,
+    None,
+    "",
+    f"/docs/listening-results/{SELF_STEM}-44100.md",
+    f"C:/docs/listening-results/{SELF_STEM}-44100.md",
+    f"docs\\listening-results\\{SELF_STEM}-44100.md",
+    f"./docs/listening-results/{SELF_STEM}-44100.md",
+    f"docs/listening-results/../listening-results/{SELF_STEM}-44100.md",
+    f"golden/records/{SELF_STEM}-44100.md",
+    f"golden/listening-results/{SELF_STEM}-44100.md",
+    f"docs/{SELF_STEM}-44100.md",
+    f"docs/listening-results/sub/{SELF_STEM}-44100.md",
+    f"docs/listening-results/{SELF_STEM}-48000.md",
+    f"docs/listening-results/{OTHER_STEM}-44100.md",
+    f"docs/listening-results/{SELF_STEM}-44100.json",
+    f"docs/listening-results/{SELF_STEM}-44100.MD",
+    "docs/listening-results/TEMPLATE.md",
+    [f"docs/listening-results/{SELF_STEM}-44100.md"],
+]
+
+
+@pytest.mark.parametrize("value", BAD_RESULT_44K, ids=[repr(v) for v in BAD_RESULT_44K])
+def test_record_44k_bad_listening_result_fails(tmp_path, value):
+    bad_record(tmp_path, 44100, lambda d: d.update(listening_result=value))
+
+
+def test_record_48k_listening_result_of_the_other_rate_fails(tmp_path):
+    bad_record(tmp_path, 48000, lambda d: d.update(listening_result=g.result_rel(SELF_RECIPE, 44100)))
 
 
 @pytest.mark.parametrize("rate", g.RATES)

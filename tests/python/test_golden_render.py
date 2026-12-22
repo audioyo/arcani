@@ -103,7 +103,9 @@ def test_selftest_record_fields(rate):
     path = g.SELFTEST / "records" / f"{SELF_STEM}-{rate}.json"
     assert path.is_file(), f"missing {path}"
     rec = g.read_json(path)
-    assert tuple(sorted(rec)) == tuple(sorted(g.RECORD_KEYS)), sorted(rec)
+    # The self-test records are pins, not a listening sign-off, so they carry no
+    # listening_result (Story 6.2: nothing migrates; the check accepts both forms).
+    assert tuple(sorted(rec)) == tuple(sorted(g.REQUIRED_RECORD_KEYS)), sorted(rec)
     assert rec["recipe"] == SELF_RECIPE and rec["rate"] == rate, rec
     assert rec["stage"] in ("provisional", "full"), rec
     assert g.HEX64.match(rec["sha256"]) and g.HEX40.match(rec["commit"]), rec
