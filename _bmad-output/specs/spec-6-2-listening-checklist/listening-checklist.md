@@ -23,7 +23,7 @@ Per render, the checklist shows a table naming each layer by carrier, modulation
 - Reaper plays each render at full length; RX spectral view checks any suspected click.
 - Headphones for the full 48 kHz listen; earbuds for the carrier audibility item and the 44.1 kHz spot check (Audio, 2026-12-19).
 - Coverage per design log (v): the 48 kHz render in full; the 44.1 kHz render as a spot check of every entry in its transition list.
-- Spot check window: 10 s before to 10 s after each entry, clipped to the render (Audio, 2026-12-19). Story 6.7's sign-off tool checks heard ranges against these windows.
+- Spot check window: 10 s before to 10 s after each entry, clipped to the render (Audio, 2026-12-19); threshold row `spot-check-window`. Story 6.7's sign-off tool checks heard ranges against these windows.
 
 ## Result file (CAP-4, CAP-5)
 
@@ -39,7 +39,7 @@ One file per render at `docs/listening-results/<stem>-<rate>.md`, from `docs/lis
 | verdict | approve, or the items that failed; "nothing needs changing" is valid |
 | proposed changes | each routed to its owning story and logged in the design log |
 
-The sign-off draft gains `listening_result`, the repo-relative path of this file. The sign-off tool refuses a draft without it or whose file does not exist. Record field order places it after `coverage`.
+The sign-off draft gains `listening_result`, the repo-relative path of this file. The sign-off tool refuses a draft without it or whose file does not exist. Record field order places it after `coverage`. The golden check validates its form when present and accepts a record without it, so the 6.1 self-test records stay unchanged.
 
 ## Transition list entries (CAP-6, CAP-7)
 
@@ -55,4 +55,4 @@ Output: entries in time order, each with kind, source path, seconds, and frame a
 
 ### Test fixture
 
-Learn mode, 20 min cap (`length_s` 1200), opening 300 s, body 240 s: seams at 540, 780, 1020 s (M = 3). Both layers ramp in from silence 0 to 300 s; the gamma PAC layer fades in over a span inside the opening; the master fades to silence 900 to 1200 s. Placeholder values, not starter defaults. Expected list: opening 0, ramp starts and ends, opening end 300, seams 540, 780, 1020, master fade start 900, master fade end 1200, ending 1200.
+Learn mode, 20 min cap (`length_s` 1200), opening 300 s, body 240 s: seams at 540, 780, 1020 s (M = 3). Both layers start silent: the theta reference ramps in 0 to 300 s and the gamma PAC layer fades in 60 to 240 s; the master fades to silence 900 to 1200 s. Placeholder values, not starter defaults. Expected list: opening 0, ramp starts and ends, opening end 300, seams 540, 780, 1020, master fade start 900, master fade end 1200, ending 1200.
