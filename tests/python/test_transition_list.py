@@ -17,8 +17,13 @@ Contract:
   and its frames at 44100 and 48000 Hz as decimal integers. A ramp line of a
   layer names the layer by carrier, modulation type, and rate read from the
   recipe (CLAUDE.md rule 5). The table has a header row; its `Seconds` column
-  holds the entry's seconds and its `Spot check (s)` column holds
-  `<window_start_s> to <window_end_s>`, the same numbers as --json.
+  holds the entry's seconds, its `Frame at 44100 Hz` and `Frame at 48000 Hz`
+  columns hold frame_44100 and frame_48000, and its `Spot check (s)` column
+  holds `<window_start_s> to <window_end_s>`, the same numbers as --json. The
+  `Layer that ramps` cell of a master ramp says `every layer` and names no
+  single layer.
+- The line that heads that table starts `Transitions (spot check: <W> s before
+  to <W> s after`, W the row value (window_s of --json).
 - Before the transitions (the line starting `Transitions`), a line `Layers:`
   heads a table with exactly one row per layer the recipe has, whether or not
   the layer has a gain ramp: the layer (theta reference, gamma PAC, binaural)
@@ -89,6 +94,7 @@ import ast
 import copy
 import json
 import re
+import shutil
 import subprocess
 import sys
 from fractions import Fraction
@@ -396,6 +402,53 @@ def test_readable_seconds_and_spot_checks_equal_the_json(recipe):
         assert [float(x) for x in ends] == [e["window_start_s"], e["window_end_s"]], (row, e)
 
 
+@pytest.mark.parametrize("recipe", [FIXTURE, valid("gain-master-fade.json")], ids=lambda p: p.stem)
+def test_readable_frame_columns_equal_the_json(recipe):
+    """By column, so the frames of the two rates cannot trade places."""
+    entries = listed(recipe)["entries"]
+    lines = readable_lines(recipe)
+    header, rows = table_cells(lines[transitions_at(lines) + 1:])
+    for fs in SAMPLE_RATES:
+        assert header.count(f"Frame at {fs} Hz") == 1, header
+        column = header.index(f"Frame at {fs} Hz")
+        assert [row[column] for row in rows] == [str(e[f"frame_{fs}"]) for e in entries], fs
+
+
+def heading_window(lines):
+    """(before, after) seconds of the line that heads the transitions table."""
+    line = lines[transitions_at(lines)]
+    m = re.match(r"Transitions \(spot check: ([\d.]+) s before to ([\d.]+) s after\b", line)
+    assert m, line
+    return float(m[1]), float(m[2])
+
+
+def test_readable_heading_states_the_window():
+    w = listed(FIXTURE_ARG)["window_s"]
+    assert heading_window(readable_lines(FIXTURE_ARG)) == (w, w)
+
+
+def test_readable_heading_follows_the_window_row(tmp_path):
+    """A copy of the tool beside a table with another window, so a number typed into the heading is caught."""
+    other = window_s() + 2.5
+    copied = tmp_path / "tools" / TOOL.name
+    copied.parent.mkdir()
+    shutil.copyfile(TOOL, copied)
+    tables = tmp_path / "tests" / "tables"
+    shutil.copytree(REPO_ROOT / "tests" / "tables", tables)
+    path = tables / "thresholds.tsv"
+    text, n = re.subn(rf"^{WINDOW_ROW}\t[^\t]+", f"{WINDOW_ROW}\t{other}", path.read_text(encoding="utf-8"), flags=re.M)
+    assert n == 1, n
+    path.write_text(text, encoding="utf-8", newline="\n")
+    out = []
+    for flags in ([], ["--json"]):
+        r = subprocess.run([sys.executable, str(copied), str(FIXTURE), *flags], capture_output=True, text=True,
+                           timeout=60)
+        assert r.returncode == 0, r.stderr
+        out.append(r.stdout)
+    assert json.loads(out[1])["window_s"] == other
+    assert heading_window(out[0].splitlines()) == (other, other)
+
+
 # ------------------------------------------------------------ the Layers table
 
 
@@ -505,6 +558,21 @@ def test_binaural_ramp_lines_name_the_carrier_and_beat_rate():
     for line in lines:
         assert hz(recipe["binaural"]["carrier_left_hz"]).search(line), line
         assert hz(recipe["binaural"]["beat_rate_hz"]).search(line), line
+
+
+@pytest.mark.parametrize("recipe", [FIXTURE, valid("gain-master-fade.json")], ids=lambda p: p.stem)
+def test_master_ramp_lines_apply_to_every_layer_and_name_none(recipe):
+    lines = readable_lines(recipe)
+    header, rows = table_cells(lines[transitions_at(lines) + 1:])
+    source, layer = header.index("Source"), header.index("Layer that ramps")
+    cells = [row[layer] for row in rows if row[source] == MASTER]
+    assert len(cells) == 2, rows
+    names = [text for _, text in layer_rows(recipe)]
+    assert names, "the case has no layer"
+    for cell in cells:
+        assert "every layer" in cell, cell
+        assert not [n for n in (*names, *LAYER_LABELS, *LAYER_LABELS.values()) if n.lower() in cell.lower()], cell
+        assert "Hz" not in cell, cell
 
 
 def test_output_is_deterministic():
@@ -643,6 +711,20 @@ def test_tied_ramp_end_and_next_ramp_start_keep_ramp_order(tmp_path):
     entries = listed(write_recipe(tmp_path, recipe))["entries"]
     at180 = [(e["kind"], e["source"]) for e in entries if e["seconds"] == 180]
     assert at180 == [("ramp_end", "/master/gain/ramps/0"), ("ramp_start", "/master/gain/ramps/1")], at180
+
+
+def test_ramps_tied_at_0_and_on_a_seam_keep_the_pinned_order(tmp_path):
+    """Three schedules ramp from 0 s and the theta reference ramps again from the first
+    seam, 540 s. The recipe lists its members in reverse, so the order is the tool's own."""
+    recipe = load(FIXTURE)
+    recipe["theta_reference"]["gain"]["ramps"].append({"start_s": 540, "duration_s": 60, "to": 0.5})
+    recipe["gamma_pac"]["gain"]["ramps"][0]["start_s"] = 0
+    recipe["master"]["gain"] = {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 30, "to": 1}]}
+    recipe = dict(reversed(list(recipe.items())))
+    entries = listed(write_recipe(tmp_path, recipe))["entries"]
+    at = {t: [(e["kind"], e["source"]) for e in entries if e["seconds"] == t] for t in (0, 540)}
+    assert at[0] == [("opening", ""), ("ramp_start", THETA), ("ramp_start", GAMMA), ("ramp_start", MASTER)], at[0]
+    assert at[540] == [("ramp_start", "/theta_reference/gain/ramps/1"), ("seam", "/loop/body_s")], at[540]
 
 
 # ------------------------------------------------------------ must-fails of the comparisons
