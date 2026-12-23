@@ -13,7 +13,7 @@
 
 ## Answers
 
-Yes means you heard what the item asks about. No means you did not. The note and the time heard are optional.
+Yes means you heard what the item asks about. No means you did not. The note and the time heard (in seconds) are optional.
 
 | Item | Answer | Note | Time |
 | --- | --- | --- | --- |

@@ -78,9 +78,9 @@ When to use each mode, and its evidence strength, per `docs/listening-modes.md`:
 
 | Mode | When to use | Evidence strength |
 | --- | --- | --- |
-| Focus | Start about 10 minutes before a task and keep it running | Moderate |
-| Learn | Right after studying or practice | Moderate for the theta rate, low to medium for the phase |
-| Relax | Meditation, breaks, winding down | Moderate for relaxation, none for PAC |
+| Focus | Start about 10 minutes before a task and keep it running | Weak: no study tested this sound |
+| Learn | Right after studying or practice | Low to medium for the theta rate and for the phase |
+| Relax | Meditation, breaks, winding down | Weak for relaxation, none for PAC |
 | Sleep | Pre-sleep, in bed | Weak, preliminary |
 
 **Spacing check to run early:** Focus gamma PAC layer bursts on a 300 Hz carrier spread energy around 260 to 340 Hz and beyond. If burst sidebands near 444 to 456 Hz come within 40 dB of the gamma PAC layer's strongest line, they collide with the 450 Hz theta reference carrier. Smoothing the burst edges, or moving one carrier, fixes the collision. FR-16 requires every starter to pass the validator, so this is a v0.1 story item.

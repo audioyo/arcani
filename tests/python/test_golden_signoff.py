@@ -16,7 +16,8 @@ Contract with `tools/golden_signoff.py --recipe PATH --rate R --heard WAV
   or the result file, a draft without the key, a file that does not exist,
   a misplaced path (absolute, backslashes, another folder, under
   `golden/`), the other rate's or another recipe's result file, a file
-  whose recipe or rate field differs, and an incomplete file. A blank file
+  whose recipe or rate field differs (the same recipe file name in another
+  folder included), and an incomplete file. A blank file
   made from `docs/listening-results/TEMPLATE.md` with only recipe and rate
   filled in is accepted (the SPEC success signal).
 - It refuses, non-zero exit, a message naming the cause, and nothing
@@ -33,7 +34,9 @@ Contract with `tools/golden_signoff.py --recipe PATH --rate R --heard WAV
   determinism key, `audio` (`lfs` at 48 kHz, `local-backup` at 44.1 kHz),
   and `git rev-parse HEAD` as `commit`; at 48 kHz it copies the heard WAV to
   `wav/<stem>-48000.wav`, at 44.1 kHz it copies nothing. It never edits the
-  manifest. A dirty path elsewhere in the tree does not refuse.
+  manifest. A dirty path elsewhere in the tree does not refuse. `--recipe`
+  may be given with Windows backslashes; the record's recipe and
+  listening_result have `/` separators either way.
 
 Every case runs in a temp git repo (engine/, cli/, recipes/ with a
 committed copy of stub-chain-1s-beat-6.json, golden/manifest.json, and a
@@ -206,6 +209,14 @@ def test_signoff_at_44k_writes_a_local_backup_record_and_copies_nothing(render, 
     wav_dir = repo / "golden" / "wav"
     assert not wav_dir.exists() or list(wav_dir.iterdir()) == []
     assert (repo / "golden" / "manifest.json").read_text(encoding="utf-8") == MANIFEST_TEXT
+
+
+def test_signoff_accepts_a_recipe_with_backslashes_and_records_slashes(render, heard, repo, tmp_path):
+    r = sign(render, repo, 48000, heard[48000][0], draft(tmp_path), recipe=SELF_RECIPE.replace("/", "\\"))
+    assert r.returncode == 0, g.output(r)
+    rec = g.read_json(repo / "golden" / "records" / f"{SELF_STEM}-48000.json")
+    assert rec["recipe"] == SELF_RECIPE, rec
+    assert rec["listening_result"] == f"docs/listening-results/{SELF_STEM}-48000.md", rec
 
 
 def test_signoff_record_validates_through_compare(render, heard, repo, tmp_path):
@@ -454,6 +465,15 @@ def test_signoff_refuses_a_result_file_naming_another_render(render, heard, repo
     lc.write_result(repo, SELF_RECIPE, 48000, text=text)
     r = sign(render, repo, 48000, heard[48000][0], draft(tmp_path))
     refused(r, repo, f"{SELF_STEM}-48000.md", field)
+
+
+def test_signoff_refuses_a_result_file_naming_the_recipe_in_another_folder(render, heard, repo, tmp_path):
+    # Same stem, so the file name and the link are right and only the recipe's folder differs.
+    elsewhere = f"recipes/{SELF_STEM}.json"
+    assert elsewhere != SELF_RECIPE
+    lc.write_result(repo, SELF_RECIPE, 48000, text=lc.result_text(elsewhere, 48000))
+    r = sign(render, repo, 48000, heard[48000][0], draft(tmp_path))
+    refused(r, repo, f"{SELF_STEM}-48000.md", "field recipe", elsewhere)
 
 
 INCOMPLETE = [

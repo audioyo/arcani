@@ -90,7 +90,7 @@ Decisions (planning, 2026-12-02; Audio can overrule any of them at approval):
 - [x] `recipes/fixtures/valid/drift-8h-all-layers.json` with hash vectors. (3dee6ec)
 - [x] Failing tests (QA agent, tests-only commit): analytic drift for every recipe, session length, window checks and reference match, the must-fail drift, longrun shard and continuous equality on a short range, CI structure tests for the new jobs, and hooked step 8 cases A and B. (3ddf64a; Case B rewritten to the restated decision 7 in e63e636)
 - [x] `tests/longrun/`, `cli/` hooks target, probe components, `.github/workflows/full.yml`, `tools/ci_verdict.py`, `tools/hash_compare.py`, `ci/wall_time_budget.json`: implement until green. (see Implementation Notes, second pass)
-- [ ] After the PR run: set the budgets, apply decision 6, and record the timings in the design log.
+- [x] After the PR run: set the budgets, apply decision 6, and record the timings in the design log. (9931753; design log (jjj); decision 6 not triggered, 65 percent)
 
 **Acceptance Criteria:**
 - Given the full suite on the dev PC and in CI, when it runs, then everything passes, every hash pin is unchanged, and `tools/check_row_coverage.py` sees `drift-8h` and `session-length` in use.

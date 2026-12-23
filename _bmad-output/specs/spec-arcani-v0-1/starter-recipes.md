@@ -4,9 +4,9 @@ Values from `docs/listening-modes.md`, picked by Audio on 2026-10-27 and logged 
 
 | Mode | Theta reference | Gamma PAC layer | Binaural layer | Length and arc | Looping |
 | --- | --- | --- | --- | --- | --- |
-| Focus | 450 Hz carrier, sine AM at 6 Hz | 250 Hz carrier, AM at 40 Hz, 50 ms bursts at coupling phase 0 degrees, depth 100 percent | Off | Ramp-in 5 min to full level, then looping body | Yes, max run time 45 min |
-| Learn | 450 Hz carrier, sine AM at 5.5 Hz | 250 Hz carrier, AM at 40 Hz, smooth swell peaking at coupling phase 0 degrees (design log (d)), depth 100 percent | Off | Ramp-in 5 min to full level, then looping body | Yes, max run time 20 min |
-| Relax | 450 Hz carrier, sine AM at 6 Hz; layer level ramps from silence to full over the first 10 min (design log 2026-10-29 (r)) | 250 Hz carrier, AM at 40 Hz, smooth swell at coupling phase 0 degrees, depth 25 percent; layer level ramps from silence to full over the first 2 min (design log 2026-11-01 (t)) | Off | 30 min | No |
+| Focus | 450 Hz carrier, sine AM at 6 Hz | 250 Hz carrier, AM at 40 Hz, 50 ms bursts at coupling phase 0 degrees, depth 100 percent | Off | Ramp-in 5 min to full level, then looping body, last 5 min before the max run time a master fade to silence (design log 2026-11-26 (eee), decision 9) | Yes, max run time 45 min |
+| Learn | 450 Hz carrier, sine AM at 5.5 Hz | 250 Hz carrier, AM at 40 Hz, smooth swell peaking at coupling phase 0 degrees (design log (d)), depth 100 percent | Off | Ramp-in 5 min to full level, then looping body, last 2 min before the max run time a master fade to silence (design log 2026-12-22 (rrr)) | Yes, max run time 20 min |
+| Relax | 450 Hz carrier, sine AM at 6 Hz; layer level ramps from silence to full over the first 10 min (design log 2026-10-29 (r)) | 250 Hz carrier, AM at 40 Hz, smooth swell at coupling phase 0 degrees, depth 25 percent; layer level ramps from silence to full over the first 2 min (design log 2026-11-01 (t)) | Off | 30 min, last 5 min a master fade to silence (design log 2026-12-22 (rrr)) | No |
 | Sleep | 450 Hz carrier, sine AM at a steady 2 Hz delta rate | Off | 100 Hz left, 100 Hz plus beat rate right; beat rate cycles sinusoidally over 0 to 3 Hz every 60 s (Lee et al. 2024 range and cycle) | 45 min, last 5 min a fade to silence; no rhythmic signal after the end | No |
 
 Sources and status per value:
@@ -14,7 +14,7 @@ Sources and status per value:
 - 5.5 Hz Learn theta rate: Roberts et al. 2018. 6 Hz Focus and Relax: listening-modes.md.
 - 450 Hz theta reference carrier: engineering default (design log (g)). In Sleep it must be at least 155 Hz to clear the 100/103 Hz binaural pair (103 + 50 + 2, the steady 2 Hz theta rate of entry (n)); the spacing rule finds 345 Hz in the right ear (design log 2026-11-16 (ww)).
 - Relax 30 min: Jirakittayakorn and Wongsawat 2017 (30 min sessions).
-- Engineering defaults, checked by ear: Relax depth 25 percent, Sleep 45 min with a 5 min fade, Learn 5 min ramp-in, loop max run times, -36 LUFS-I target.
+- Engineering defaults, checked by ear: Relax depth 25 percent, Sleep 45 min with a 5 min fade, end fades of 5 min in Focus (design log (eee), decision 9) and Relax and 2 min in Learn (both design log (rrr)), Learn 5 min ramp-in, loop max run times, -36 LUFS-I target.
 - Theta reference AM depth: 75 percent in every starter (engineering default, design log 2026-10-29 (s)).
 - Assumed, since listening-modes.md names neither: sine theta envelope in every starter; 100 percent gamma depth in Focus and Learn (addendum illustrative value).
 - Sleep (design log (n)): Lee et al. 2024 cycled the beat rate over 0 to 3 Hz every 60 s; it never swept once from 3 Hz to 0 Hz. The 60 s cycle and range are sourced; the sinusoid shape, its start phase (set in the signal spec), and the steady 2 Hz theta reference rate are engineering defaults.
@@ -28,9 +28,9 @@ Each recipe carries these, matching `docs/listening-modes.md`. Describe the soun
 
 | Mode | When to use | Evidence strength |
 | --- | --- | --- |
-| Focus | Start about 10 minutes before a task and keep it running | Moderate |
-| Learn | Right after studying or practice | Moderate for the theta rate, low to medium for the phase |
-| Relax | Meditation, breaks, winding down | Moderate for relaxation, none for PAC |
+| Focus | Start about 10 minutes before a task and keep it running | Weak: no study tested this sound |
+| Learn | Right after studying or practice | Low to medium for the theta rate and for the phase |
+| Relax | Meditation, breaks, winding down | Weak for relaxation, none for PAC |
 | Sleep | Pre-sleep, in bed | Weak, preliminary |
 
 ## Known risks

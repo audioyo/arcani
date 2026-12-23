@@ -18,8 +18,9 @@ PATH --rate 44100|48000]` (standard library only):
 - exit 0 when every file is whole: each field line once, each item row
   once, the file named `<stem>-<rate>.md` with rate 44100 or 48000, its
   recipe value's stem and its rate value equal to that name, and equal to
-  `--recipe` and `--rate` when given. Answers and other values are free
-  text, so a blank file passes.
+  `--recipe` and `--rate` when given. `--recipe` is compared as the whole
+  path, folder included, and may be given with Windows backslashes. Answers
+  and other values are free text, so a blank file passes.
 - exit 1 with one line per problem naming the file and the field or item:
   a missing field or item (says `missing`), a field or item there more than
   once, a recipe or rate mismatch (names `recipe` or `rate`), a file name
@@ -228,6 +229,11 @@ def test_checker_passes_a_whole_file(tmp_path, rate):
     passes(lc.check_result(write(tmp_path, lc.result_text(RECIPE, rate), rate=rate)))
 
 
+def test_checker_accepts_a_given_recipe_with_backslashes(tmp_path):
+    path = write(tmp_path, lc.result_text(RECIPE, 48000))
+    passes(lc.check_result(path, "--recipe", RECIPE.replace("/", "\\"), "--rate", 48000))
+
+
 def test_checker_passes_filled_answers(tmp_path):
     text = lc.result_text(RECIPE, 48000, values={"listener": "Audio", "date": "2026-12-22",
                                                  "equipment": "headphones, earbuds, Reaper",
@@ -296,6 +302,14 @@ def test_checker_fails_a_rate_not_matching_the_file_name(tmp_path):
 def test_checker_fails_against_another_given_recipe(tmp_path):
     path = write(tmp_path, lc.result_text(RECIPE, 48000))
     fails(lc.check_result(path, "--recipe", OTHER, "--rate", 48000), path, "recipe")
+
+
+def test_checker_fails_against_the_same_stem_in_another_folder(tmp_path):
+    elsewhere = f"recipes/{STEM}.json"
+    assert elsewhere != RECIPE
+    path = write(tmp_path, lc.result_text(elsewhere, 48000))
+    passes(lc.check_result(path))   # whole on its own, so only the folder can fail it
+    fails(lc.check_result(path, "--recipe", RECIPE, "--rate", 48000), path, "recipe", elsewhere)
 
 
 def test_checker_fails_against_another_given_rate(tmp_path):
