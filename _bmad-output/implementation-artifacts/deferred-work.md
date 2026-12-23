@@ -43,7 +43,7 @@
   summary: (closed by Story 1.6: `ci/hash_expected.json` has the `sine-*` and `stub-chain-*` entries, scope `engine`, from full run 42236304155, design log 2026-11-06 (kk)) Add `sine-44100` and `sine-48000` entries to `ci/hash_expected.json` once the first four-platform `full` run confirms their hashes, so a toolchain change that shifts every platform alike fails CI. Now an AC of Story 1.6 (design log 2026-11-04 (ee)).
   evidence: Review pass 1 finding B6 (Story 0.2); today the sine components are compared only against `windows-x64` in the same run, and `ci/hash_expected.json` was on this story's do-not-change list.
 - source_spec: `_bmad-output/implementation-artifacts/spec-0-4-ci-wording-check.md`
-  summary: Add the wording check (`uv run python tools/check_wording.py`) to the CLAUDE.md "Tests" commands so it runs locally after every change, not only in CI.
+  summary: (closed 2026-12-22: added to CLAUDE.md, approved by Audio) Add the wording check (`uv run python tools/check_wording.py`) to the CLAUDE.md "Tests" commands so it runs locally after every change, not only in CI.
   evidence: Review pass 1 finding B12 (Story 0.4); the fix edits an agent-context file, which Audio owns, and Audio has an uncommitted CLAUDE.md edit in progress.
 - source_spec: `_bmad-output/implementation-artifacts/spec-0-5-independent-review-of-the-pending-architecture-decisions.md`
   summary: Phase 1 (stems): state that the AD-20 spacing rule applies between Core layers and any Tone source with a component model, and that broadband stems are handled by the FR-25 carrier guard; read literally, AD-20 would reject every stem recipe.

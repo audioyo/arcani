@@ -139,7 +139,7 @@ action_items:
     epic: 4
     action: "Add limiter idle to the CLAUDE.md Tests list"
     owner: "Audio"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-12-02.md"
   - id: "epic-5-retro-item-8-tick-the-story-5-1-spec-task-after-the-p"
     epic: 5
