@@ -147,7 +147,8 @@ Golden records):
   `lfs` key, so no job fetches an LFS object. No workflow file mentions
   `golden_signoff` (no CI job signs off).
 - Each probe job (windows-x64, windows-arm64, macos-arm64, android-arm64)
-  runs `tools/golden_check.py render` with `--platform <job id>` and
+  runs `tools/golden_check.py render` with `--platform <job id>` and both
+  `--golden-dir golden` (the starters, Story 6.3) and
   `--golden-dir tests/data/golden-selftest`, with an `--out` that is not
   under `golden/`, and uploads artifact `golden-<job id>` with
   `retention-days: 1`.
@@ -158,12 +159,14 @@ Golden records):
   arcani-render statically on Android (`if(ANDROID)` with
   `target_link_options(arcani-render PRIVATE -static)`).
 - hash-compare downloads the artifacts with `pattern: golden-*` and runs
-  `golden_check.py compare` with `--golden-dir tests/data/golden-selftest`,
-  `golden_check.py pointers`, and `golden_check.py unchanged`.
+  `golden_check.py compare` with both `--golden-dir golden` and
+  `--golden-dir tests/data/golden-selftest`, `golden_check.py pointers`, and
+  `golden_check.py unchanged`.
 - The golden steps add no job: the job list above is unchanged.
 - Must-fails, on synthetic texts: a checkout with `lfs: true`, a workflow
   without the skip-smudge variable, a workflow that runs the sign-off tool,
-  and a render step writing under golden/ are each caught.
+  a render step writing under golden/, and a render, compare, or unchanged
+  command without either golden directory are each caught.
 
 YAML 1.1 parses the `on:` key as Python True; both spellings are handled.
 """
@@ -1086,6 +1089,19 @@ def under_golden(value):
     return re.match(r"^(\./)?golden([/\\]|$)", value or "") is not None
 
 
+def golden_dir_problems(what, text):
+    """A golden_check.py command must name the starters' directory and the self-test one."""
+    return [f"{what} without --golden-dir {d}" for d in ("golden", SELFTEST_DIR)
+            if not re.search(rf"--golden-dir[ =]{re.escape(d)}(?![\w/-])", text)]
+
+
+def golden_compare_problems(job):
+    compare = [t for t in (joined(r) for r in runs(job)) if "tools/golden_check.py compare" in t]
+    if len(compare) != 1:
+        return [f"{len(compare)} steps run tools/golden_check.py compare"]
+    return golden_dir_problems("compare", compare[0])
+
+
 def golden_render_problems(job, job_id):
     p = []
     lines = [joined(r) for r in runs(job)]
@@ -1095,8 +1111,7 @@ def golden_render_problems(job, job_id):
     text = found[0]
     if not re.search(rf"--platform[ =]{re.escape(job_id)}(?![\w-])", text):
         p.append(f"render without --platform {job_id}")
-    if not re.search(rf"--golden-dir[ =]{re.escape(SELFTEST_DIR)}(?![\w/-])", text):
-        p.append(f"render without --golden-dir {SELFTEST_DIR}")
+    p += golden_dir_problems("render", text)
     out = golden_render_out(text)
     if out is None:
         p.append("render without --out")
@@ -1126,9 +1141,7 @@ def golden_render_problems(job, job_id):
         text = joined(unchanged[0]["run"])
         if str(unchanged[0].get("if", "")) != "always()":
             p.append("golden unchanged step does not run with if: always()")
-        for d in ("golden", SELFTEST_DIR):
-            if not re.search(rf"--golden-dir[ =]{re.escape(d)}(?![\w/-])", text):
-                p.append(f"golden unchanged step without --golden-dir {d}")
+        p += golden_dir_problems("golden unchanged step", text)
     return p
 
 
@@ -1159,9 +1172,7 @@ def test_hash_compare_runs_the_golden_check():
     downloads = [s for s in job.get("steps", []) if str(s.get("uses", "")).startswith("actions/download-artifact@")]
     assert any((s.get("with") or {}).get("pattern") == "golden-*" for s in downloads), downloads
     lines = [joined(r) for r in runs(job)]
-    compare = [t for t in lines if "golden_check.py compare" in t]
-    assert compare, lines
-    assert re.search(rf"--golden-dir[ =]{re.escape(SELFTEST_DIR)}(?![\w/-])", compare[0]), compare[0]
+    assert golden_compare_problems(job) == [], lines
     assert any("golden_check.py pointers" in t for t in lines), lines
     assert any("golden_check.py unchanged" in t for t in lines), lines
 
@@ -1186,17 +1197,25 @@ def test_golden_checks_catch_doctored_workflows():
         return {"steps": [{"run": line}, up] + ([check] if check else [])}
 
     ok = ("uv run --no-project python tools/golden_check.py render --renderer build/x --platform macos-arm64 "
-          f"--golden-dir {SELFTEST_DIR} --out golden-out")
+          f"--golden-dir golden --golden-dir {SELFTEST_DIR} --out golden-out")
     assert golden_render_problems(job(ok), "macos-arm64") == []
     assert golden_render_problems(job(ok.replace("--out golden-out", "--out golden/wav")), "macos-arm64")
     assert golden_render_problems(job(ok.replace("--out golden-out", "--out ./golden")), "macos-arm64")
     assert golden_render_problems(job(ok.replace("macos-arm64", "windows-x64")), "macos-arm64")
-    assert golden_render_problems(job(ok.replace(SELFTEST_DIR, "golden")), "macos-arm64")
+    both = f"--golden-dir golden --golden-dir {SELFTEST_DIR}"
+    compare = f"uv run --no-project python tools/golden_check.py compare golden-artifacts --strict-pointers {both}"
+    assert golden_compare_problems({"steps": [{"run": compare}]}) == []
+    assert golden_compare_problems({"steps": [{"run": "true"}]})
+    for left, missing in ((f"--golden-dir {SELFTEST_DIR}", "golden"), ("--golden-dir golden", SELFTEST_DIR)):
+        assert golden_render_problems(job(ok.replace(both, left)), "macos-arm64") == [
+            f"render without --golden-dir {missing}"]
+        assert golden_compare_problems({"steps": [{"run": compare.replace(both, left)}]}) == [
+            f"compare without --golden-dir {missing}"]
+        assert golden_render_problems(job(ok, check={**unchanged, "run": unchanged["run"].replace(both, left)}),
+                                      "macos-arm64") == [f"golden unchanged step without --golden-dir {missing}"]
     assert golden_render_problems(job(ok, {**upload, "with": {**upload["with"], "retention-days": 7}}),
                                   "macos-arm64")
     assert golden_render_problems({"steps": [{"run": ok}]}, "macos-arm64")
     assert golden_render_problems(job(ok, {k: v for k, v in upload.items() if k != "if"}), "macos-arm64")
     assert golden_render_problems(job(ok, check=None), "macos-arm64")
     assert golden_render_problems(job(ok, check={**unchanged, "if": "success()"}), "macos-arm64")
-    assert golden_render_problems(job(ok, check={**unchanged, "run": unchanged["run"].replace(
-        f" --golden-dir {SELFTEST_DIR}", "")}), "macos-arm64")

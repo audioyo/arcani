@@ -104,7 +104,7 @@ STARTERS = {
         "spacing_hz": 118,
         "window_s": 5,
         "windows": (("start", 0), ("ramp-in", 150), ("full level", 300), ("body", 600), ("seam", 900),
-                    ("fade", 2550), ("end", 2700)),
+                    ("fade start", 2400), ("fade", 2550), ("end", 2700)),
         "cites": (
             ("theta reference carrier", "450 Hz", "2026-10-27 (g)"),
             ("theta rate", "sine AM at 6 Hz", "2026-10-27 (m)"),
@@ -475,6 +475,8 @@ def gain_problems(w, output=None):
     p = []
     if np.count_nonzero(read) < w.total // 2:
         p.append(f"the gain is read on only {np.count_nonzero(read)} of {w.total} frames")
+    if not np.any(read):
+        return p
     worst = float(np.max(np.abs(est[read] - want[read])))
     if not worst < 10.0 ** (table_row("reference-match").value / 20.0):
         p.append(f"master gain {worst} off its schedule")
@@ -518,6 +520,8 @@ def test_the_windows_cover_every_place_and_whole_cycles(name):
         seams = tuple(range(loop["opening_s"] + loop["body_s"], length, loop["body_s"]))
         assert seams == row["seams_s"] and places["seam"] in seams
     assert places["end"] == length
+    if "fade start" in places:
+        assert places["fade start"] == row["recipe"]["master"]["gain"]["ramps"][-1]["start_s"]
     for layer in ("theta_reference", "gamma_pac"):
         if layer in row["recipe"]:
             cycles = row["window_s"] * row["recipe"][layer]["rate_hz"]
@@ -563,6 +567,10 @@ def test_each_window_check_catches_a_doctored_window(tapdump, tmp_path, name, fs
     fade = gc.gain_curve(w.total, 1.0, [(w.total // 2, gc.raised_cosine(1.0, 0.5, short), 0.5)])
     faded = gain_problems(w, eng["output"] * np.repeat(fade, 2))
     assert any("off its schedule" in p for p in faded) and any("gain-ramp-min" in p for p in faded), faded
+    # A silent join: no frame can be read, which is a problem returned, not an error raised.
+    w.eng["join"] = np.zeros_like(eng["join"])
+    assert gain_problems(w) == [f"the gain is read on only 0 of {w.total} frames"]
+    w.eng["join"] = eng["join"]
     # Limiter: one sample reduced. Clicks and channels: one left sample moved.
     at = 2 * (w.total // 2)
     reduced = dict(eng, limiter_gain=eng["limiter_gain"].copy())

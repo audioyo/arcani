@@ -25,13 +25,19 @@ root.
   and has no record: compare fails, naming the recipe, rate, and platform,
   when a platform's hash is not the windows-x64 one, and names the platform
   and exit code when a render is missing, has no hash, or exited non-zero;
-  a tolerance pair is compared by samples instead. When all is equal it
-  passes and still reports the entry pending. A pending late failure stays.
+  a tolerance pair is compared by samples instead. A render whose
+  determinism key is missing or malformed fails as `render failed`, naming
+  recipe, rate, and platform, as for a signed entry. When only the
+  windows-x64 hash is missing or malformed, only windows-x64 is blamed. When
+  all is equal it passes and still reports the entry pending. A pending late
+  failure stays. An unreadable --sprint-status fails naming the file, and
+  the pending renders are still compared in the same run.
 - Manifest: exactly the signed keys {name, recipe, rates, mode} or the
   pending keys {name, status, story}, or the pending keys with all of
   recipe, rates, and mode (some of them fails naming the entry). A pending
   entry without a recipe whose file `recipes/<name>.json` exists under the
-  repo root fails naming the entry and the file, in render mode too. For
+  repo root fails naming the entry and the file, in render mode too, and so
+  does a pending entry that lists another recipe while that file exists. For
   every entry with a recipe, an unknown recipe, a rate outside
   44100 and 48000, an empty or repeated rate, a mode other than `final`, an
   extra key, an empty name, or a name or recipe repeated in the manifest or
@@ -381,6 +387,67 @@ def test_pending_renders_without_a_hash_fail_even_when_alike(tmp_path):
     assert g.line_with(r, OTHER_RECIPE, "44100"), g.output(r)
 
 
+@pytest.mark.parametrize("rate", g.RATES)
+@pytest.mark.parametrize("sha", [None, "not a hash", "0" * 63], ids=["null", "text", "short"])
+def test_pending_bad_reference_hash_blames_only_windows_x64(tmp_path, sha, rate):
+    t = listed_tree(tmp_path)
+    t.edit_render(g.REFERENCE, OTHER_RECIPE, rate, lambda x: x.update(sha256=sha))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "render failed", OTHER_RECIPE, f"{rate} Hz", f"on {g.REFERENCE}"), g.output(r)
+    # The other rate is sound, so its passing line may name every platform.
+    sound = next(x for x in g.RATES if x != rate)
+    blamed = [line for p in PLATFORMS if p != g.REFERENCE for line in g.line_with(r, p) if f"{sound} Hz" not in line]
+    assert blamed == [], g.output(r)
+
+
+def without(name):
+    return lambda key: {k: v for k, v in key.items() if k != name}
+
+
+BAD_DETERMINISM_KEYS = {
+    "null": lambda key: None,
+    "empty": lambda key: {},
+    "text": lambda key: "0.0.1",
+    "no recipe_hash": without("recipe_hash"),
+    "bad recipe_hash": lambda key: {**key, "recipe_hash": "not a hash"},
+    "other rate": lambda key: {**key, "sample_rate": 22050},
+}
+
+
+@pytest.mark.parametrize("platform", [g.REFERENCE, "macos-arm64"])
+@pytest.mark.parametrize("bad", BAD_DETERMINISM_KEYS)
+def test_pending_render_without_a_sound_determinism_key_fails(tmp_path, bad, platform):
+    # The hashes are equal, so only the key can fail it.
+    t = listed_tree(tmp_path)
+    t.edit_render(platform, OTHER_RECIPE, 48000,
+                  lambda x: x.update(determinism_key=BAD_DETERMINISM_KEYS[bad](x["determinism_key"])))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "render failed", OTHER_RECIPE, "48000 Hz", f"on {platform}", "determinism key"), g.output(r)
+
+
+def test_pending_render_with_the_determinism_key_dropped_fails(tmp_path):
+    t = listed_tree(tmp_path)
+    t.edit_render("macos-arm64", OTHER_RECIPE, 48000, lambda x: x.pop("determinism_key"))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "render failed", OTHER_RECIPE, "48000 Hz", "on macos-arm64", "determinism key"), g.output(r)
+
+
+def test_pending_difference_is_reported_beside_an_unreadable_sprint_status(tmp_path):
+    t = listed_tree(tmp_path)
+    missing = tmp_path / "no-such-sprint-status.yaml"
+    r = t.compare(sprint=missing)
+    fails(r)
+    assert g.line_with(r, missing.name), g.output(r)
+    t.edit_render("macos-arm64", OTHER_RECIPE, 48000, lambda x: x.update(sha256=g.fake_sha(OTHER_STEM, 48000, "x")))
+    r = t.compare(sprint=missing)
+    fails(r)
+    assert g.line_with(r, missing.name), g.output(r)
+    assert g.line_with(r, OTHER_RECIPE, "48000 Hz", "on macos-arm64"), g.output(r)
+
+
 def test_pending_with_a_recipe_is_late_once_6_7_is_done(tmp_path):
     t = listed_tree(tmp_path)
     r = t.compare(sprint=g.sprint_copy(tmp_path / "s.yaml", "done"))
@@ -430,6 +497,25 @@ def test_pending_recipe_repeated_by_a_signed_entry_fails(tmp_path):
     r = t.compare()
     fails(r)
     assert g.line_with(r, "duplicate", OTHER_RECIPE), g.output(r)
+
+
+def test_a_pending_entry_listing_another_recipe_than_its_own_file_fails_naming_both(tmp_path):
+    repo, own = tmp_path / "root", f"recipes/{UNBUILT}.json"
+    (repo / "recipes").mkdir(parents=True)
+    (repo / OTHER_RECIPE).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(g.REPO_ROOT / OTHER_RECIPE, repo / OTHER_RECIPE)
+
+    def compare(recipe):
+        t = Tree(tmp_path / g.stem_of(recipe), signed=(),
+                 pending=((UNBUILT, "6-3-focus-starter", recipe, (44100, 48000)),))
+        return t.compare(repo_root=repo)
+
+    passes(compare(OTHER_RECIPE))  # recipes/NAME.json does not exist yet
+    shutil.copyfile(g.REPO_ROOT / SELF_RECIPE, repo / own)
+    passes(compare(own))
+    r = compare(OTHER_RECIPE)
+    fails(r)
+    assert g.line_with(r, "manifest", UNBUILT, own), g.output(r)
 
 
 @pytest.mark.parametrize("mode", ["compare", "render"])

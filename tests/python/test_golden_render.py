@@ -15,8 +15,9 @@ Contract with `tools/golden_check.py render --renderer EXE --platform P
   `determinism_key` is the report's. A pending entry without a recipe
   renders nothing.
 - No two WAVs exist at once in the temp directory: each is deleted before
-  the next render starts (a starter's are about 780 MB for the pair), and
-  none is left when the mode ends (Story 6.3).
+  the next render starts (one 48 kHz WAV of a 45 min starter is about
+  780 MB, the 44.1 and 48 kHz pair about 1.5 GB), and none is left
+  when the mode ends (Story 6.3).
 - Any non-zero render exit is recorded and makes the mode exit 1 after the
   manifest is written: a doctored copy of stub-chain-1s-beat-6.json with
   loudness_gain_db 0.00 fails limiter_idle in final mode (exit 4).
