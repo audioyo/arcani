@@ -730,9 +730,9 @@ var EPICS = [
       ["x","Names the setup (Reaper, RX, earbuds, headphones) and produces a result file per render"],
       ["x","Transition list tool lists opening, seams, ramps, fades, ending (tested on a fixture)"]
     ] },
-  { id:"6.3", title:"Focus starter", status:"backlog",
+  { id:"6.3", title:"Focus starter", status:"in-progress",
     plain:"recipes/focus.json: 450 Hz theta reference at 6 Hz, 250 Hz gamma PAC at 40 Hz in 50 ms bursts, looping to 45 min with a 5 min fade to silence, -36 LUFS-I.",
-    steps:S7(), acs:[
+    steps:[true,false,false,false,false,false,false], acs:[
       [" ","Passes the validator in final mode, including spacing between burst lines and the 450 Hz theta reference"],
       [" ","Describe-the-sound fields added to the schema, tagged hash-excluded"],
       [" ","Passes every assertion at 44.1 and 48 kHz; hashes match on all platforms; matches the reference"],
@@ -781,6 +781,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-23","99b03ac","6.3","Story 6.3 started: earbud listens added to 6.3 to 6.6 (99b03ac, design log (sss)); build spec approved by Audio (spec-6-3-focus-starter.md): master ramps, 600 s body, two describe-the-sound fields, pending starters compared on four platforms; not pushed; next: failing tests by a fresh-context QA agent"],
   ["2026-12-23","86d1853","prep","PR #34 merged (86d1853): prep before Story 6.3; fast and full green on the first run on all four platforms; fast windows-x64 32.2 of 45 min; next: Story 6.3"],
   ["2026-12-22","a529c38","prep","Prep before Story 6.3 on chore/pre-6-3-prep: 0db6c8b end fade carried into the starter values and criteria, 6.7 gate report reworded, pending starters to be compared across platforms (design log (qqq)), listening checklist fixed after code review 2 of 6.2, ledger cleaned; e4dbbd1 independent review of the starter defaults; a529c38 five test gaps closed; then the review outcome (design log (rrr)): 40 Hz, coupling phase, and burst defaults locked, Relax 5 min and Learn 2 min end fades, softer evidence labels; full pytest 5176 passed on a529c38; not pushed; next: Story 6.3"],
   ["2026-12-22","6eec392","6.2","PR #33 merged (6eec392); fast and full green after re-running two jobs that failed on the GitHub side; run times in design log (ppp), no budget changed; Story 6.2 done; next: Story 6.3"],
