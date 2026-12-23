@@ -5,11 +5,13 @@ Usage:
                                  [--renderer EXE] [--golden-dir DIR] [--repo-root DIR]
 
 Binds a listener's approval to the exact bytes heard. DRAFT is a JSON object
-with exactly stage (provisional or full), signer, date (YYYY-MM-DD), and
+with exactly stage (provisional or full), signer, date (YYYY-MM-DD),
 coverage ("full", or a list of heard [start_s, end_s] ranges; always "full"
-at 48 kHz). The tool has no hash argument: it renders the recipe itself
-(`arcani-render RECIPE --rate R --mode final`), refuses unless the heard WAV
-is byte-identical to that render, and writes
+at 48 kHz), and listening_result, the render's listening result file
+docs/listening-results/<stem>-<rate>.md (Story 6.2). The tool has no hash
+argument: it renders the recipe itself (`arcani-render RECIPE --rate R --mode
+final`), refuses unless the heard WAV is byte-identical to that render, and
+writes
 GOLDEN/records/<stem>-<rate>.json with the SHA-256 it computed, the
 render's determinism key, audio (lfs at 48 kHz, local-backup at 44.1 kHz),
 and `git rev-parse HEAD` as commit. At 48 kHz it copies the heard WAV to
@@ -19,8 +21,10 @@ manifest.
 It refuses (exit 1, naming the cause) when CI or GITHUB_ACTIONS is set,
 when the draft is missing, invalid, or carries any computed field (sha256,
 determinism_key, audio, commit), when the recipe has no stored gain
-(loudness_gain_db), when `git status --porcelain` lists a path under
-engine/, cli/, or the recipe, when its render exits non-zero, or when the
+(loudness_gain_db), when listening_result is not the path of this render's
+result file, or that file is missing or not whole
+(tools/check_listening_result.py), when `git status --porcelain` lists a path
+under engine/, cli/, or the recipe, when its render exits non-zero, or when the
 heard WAV differs from the render, or (at 48 kHz) when `git lfs version`
 fails or `git check-attr filter` does not route the target WAV to lfs, so
 a 0.78 GB WAV never lands in history as a plain blob. Exit 2 on a usage
@@ -38,13 +42,23 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from golden_check import LFS_RATE, RATES, audio_for, draft_problems, record_problems, render_one, stem_of  # noqa: E402
+from check_listening_result import result_problems  # noqa: E402
+from golden_check import (  # noqa: E402
+    LFS_RATE,
+    RATES,
+    audio_for,
+    draft_problems,
+    link_problems,
+    record_problems,
+    render_one,
+    stem_of,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DRAFT_KEYS = {"stage", "signer", "date", "coverage"}
+DRAFT_KEYS = {"stage", "signer", "date", "coverage", "listening_result"}
 COMPUTED_KEYS = ("sha256", "determinism_key", "audio", "commit")
-RECORD_ORDER = ("recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "determinism_key", "audio",
-                "commit")
+RECORD_ORDER = ("recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "listening_result",
+                "determinism_key", "audio", "commit")
 EXE = ".exe" if sys.platform == "win32" else ""
 
 
@@ -74,7 +88,8 @@ def git(repo_root, *args):
 
 def load_draft(path, rate):
     if path is None:
-        raise Refused("no sign-off record: pass --record DRAFT (stage, signer, date, coverage)")
+        raise Refused("no sign-off record: pass --record DRAFT (stage, signer, date, coverage, "
+                      "listening_result)")
     try:
         draft = json.loads(Path(path).read_text(encoding="utf-8"))
     except OSError as exc:
@@ -94,6 +109,20 @@ def load_draft(path, rate):
     if problems:
         raise Refused(f"sign-off record {path}: {'; '.join(problems)}")
     return draft
+
+
+def check_result_file(repo_root, link, recipe, rate):
+    """Refuses unless link is this render's own result file and that file is whole."""
+    problems = link_problems(link, recipe, rate)
+    if problems:
+        raise Refused("; ".join(problems))
+    path = repo_root / link
+    if not path.is_file():
+        raise Refused(f"listening_result {link}: no such file under {repo_root}; "
+                      "make it from docs/listening-results/TEMPLATE.md")
+    problems = result_problems(path, recipe, rate)
+    if problems:
+        raise Refused(f"listening_result {link}: {'; '.join(problems)}")
 
 
 def lfs_route_problem(repo_root, wav_path):
@@ -128,6 +157,7 @@ def signoff(args):
     if not isinstance(recipe_data, dict) or "loudness_gain_db" not in recipe_data:
         raise Refused(f"recipe {recipe} has no stored gain (loudness_gain_db), so it cannot render in final mode; "
                       "store it first with arcani-render --store-gain")
+    check_result_file(repo_root, draft["listening_result"], recipe, args.rate)
     dirty = git(repo_root, "status", "--porcelain", "--untracked-files=all", "--", "engine", "cli", recipe)
     dirty = [line for line in dirty.splitlines() if line.strip()]
     if dirty:
@@ -181,7 +211,7 @@ def main(argv=None):
     parser.add_argument("--recipe", required=True, help="recipe path relative to the repo root")
     parser.add_argument("--rate", type=int, choices=RATES, required=True)
     parser.add_argument("--heard", required=True, help="the WAV the listener heard")
-    parser.add_argument("--record", help="draft JSON: stage, signer, date, coverage")
+    parser.add_argument("--record", help="draft JSON: stage, signer, date, coverage, listening_result")
     parser.add_argument("--renderer", type=Path)
     parser.add_argument("--golden-dir", type=Path, default=Path("golden"))
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
