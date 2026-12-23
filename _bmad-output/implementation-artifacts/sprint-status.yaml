@@ -126,14 +126,14 @@ action_items:
     action: "Ledger cleanup: close the 4.1 V2 and 4.4 CI headroom rows with evidence,
       re-point the Story 3.2 short-session row, add the 32-span error message row"
     owner: "Dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-12-02.md"
   - id: "epic-4-retro-item-6-add-a-deferred-work-md-check-for-rows-th"
     epic: 4
     action: "Add a deferred-work.md check for rows the story closed to the records-commit
       steps"
     owner: "Dev"
-    status: in-progress
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-12-02.md"
   - id: "epic-4-retro-item-7-add-limiter-idle-to-the-claude-md-tests"
     epic: 4
@@ -146,7 +146,7 @@ action_items:
     action: "Tick the Story 5.1 spec task After the PR run with its sources (9931753,
       design log (jjj), decision 6 at 65 percent)"
     owner: "Dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-12-15.md"
   - id: "epic-5-retro-item-9-record-measured-dev-pc-to-ci-ratios-pyte"
     epic: 5
@@ -154,7 +154,7 @@ action_items:
       dev PC; long renders about 0.5 times) and estimate each Epic 6 story CI growth
       from them, starting with Story 6.1"
     owner: "Dev (Epic 6 specs)"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-12-15.md"
   - id: "epic-5-retro-item-10-add-deferred-work-rows-for-the-duplicate"
     epic: 5
@@ -162,12 +162,12 @@ action_items:
       1000 lines) and for arcani-longrun borrowing the limiter tap slot for its finite
       check"
     owner: "Dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-12-15.md"
   - id: "epic-5-retro-item-11-ledger-cleanup-finish-epic-4-item-5-and"
     epic: 5
     action: "Ledger cleanup: finish Epic 4 item 5 and close the epic-5-context Case
       B row by pointing at decision 7 and design log (iii)"
     owner: "Dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-12-15.md"

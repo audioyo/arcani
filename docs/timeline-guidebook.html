@@ -154,6 +154,7 @@
         <li>Tick each finished acceptance criterion: change <code>[" ", "..."]</code> to <code>["x", "..."]</code> (use <code>"~"</code> for partly done).</li>
         <li>Set the story's <code>status</code> to match <code>sprint-status.yaml</code>: <code>backlog</code>, <code>ready-for-dev</code>, <code>in-progress</code>, <code>review</code>, or <code>done</code>.</li>
         <li>Add one line at the <b>top</b> of <code>UPDATE_LOG</code>: date, short commit hash, and what was finished. Write "pushed" or "PR #N merged" when that happened.</li>
+        <li>When a story merges, read the open rows of <code>deferred-work.md</code> and the open <code>action_items</code> in <code>sprint-status.yaml</code>: close what the story finished, with its evidence, and give any row whose owner story has passed a new owner. Before closing a decision about starter values, check that <code>starter-recipes.md</code> and the story criteria hold it.</li>
         <li>Change <code>LAST_UPDATED</code> and, if the focus moved, <code>CURRENT</code> and <code>NEXT</code>.</li>
         <li>Save, reload the page in the browser to check it, then commit it with the work or as a small follow-up commit: <code>Update timeline guidebook (Story X.Y ...)</code>.</li>
       </ol>
@@ -582,7 +583,7 @@ var EPICS = [
   { id:"3.3", title:"Early listening preview", status:"done",
     plain:"Hear short renders of the four starter configurations early, so a harsh carrier or rough pulse is caught long before sign-off.",
     spec:["spec-3-3-early-listening-preview.md", "listening-3-3-preview.md"],
-    stepNames:["Preview plan written","Preview level default logged in design log (-30 dBFS peak)","Previews rendered (about 3 min, 48 kHz, marked unsigned)","Listening on earbuds and headphones","Observations recorded in plain words","Proposed changes routed to owning stories","sprint-status.yaml and guidebook updated"],
+    stepNames:["Preview plan written","Preview level default logged in design log (-30 dBFS peak)","Previews rendered (about 3 min, 48 kHz, marked unsigned)","Listening on headphones (the planned earbuds pass was not done)","Observations recorded in plain words","Proposed changes routed to owning stories","sprint-status.yaml and guidebook updated"],
     steps:[true,true,true,true,true,true,true],
     stepNotes:["2e78cfd: spec 2026-11-17 (decisions approved by the orchestrator under Audio's delegation); be1511e: signal spec Preview section with 3 new vector tables (50 in all); c116c1d: two 250 Hz carrier with gamma AM at 60 Hz checklist fixtures (both pass: spacing 128 and 92 Hz, carrier rule 10 Hz margin) and the listening checklist (19 min of audio per pass, two passes); contracts for the tests; not pushed","b14d070: rows preview-length (180 s), preview-seam-tail (30 s), and preview-peak-level (-30 dBFS), pending on 3.3, and design log (xx); g = 1 / (10 * sqrt(10)) / n_max, every preview has two layers per ear","af68cc9: fresh-context QA agent's failing tests; 3a9e763, bf77646: --preview, preview helpers, report member, reference/preview.py, tools/render_previews.py; 051d1b7: rows lose pending, design log (xx) results; six previews rendered at 48 kHz into build/previews/ (not committed): Focus and Learn 210 s, the rest 180 s, 1,140 s in all, every report unsigned; measured sample peaks -30.00 to -30.43 dBFS (bound -30 dBFS); ctest 4 of 4 (452 cases)","2026-11-19: one spot check pass on headphones through all six previews (no earbuds pass); seams at 60 s and 180 s clean","Checklist Result: Nothing needs changing; coverage and notes recorded in listening-3-3-result-2026-11-19.md (the checklist stays an empty template) and design log (xx)","No proposed changes; deferred rows for the 60 Hz line closed and the burst-phase listening part closed (its independent review stays open)","sprint-status.yaml 3-3 done"],
     acs:[
@@ -993,7 +994,7 @@ function render(){
   document.getElementById("nowStory").innerHTML = storyLine(find(CURRENT));
   document.getElementById("nextStory").innerHTML = storyLine(find(NEXT));
   var s05 = find("0.5");
-  document.getElementById("gate").innerHTML = '<div><b>Epic 1 waits for Story 0.5</b></div><div class="muted" style="font-size:13px;margin-top:6px">The independent review of AD-4, AD-5, AD-9, AD-19, AD-20, and the Stack must be done first.</div><div style="margin-top:6px">Story 0.5: <span class="pill s-'+s05.status+'">'+s05.status+'</span></div>';
+  document.getElementById("gate").innerHTML = '<div><b>Epic 1 waited for Story 0.5</b></div><div class="muted" style="font-size:13px;margin-top:6px">The independent review of AD-4, AD-5, AD-9, AD-19, AD-20, and the Stack had to be done first.</div><div style="margin-top:6px">Story 0.5: <span class="pill s-'+s05.status+'">'+s05.status+'</span></div>';
 
   // road map
   var road = "";

@@ -9,11 +9,11 @@ Each item is a plain-word question about the sound, answered yes or no with an o
 | Item | Listen for | Heard where |
 | --- | --- | --- |
 | Clicks and seams | any click, pop, tick, or jump; at every transition-list entry, does the sound pass through smoothly | Reaper by ear; RX spectral view for a vertical line at the time |
-| Roughness of the gamma AM | does the fast pulse (40 Hz AM in every starter) sound rough, buzzy, or grating | headphones |
+| Roughness of the gamma AM | does the fast pulse (40 Hz AM in every starter) sound rough, buzzy, or grating | headphones at 48 kHz; earbuds at 44.1 kHz |
 | Comfort over the full length | does any part become tiring or unpleasant to keep listening to, by the end of the session | headphones, full 48 kHz listen |
 | Carrier audibility on earbuds | can each tone be heard on earbuds, or does one (such as a low binaural carrier) vanish | earbuds |
-| Loudness | is the level comfortable at a normal playback volume; does it jump at any point | both |
-| One ear louder | is one ear louder than the other, where the recipe does not intend it | both |
+| Loudness | is the level comfortable at a normal playback volume; does it jump at any point | at 48 kHz headphones, then the earbuds pass; earbuds at 44.1 kHz |
+| One ear louder | is one ear louder than the other, where the recipe does not intend it | at 48 kHz headphones, then the earbuds pass; earbuds at 44.1 kHz |
 | Unevenness over time | does the sound drift, wobble, swell, or thin out in a way the recipe does not describe | full listen |
 
 Per render, the checklist shows a table naming each layer by carrier, modulation type, and rate (for example "250 Hz carrier, AM at 40 Hz, 50 ms bursts at coupling phase 0 degrees"), read from the recipe, so a technical reader can map a plain answer to a layer.
@@ -21,7 +21,7 @@ Per render, the checklist shows a table naming each layer by carrier, modulation
 ## Setup and coverage (CAP-3)
 
 - Reaper plays each render at full length; RX spectral view checks any suspected click.
-- Headphones for the full 48 kHz listen; earbuds for the carrier audibility item and the 44.1 kHz spot check (Audio, 2026-12-19).
+- Headphones for the full 48 kHz listen, then a few minutes on earbuds at full level for carrier audibility, loudness, and one ear louder; the 44.1 kHz spot check is all on earbuds (Audio, 2026-12-19, clarified 2026-12-22).
 - Coverage per design log (v): the 48 kHz render in full; the 44.1 kHz render as a spot check of every entry in its transition list.
 - Spot check window: 10 s before to 10 s after each entry, clipped to the render (Audio, 2026-12-19); threshold row `spot-check-window`. Story 6.7's sign-off tool checks heard ranges against these windows.
 

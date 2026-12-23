@@ -92,6 +92,17 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 ## Entries
 
+### 2026-12-22 (qqq): Prep before Story 6.3: gate report evidence, pending starters compared across platforms, starter end fade carried over, listening devices
+
+- **Gate report (Story 6.7 criterion reworded):** the report lists every assertion at both rates on the platform that ran it (Windows x64 at least), and the render hashes of the other AD-9 platforms, which must equal the Windows x64 ones; tolerance mode lists its sample comparison instead. Before, it asked for every assertion on all four platforms, but the Android jobs run hash and render steps, not the signal tests, and the full-length scans run on Windows x64 only (entry (kkk)). Equal bytes give equal results, so no check is lost. Render speed is judged on the dev PC only (entry (ii)). No threshold changes.
+- **Pending starters (Story 6.3 criterion added):** the golden render step skips an entry that waits for sign-off, so a platform difference in a starter could first show after Audio had listened. From Story 6.3 the full tier renders each pending starter that has a recipe and compares its hashes across the four platforms.
+- **End fade:** entry (eee), decision 9, gave Focus and Learn a 5 min master fade to silence ending at the max run time, as the Epic 6 starter value. `starter-recipes.md` and the Story 6.3 and 6.4 criteria never received it; they have it now. The decision is unchanged.
+- **Listening devices:** at 48 kHz, the full listen is on headphones, then a few minutes on earbuds at full level answer carrier audibility, loudness, and one ear louder. The 44.1 kHz spot check is all on earbuds. This settles a conflict in `docs/listening-checklist.md` between its Coverage section and three of its items (entry (ooo)).
+- **Unchanged:** no engine formula, sample, hash pin, tool behavior, or threshold.
+- **Source:** progress audit and code review 2 of Story 6.2, 2026-12-22; `tools/golden_check.py` (`render` skips pending entries); `.github/workflows/full.yml`.
+- **Decided by:** Audio, 2026-12-22.
+- **Status:** engineering default.
+
 ### 2026-12-22 (ppp): Story 6.2 PR run times; no budget changed (S6.2)
 
 - **PR run (PR #33, full run 51217511124, fast run 51217503876):** merged as 6eec392. Fast windows-x64 38.1 of 45 min (85 percent), fast linux-x64 26.9 of 35 (77 percent); full windows-x64 39.9 of 50 (80 percent), full windows-arm64 32.7 of 45 (73 percent), full macos-arm64 27.1 of 40 (68 percent); scan-full-windows-x64 13.2 of 20; long shards 2.6 to 6.6 and continuous 8.2 and 8.3 min.

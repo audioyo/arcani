@@ -966,7 +966,7 @@ So that every render is exactly the sound the recipe describes, with no hidden g
 **Then** it defines the stereo-linked limiter, its ceiling, and its gain-reduction tap, with worked test vectors
 **And** it states the limiter's latency, zero in v0.1, since a lookahead added later would shift every sample and invalidate every golden file (design log 2026-11-04 (ee))
 
-**Given** every v0.1 render, starters and fixtures
+**Given** every v0.1 render, starters and fixtures (each starter joins in its own Epic 6 story, in final mode with its stored gain)
 **When** the limiter idle assertion runs
 **Then** the gain-reduction tap is exactly unity on every sample, and master chain output equals input times master gain, bit for bit (design log 2026-10-28 (p))
 
@@ -1118,7 +1118,7 @@ So that the first mode is ready to hear and sign.
 
 **Acceptance Criteria:**
 
-**Given** `recipes/focus.json` with the values in `starter-recipes.md` (450 Hz theta reference carrier, sine AM at 6 Hz, 75 percent depth; 250 Hz gamma PAC carrier, AM at 40 Hz, 50 ms bursts at coupling phase 0 degrees, depth 100 percent; no binaural layer; 5 min ramp-in, looping body, max run time 45 min; -36 LUFS-I)
+**Given** `recipes/focus.json` with the values in `starter-recipes.md` (450 Hz theta reference carrier, sine AM at 6 Hz, 75 percent depth; 250 Hz gamma PAC carrier, AM at 40 Hz, 50 ms bursts at coupling phase 0 degrees, depth 100 percent; no binaural layer; 5 min ramp-in, looping body, max run time 45 min, master fade to silence over the last 5 min before it (design log 2026-11-26 (eee), decision 9); -36 LUFS-I)
 **When** it is compiled in `final` mode with its stored gain
 **Then** it passes the validator, including the spacing rule between the burst components and the 450 Hz theta reference
 **And** it passes the AD-5 zero-level check from the first sample (design log 2026-11-04 (ee))
@@ -1131,6 +1131,8 @@ So that the first mode is ready to hear and sign.
 **Given** the Focus recipe
 **When** it is rendered at 44.1 and 48 kHz to the max run time
 **Then** it passes every assertion from Epics 1 to 5, its hashes match across the AD-9 matrix, and it matches the reference
+**And** the final sample is exactly zero at both rates, after the 5 min end fade
+**And** the full tier renders each starter that has a recipe but no sign-off yet, in final mode at both rates on all four platforms, and fails unless the hashes match (or tolerance mode holds, where `ci/hash_tolerance.json` allows it), so a platform difference shows before Audio listens; the entry still reports as pending
 
 **Given** the recipe file
 **When** its rationale and describe-the-sound note are read
@@ -1145,7 +1147,7 @@ So that the second mode is ready to hear and sign.
 
 **Acceptance Criteria:**
 
-**Given** `recipes/learn.json` with the values in `starter-recipes.md` (450 Hz theta reference carrier, sine AM at 5.5 Hz, 75 percent depth; 250 Hz gamma PAC carrier, AM at 40 Hz, smooth swell peaking at coupling phase 0 degrees, depth 100 percent; no binaural layer; 5 min ramp-in, looping body, max run time 20 min; -36 LUFS-I)
+**Given** `recipes/learn.json` with the values in `starter-recipes.md` (450 Hz theta reference carrier, sine AM at 5.5 Hz, 75 percent depth; 250 Hz gamma PAC carrier, AM at 40 Hz, smooth swell peaking at coupling phase 0 degrees, depth 100 percent; no binaural layer; 5 min ramp-in, looping body, max run time 20 min, master fade to silence over the last 5 min before it (design log 2026-11-26 (eee), decision 9); -36 LUFS-I)
 **When** it is compiled in `final` mode with its stored gain
 **Then** it passes the validator
 **And** it passes the AD-5 zero-level check from the first sample (design log 2026-11-04 (ee))
@@ -1153,6 +1155,7 @@ So that the second mode is ready to hear and sign.
 **Given** the Learn recipe
 **When** it is rendered at 44.1 and 48 kHz to the max run time
 **Then** it passes every assertion from Epics 1 to 5, its hashes match across the AD-9 matrix, and it matches the reference
+**And** the final sample is exactly zero at both rates, after the 5 min end fade
 
 **Given** the recipe file
 **When** its rationale and describe-the-sound note are read
@@ -1214,8 +1217,9 @@ So that v0.1 closes on my ears and on evidence, not on anyone's word.
 
 **Given** the eight starter renders (four starters at 44.1 and 48 kHz)
 **When** Audio listens in Reaper and RX against the listening checklist: each starter in full at 48 kHz, and the 44.1 kHz copy as a spot check of every entry in its transition list (design log 2026-11-01 (v))
-**Then** each approved render gets a provisional sign-off record bound to its SHA-256 with its coverage, is committed as a golden in Git LFS, and leaves the awaiting sign-off list
+**Then** each approved render gets a provisional sign-off record bound to its SHA-256 with its coverage, is committed (the 48 kHz WAV as a golden in Git LFS, the 44.1 kHz render bound by the hash in its record, design log 2026-12-15 (mmm)), and leaves the awaiting sign-off list
 **And** a 44.1 kHz record whose spot-check ranges miss any entry in the transition list is refused by the sign-off tool
+**And** a sign-off is refused unless every field of the listening result is filled in, every item is answered, and the verdict is approve (Audio, 2026-12-22)
 
 **Given** a listening session that stops partway
 **When** it resumes later
@@ -1227,7 +1231,8 @@ So that v0.1 closes on my ears and on evidence, not on anyone's word.
 
 **Given** CI artifacts from the full tier
 **When** the gate report is generated
-**Then** it lists every assertion for all four starters at both sample rates on all four AD-9 platforms with pass or fail, the matching render hashes, and the eight goldens with their sign-off records
+**Then** it lists every assertion for all four starters at both sample rates with pass or fail, each naming the platform it ran on (Windows x64 at least), and for the other AD-9 platforms the render hashes, which must equal the Windows x64 ones, so the same bytes carry the same results; a platform in tolerance mode lists its sample comparison instead (design log 2026-12-22 (qqq))
+**And** render speed comes from the dev PC, the only machine it is judged on, and the report lists the eight signed renders with their sign-off records
 **And** it shows the S0.5 review outcome for AD-4, AD-5, AD-9, AD-19, AD-20, and the Stack, and fails if any is still pending
 
 **Given** the gate report
