@@ -15,7 +15,9 @@ Common options: --golden-dir DIR (repeatable, default golden/) and
 A golden directory holds manifest.json, records/<stem>-<rate>.json, and
 wav/<stem>-48000.wav (a Git LFS pointer in CI). Lookup is by recipe and
 rate; the record holds the determinism key at sign-off, so a re-key with
-unchanged bytes is "carried over".
+unchanged bytes is "carried over". Every record links its listening result
+file (listening_result, Story 6.2), checked by form only; the one exemption is
+tests/data/golden-selftest/ of this checkout, by exact path.
 
 - render: in each platform job, renders every rate of every signed entry
   with `arcani-render RECIPE --out WAV --report REPORT --rate R --mode final`
@@ -70,8 +72,13 @@ STAGES = ("provisional", "full")
 MODE = "final"
 SIGNED_KEYS = {"name", "recipe", "rates", "mode"}
 PENDING_KEYS = {"name", "status", "story"}
-RECORD_KEYS = {"recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "determinism_key", "audio",
-               "commit"}
+RECORD_KEYS = {"recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "listening_result",
+               "determinism_key", "audio", "commit"}
+RESULTS_DIR = "docs/listening-results"
+# The Story 6.1 self-test records are pins, not a listening sign-off: the only
+# ones that may lack listening_result (Audio, 2026-12-22). It is the directory
+# of this checkout, whatever --repo-root says; a copy elsewhere is not exempt.
+NO_LINK_DIR = REPO_ROOT / "tests" / "data" / "golden-selftest"
 KEY_KEYS = {"recipe_hash", "asset_hashes", "engine_version", "sample_rate"}
 HEX64 = re.compile(r"[0-9a-f]{64}")
 HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -98,6 +105,11 @@ def stem_of(recipe):
 def component(stem, rate):
     """The ci/hash_tolerance.json component name of a golden entry and rate."""
     return f"golden-{stem}-{rate}"
+
+
+def result_path(recipe, rate):
+    """The repo-relative listening result file of a render."""
+    return f"{RESULTS_DIR}/{stem_of(recipe)}-{rate}.md"
 
 
 def is_rate(value):
@@ -133,7 +145,7 @@ def coverage_problems(coverage, rate):
 
 
 def draft_problems(draft, rate):
-    """Problems in the listener-supplied fields (stage, signer, date, coverage)."""
+    """Problems in the listener-supplied fields but the link (stage, signer, date, coverage)."""
     problems = []
     if draft.get("stage") not in STAGES:
         problems.append(f"stage must be one of {', '.join(STAGES)}, found {draft.get('stage')!r}")
@@ -144,6 +156,12 @@ def draft_problems(draft, rate):
         problems.append(f"date must be an ISO date YYYY-MM-DD that exists, found {draft.get('date')!r}")
     problems += coverage_problems(draft.get("coverage"), rate)
     return problems
+
+
+def link_problems(link, recipe, rate):
+    """Form problems of a listening_result link; the file itself is not read."""
+    want = result_path(recipe, rate)
+    return [] if link == want else [f"listening_result must be {want!r}, found {link!r}"]
 
 
 def determinism_key_problems(key, rate):
@@ -161,12 +179,14 @@ def determinism_key_problems(key, rate):
     return problems
 
 
-def record_problems(record, recipe=None, rate=None):
-    """Schema problems of one record; recipe and rate, when given, must match."""
+def record_problems(record, recipe=None, rate=None, link_required=True):
+    """Schema problems of one record; recipe and rate, when given, must match.
+    link_required=False accepts a record without listening_result; one that is there is still checked."""
     if not isinstance(record, dict):
         return ["record is not a JSON object"]
     problems = []
-    missing = sorted(RECORD_KEYS - set(record))
+    required = RECORD_KEYS if link_required else RECORD_KEYS - {"listening_result"}
+    missing = sorted(required - set(record))
     extra = sorted(set(record) - RECORD_KEYS)
     if missing:
         problems.append(f"missing key(s) {', '.join(missing)}")
@@ -184,6 +204,8 @@ def record_problems(record, recipe=None, rate=None):
         problems.append(f"recipe must be a path, found {record['recipe']!r}")
     elif recipe is not None and record["recipe"] != recipe:
         problems.append(f"recipe {record['recipe']!r} does not match the entry recipe {recipe!r}")
+    elif rec_rate is not None and "listening_result" in record:
+        problems += link_problems(record["listening_result"], record["recipe"], rec_rate)
     problems += draft_problems(record, rec_rate)
     if not isinstance(record["sha256"], str) or not HEX64.fullmatch(record["sha256"]):
         problems.append(f"sha256 must be 64 lowercase hex digits, found {record['sha256']!r}")
@@ -516,7 +538,7 @@ def compare_signed(entry, rate, args, platforms, renders, bound, tolerance, stri
     except (OSError, ValueError) as exc:
         problems.append(f"record {record_path}: cannot read: {exc}")
         return
-    bad = record_problems(record, entry.recipe, rate)
+    bad = record_problems(record, entry.recipe, rate, link_required=entry.golden_dir != NO_LINK_DIR)
     if bad:
         problems.extend(f"record {record_path}: {line}" for line in bad)
         return

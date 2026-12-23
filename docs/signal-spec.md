@@ -5865,11 +5865,12 @@ A manifest fails as a whole, naming the entry, when an entry has another key set
 | `date` | an ISO date `YYYY-MM-DD` that exists |
 | `sha256` | 64 lowercase hex digits, the hash of the WAV heard, computed by the sign-off tool |
 | `coverage` | `"full"`, or a non-empty list of heard ranges `[start_s, end_s]`, numbers with `0 <= start_s < end_s`; a 48 kHz record is always `"full"` (design log (v)) |
+| `listening_result` | exactly `docs/listening-results/<stem>-<rate>.md` for the record's own recipe and rate, repo-relative with `/` separators: the listener's result file (`docs/listening-checklist.md`; Story 6.2). Checked by form only: the golden check does not read the file |
 | `determinism_key` | the render report's `determinism_key` at sign-off: `recipe_hash` (64 lowercase hex), `asset_hashes` (a list), `engine_version` (text), `sample_rate` (equal to `rate`) |
 | `audio` | `lfs` at 48 kHz, `local-backup` at 44.1 kHz |
 | `commit` | the 40 lowercase hex digit commit the sign-off tool ran at |
 
-A missing or extra key, an unknown stage, malformed coverage, or a value outside these fails the record, naming its file.
+A missing or extra key, an unknown stage, malformed coverage, or a value outside these fails the record, naming its file. One exemption: `listening_result` may be absent, never malformed, in the records of the self-test directory `tests/data/golden-selftest/` of the checkout `tools/golden_check.py` lives in, matched by exact path. `--repo-root` does not move it, and a copy elsewhere is not exempt (Audio, 2026-12-22; design log 2026-12-22 (ooo)).
 
 **LFS pointer.** A stored 48 kHz golden is read without fetching LFS. Its file is a strict pointer: exactly the three lines `version https://git-lfs.github.com/spec/v1`, `oid sha256:<64 lowercase hex>`, and `size <decimal>`, in that order, each ended by LF or CRLF, nothing else. The pointer's oid is the golden's stored hash. In CI (environment variable `CI` or `GITHUB_ACTIONS` set and not empty, or `--strict-pointers`) anything else in `wav/` fails, naming the file. On the dev PC, after `git lfs pull --include`, a file that starts with `RIFF` is a real WAV and its SHA-256 is the stored hash.
 
@@ -5897,14 +5898,15 @@ A pending entry also fails when its story key, or the `6-7-provisional-sign-off-
 - `pointers [--max-bytes 1023]`: every file in each `wav/` is a strict pointer of at most `--max-bytes` bytes.
 - `unchanged`: like `tools/check_recipes_unchanged.py`, `git status --porcelain --untracked-files=all` on each golden directory prints nothing; exit 2 on a git error.
 
-**Sign-off tool.** `tools/golden_signoff.py --recipe PATH --rate R --heard WAV --record DRAFT [--renderer EXE] [--golden-dir DIR] [--repo-root DIR]`, dev PC only. `DRAFT` is a JSON object with exactly `stage`, `signer`, `date`, and `coverage`. The tool has no hash argument. It refuses, with a non-zero exit and a message naming the cause, when:
+**Sign-off tool.** `tools/golden_signoff.py --recipe PATH --rate R --heard WAV --record DRAFT [--renderer EXE] [--golden-dir DIR] [--repo-root DIR]`, dev PC only. `DRAFT` is a JSON object with exactly `stage`, `signer`, `date`, `coverage`, and `listening_result`. The tool has no hash argument. It refuses, with a non-zero exit and a message naming the cause, checked in this order, when:
 
 - `CI` or `GITHUB_ACTIONS` is set and not empty;
-- there is no draft, or the draft is not exactly those four keys (a supplied `sha256`, `determinism_key`, `audio`, or `commit` included), or a value is invalid;
+- there is no draft, or the draft is not exactly those five keys (a supplied `sha256`, `determinism_key`, `audio`, or `commit` included), or a value other than the link is invalid;
 - the recipe has no `loudness_gain_db` (no stored gain, so no final mode);
+- `listening_result` is not the path the Record table gives for this recipe and rate, that file does not exist under the repo root, or it is not whole by `tools/check_listening_result.py` (every field and checklist item once, its recipe and rate the ones signed; answers and verdict are free text, and the file may be uncommitted);
 - `git status --porcelain` in the repo root lists any path under `engine/`, `cli/`, or the recipe;
 - its own golden render exits non-zero, or the heard WAV is not byte-identical to it.
 
-Otherwise it writes `records/<stem>-<rate>.json` with the SHA-256 it computed, the render's determinism key, `audio`, and `git rev-parse HEAD` as `commit`, and at 48 kHz copies the heard WAV to `wav/<stem>-48000.wav`. It never edits the manifest. No CI job runs it or writes under `golden/`.
+Otherwise it writes `records/<stem>-<rate>.json` with the draft's fields, `listening_result` after `coverage`, the SHA-256 it computed, the render's determinism key, `audio`, and `git rev-parse HEAD` as `commit`, and at 48 kHz copies the heard WAV to `wav/<stem>-48000.wav`. It never edits the manifest. No CI job runs it or writes under `golden/`.
 
-**Self-test entry.** `tests/data/golden-selftest/` holds a manifest with one signed entry, `recipes/fixtures/valid/stub-chain-1s-beat-6.json` at 44100 and 48000 Hz in final mode (its stored gain -10.00 dB exits 0 at both rates), its two records, and a hand-written 48 kHz pointer, outside `golden/` and so not routed to LFS. The records come from dev PC renders through a test helper, pinned like `ci/hash_expected.json`, never through the sign-off tool. Every platform job renders it and `hash-compare` checks it with `--golden-dir`, so the render, pointer, and compare path is proven on all four platforms before any starter exists.
+**Self-test entry.** `tests/data/golden-selftest/` holds a manifest with one signed entry, `recipes/fixtures/valid/stub-chain-1s-beat-6.json` at 44100 and 48000 Hz in final mode (its stored gain -10.00 dB exits 0 at both rates), its two records, and a hand-written 48 kHz pointer, outside `golden/` and so not routed to LFS. The records come from dev PC renders through a test helper, pinned like `ci/hash_expected.json`, never through the sign-off tool. They are pins, not a listening sign-off, so they carry no `listening_result` (Record, the one exemption). Every platform job renders it and `hash-compare` checks it with `--golden-dir`, so the render, pointer, and compare path is proven on all four platforms before any starter exists.

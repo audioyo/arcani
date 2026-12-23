@@ -2,7 +2,7 @@
 title: 'Story 6.2: Listening checklist'
 type: 'feature'
 created: '2026-12-22'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: 'e26cfef6999068c302ab485783eda34d799bc513'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -65,17 +65,17 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/python/` -- a fresh-context QA agent makes these changes as a tests-only commit, first:
+- [x] `tests/python/` -- a fresh-context QA agent makes these changes as a tests-only commit, first:
   - `test_golden_check.py`: `test_record_without_listening_result_passes` becomes a must-fail; add the exemption by path, with a copy under a temp `--repo-root` that fails; update the docstring (:33-37).
   - `golden_common.py` :52-55 and `test_golden_render.py` :106-107: comments that say a record without the link passes. In `test_golden_render.py` :262-267, the copied self-test must fail with the missing-record line, not only the missing link.
   - `test_listening_checklist_6_2.py` :205 (defect): the greedy `.*` with `re.S` always leaves the captured body empty, so no checklist can pass. Use `[^\n]*` for both.
   - `test_golden_signoff.py` :345-357: give the doctored recipe its own result file and link, and assert the message names exit code 4, so the case still tests the failed render.
-- [ ] `tests/tables/thresholds.tsv`, `docs/design-log.md` -- add row `spot-check-window` (10, s; `spec_row` and `pending` empty; source starts "Design log 2026-12-22 (ooo): decided by Audio 2026-12-19") and entry (ooo), which also logs the required link -- the tools and tests read it.
-- [ ] `docs/signal-spec.md`, `golden/README.md` -- `listening_result` in the Record table, the missing-key rule with its exemption (:5872), the Sign-off tool paragraph (draft keys :5900 and :5903, refusals, what it writes :5908), the Self-test entry (:5910), and the README's record field list -- spec before code.
-- [ ] `tools/transition_list.py` -- the list as JSON and a table, plus a table naming each layer by carrier, modulation type, and rate -- CAP-6, CAP-7. It parses the threshold TSV itself (the tests reject any import outside the standard library). The layer table never prints a ramp source path, which the tests count.
-- [ ] `docs/listening-results/TEMPLATE.md`, `tools/check_listening_result.py` -- template and checker with an importable problems function -- CAP-4.
-- [ ] `docs/listening-checklist.md` -- seven items, setup, coverage, result file steps, and the command that prints the layer table -- CAP-1 to CAP-3.
-- [ ] `tools/golden_check.py`, `tools/golden_signoff.py` -- validate, require, and write the link -- CAP-5.
+- [x] `tests/tables/thresholds.tsv`, `docs/design-log.md` -- add row `spot-check-window` (10, s; `spec_row` and `pending` empty; source starts "Design log 2026-12-22 (ooo): decided by Audio 2026-12-19") and entry (ooo), which also logs the required link -- the tools and tests read it.
+- [x] `docs/signal-spec.md`, `golden/README.md` -- `listening_result` in the Record table, the missing-key rule with its exemption (:5872), the Sign-off tool paragraph (draft keys :5900 and :5903, refusals, what it writes :5908), the Self-test entry (:5910), and the README's record field list -- spec before code.
+- [x] `tools/transition_list.py` -- the list as JSON and a table, plus a table naming each layer by carrier, modulation type, and rate -- CAP-6, CAP-7. It parses the threshold TSV itself (the tests reject any import outside the standard library). The layer table never prints a ramp source path, which the tests count.
+- [x] `docs/listening-results/TEMPLATE.md`, `tools/check_listening_result.py` -- template and checker with an importable problems function -- CAP-4.
+- [x] `docs/listening-checklist.md` -- seven items, setup, coverage, result file steps, and the command that prints the layer table -- CAP-1 to CAP-3.
+- [x] `tools/golden_check.py`, `tools/golden_signoff.py` -- validate, require, and write the link -- CAP-5.
   - `record_problems` requires the link by default; only `compare_signed` turns that off, when `entry.golden_dir` equals the exempt path built from the module's `REPO_ROOT`.
   - Sign-off refuses in this order: CI, draft keys and other values, stored gain, link and result file, dirty tree, render, heard WAV.
   - Imports run one way: sign-off to the result checker and `golden_check`; `golden_check` imports neither.
@@ -87,6 +87,9 @@ context:
 
 ## Implementation Notes
 
+- **First task done (a1c5489, fresh QA agent, tests only):** 188 cases red, 196 green over the six story test files.
+- `golden_check.py` may import only `hash_compare.py` from `tools/`: a test copies just those two files into a temp checkout. Tests also depend on the existing messages `missing: ... no record <path>` and `arcani-render exit code N`.
+
 ## Spec Change Log
 
 ## Review Triage Log
@@ -94,7 +97,7 @@ context:
 ## Verification
 
 **Commands:**
-- `uv run --locked pytest -n auto` -- expected: all pass, including the 185 now red and the new link cases.
+- `uv run --locked pytest -n auto` -- expected: all pass, including the 188 now red.
 - `powershell -File tools/dev.ps1 cmake --workflow --preset windows-clang-cl` -- expected: build and ctest green.
 - `uv run --locked python tools/check_row_coverage.py` (only after the full pytest and ctest runs, which write its input) and `uv run --locked python tools/check_table_log.py --base main` -- expected: exit 0.
 - `uv run --locked python tools/check_wording.py`, after `git add` of new files (it scans tracked files only) -- expected: clean.

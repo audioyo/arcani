@@ -50,7 +50,7 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Relax theta reference build | level ramp from silence to full over the first 10 min; AM depth and rate unchanged | engineering default | 2026-10-29 (r) |
 | Loudness window | the steady part, ramps and fades excluded: looping body only (looping); longest stretch with no gain ramp (non-looping); whole render never above target + 1 LU | proposed | 2026-11-01 (w), (x) |
 | Session length, locked range | up to 8 h; exactly 28800 s compiles, one sample longer is rejected; drift at 8 h proven analytically for every recipe and measured in seek windows at 0 s, 4 h, and 8 h; sharded 8 h renders in the full tier prove that seeking matches the uninterrupted render | engineering default | 2026-11-01 (u); 2026-12-02 (hhh) |
-| Golden listening coverage | each starter in full at 48 kHz; 44.1 kHz copy spot-checked (opening, every loop seam and transition, ending); record lists what was heard | proposed | 2026-11-01 (v), amends (q) |
+| Golden listening coverage | each starter in full at 48 kHz; 44.1 kHz copy spot-checked (opening, every loop seam and transition, ending), from 10 s before to 10 s after each transition-list entry (`spot-check-window`); record lists what was heard and links the listening result file (`listening_result`, required) | proposed | 2026-11-01 (v), amends (q); 2026-12-22 (ooo) |
 | Relax gamma PAC fade-in | level ramp from silence to full over the first 2 min; AM depth, rate, and coupling unchanged | engineering default | 2026-11-01 (t), amends (r) |
 | Golden sign-off | two stages: provisional (Audio), full (second listener); bound to file hash; v0.1 closes on provisional | proposed | 2026-10-29 (q) |
 | Toolchain pins | `toolchain.json`: CMake 4.4.5, LLVM 23.1.4, Ninja 1.13.2, Catch2 3.16.1, Python 3.14, uv 0.13.6, NumPy 2.5.4, pytest 9.2.0 | locked | 2026-11-02 (y); 2026-11-04 (ee) |
@@ -91,6 +91,18 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-22 (ooo): Listening checklist: spot check window 10 s, and every sign-off record links its result file (S6.2)
+
+- **Spot check window:** new row `spot-check-window` in `tests/tables/thresholds.tsv`, 10 s: a 44.1 kHz spot check plays from 10 s before to 10 s after each transition-list entry, clipped to the render. `tools/transition_list.py` reads the row and prints each window; `docs/listening-checklist.md` states it, and a test holds the two equal. Story 6.7's sign-off tool will check heard ranges against these windows. It is a listening procedure value, not a signal threshold, and no study sets it.
+- **Headphones and earbuds:** the full 48 kHz listen is on headphones; earbuds cover the carrier audibility item and the 44.1 kHz spot check.
+- **Required link:** a sign-off record gains the key `listening_result`, the path `docs/listening-results/<stem>-<rate>.md` of the listener's result file. `tools/golden_signoff.py` refuses a draft without it, or whose file is missing or not whole, and writes it into the record. `tools/golden_check.py` fails any record without it, so a link removed by hand fails CI; a link that is present is checked for form everywhere. The only exemption is the self-test directory `tests/data/golden-selftest/` of the checkout the tool lives in, matched by exact path: its records are pins, not a listening sign-off, and stay unchanged. No real record exists yet, so nothing migrates.
+- **Result file structure only:** `tools/check_listening_result.py` checks that every field and checklist item is there once and that recipe and rate match the file name. Answers and verdict are free text, so a blank file passes; the listener's judgment is not machine-checked.
+- **Unchanged:** no engine formula, sample, hash pin, `arcani-render` behavior, or existing threshold.
+- **CI growth:** near zero: Python tests, plus the transition list fixture (1200 s) as one `--preview` render per rate (about 570 s of audio each). Billed minutes stay 0.
+- **Source:** Story 6.2 spec (`_bmad-output/implementation-artifacts/spec-6-2-listening-checklist.md`) and its spec kernel; entries (v), (q), (mmm).
+- **Decided by:** Audio, 2026-12-19 (window; headphones and earbuds) and 2026-12-22 (link required in CI, self-test exempt).
+- **Status:** engineering default.
 
 ### 2026-12-18 (nnn): Story 6.1 PR run times against the estimate; full windows-arm64 budget raised (S6.1)
 
