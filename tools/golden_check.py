@@ -19,7 +19,8 @@ unchanged bytes is "carried over". Every record links its listening result
 file (listening_result, Story 6.2), checked by form only; the one exemption is
 tests/data/golden-selftest/ of this checkout, by exact path.
 
-- render: in each platform job, renders every rate of every signed entry
+- render: in each platform job, renders every rate of every signed entry, and
+  of every pending entry that lists a recipe (Story 6.3),
   with `arcani-render RECIPE --out WAV --report REPORT --rate R --mode final`
   and writes DIR/manifest.json with each render's exit code, the SHA-256 of
   the whole WAV file, and the report's determinism key. Where a (platform,
@@ -29,7 +30,9 @@ tests/data/golden-selftest/ of this checkout, by exact path.
   manifest, when any render exits non-zero.
 - compare: in hash-compare, reads ROOT/golden-<platform>/manifest.json and
   applies the verdict table (signed, carried over, changed, unsigned,
-  missing, render failed, pending, pending late).
+  missing, render failed, pending, pending late, platforms differ). A
+  pending entry with a recipe has no record: its renders are held to the
+  reference platform's.
 - pointers: every file in each wav/ is a strict LFS pointer of at most
   --max-bytes bytes.
 - unchanged: `git status --porcelain --untracked-files=all` on each golden
@@ -72,6 +75,8 @@ STAGES = ("provisional", "full")
 MODE = "final"
 SIGNED_KEYS = {"name", "recipe", "rates", "mode"}
 PENDING_KEYS = {"name", "status", "story"}
+RENDER_KEYS = {"recipe", "rates", "mode"}  # a pending entry has all of them or none (Story 6.3)
+HASH_CHUNK_BYTES = 1 << 20
 RECORD_KEYS = {"recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "listening_result",
                "determinism_key", "audio", "commit"}
 RESULTS_DIR = "docs/listening-results"
@@ -273,18 +278,29 @@ def entry_problems(data, index, where, repo_root):
     if not isinstance(name, str) or not name.strip():
         return [f"{label}: name must be non-empty text"]
     if "status" in data:
-        if set(data) != PENDING_KEYS:
+        if set(data) not in (PENDING_KEYS, PENDING_KEYS | RENDER_KEYS):
             return [f"{label}: a pending entry has exactly the keys {', '.join(sorted(PENDING_KEYS))}, "
+                    f"with all of {', '.join(sorted(RENDER_KEYS))} once its recipe exists, "
                     f"found {', '.join(sorted(data))}"]
         problems = []
         if data["status"] != "pending":
             problems.append(f"{label}: status must be \"pending\", found {data['status']!r}")
         if not isinstance(data["story"], str) or not data["story"].strip():
             problems.append(f"{label}: story must be a sprint-status key, found {data['story']!r}")
+        own = f"recipes/{name}.json"
+        if data.get("recipe") != own and (repo_root / own).is_file():
+            problems.append(f"{label}: {own} exists, so the pending entry must list it with its rates and mode")
+        if "recipe" in data:
+            problems += render_key_problems(data, label, repo_root)
         return problems
     if set(data) != SIGNED_KEYS:
         return [f"{label}: a signed entry has exactly the keys {', '.join(sorted(SIGNED_KEYS))}, "
                 f"found {', '.join(sorted(data))}"]
+    return render_key_problems(data, label, repo_root)
+
+
+def render_key_problems(data, label, repo_root):
+    """Problems of recipe, rates, and mode, which signed and pending entries share."""
     problems = []
     recipe = data["recipe"]
     if not isinstance(recipe, str) or not recipe or "\\" in recipe or not (repo_root / recipe).is_file():
@@ -440,6 +456,15 @@ def measured_dbfs_wavs(ref, mine):
 # ------------------------------------------------------------ render
 
 
+def file_sha256(path):
+    """SHA-256 of a whole file, read in chunks (a 45 min WAV is about 780 MB)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(HASH_CHUNK_BYTES):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def render_one(renderer, recipe_path, rate, workdir):
     wav = workdir / f"render-{rate}.wav"
     report = workdir / f"render-{rate}.report.json"
@@ -451,7 +476,7 @@ def render_one(renderer, recipe_path, rate, workdir):
         return {"exit_code": None, "error": str(exc)}, None
     out = {"exit_code": result.returncode, "sha256": None, "determinism_key": None}
     if wav.is_file():
-        out["sha256"] = hashlib.sha256(wav.read_bytes()).hexdigest()
+        out["sha256"] = file_sha256(wav)
     try:
         out["determinism_key"] = json.loads(report.read_text(encoding="utf-8"))["determinism_key"]
     except (OSError, ValueError, KeyError, TypeError):
@@ -479,7 +504,7 @@ def cmd_render(args):
     renders, failed = [], []
     with tempfile.TemporaryDirectory(prefix="golden-render-") as tmp:
         for entry in entries:
-            if entry.pending:
+            if entry.recipe is None:
                 continue
             for rate in entry.rates:
                 comp = component(entry.stem, rate)
@@ -495,6 +520,8 @@ def cmd_render(args):
                     args.platform == args.reference and any(c == comp for _, c in tolerance))
                 if keep and wav is not None:
                     shutil.copyfile(wav, out_dir / f"{entry.stem}-{rate}.wav")
+                if wav is not None:
+                    wav.unlink()  # one WAV on disk at a time
     manifest = {"platform": args.platform, "renders": renders}
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     for line in failed:
@@ -525,6 +552,80 @@ def load_platform_renders(root, platform, problems):
         if isinstance(row, dict):
             table[(row.get("recipe"), row.get("rate"))] = row
     return table
+
+
+def render_row(entry, rate, platform, renders, problems):
+    """The platform's render of a recipe and rate, or None after naming why it cannot be compared."""
+    where = f"{entry.recipe} at {rate} Hz"
+    table = renders.get(platform)
+    if table is None:
+        return None
+    row = table.get((entry.recipe, rate))
+    if row is None:
+        problems.append(f"render failed: {where} on {platform}: no render in golden-{platform}")
+        return None
+    if row.get("exit_code") != 0:
+        problems.append(f"render failed: {where} on {platform}: arcani-render exit code {row.get('exit_code')}")
+        return None
+    return row
+
+
+def compare_tolerance(entry, rate, platform, args, bound, tolerance, problems):
+    """The state text of a (platform, component) pair in tolerance mode, or None after naming the failure."""
+    where = f"{entry.recipe} at {rate} Hz"
+    mine = args.root / f"golden-{platform}" / f"{entry.stem}-{rate}.wav"
+    ref = args.root / f"golden-{args.reference}" / f"{entry.stem}-{rate}.wav"
+    try:
+        level, mismatch = measured_dbfs_wavs(ref, mine)
+    except (OSError, ValueError, struct.error) as exc:
+        problems.append(f"tolerance mode: {where} on {platform}: {exc}")
+        return None
+    if mismatch:
+        problems.append(f"tolerance mode: {where} on {platform}: sample counts differ: {mismatch[0]} on "
+                        f"{args.reference}, {mismatch[1]} on {platform}")
+        return None
+    if bound is None or not level < bound:
+        problems.append(f"tolerance mode: {where} on {platform}: measured {level:.4f} dBFS against "
+                        f"{args.reference}, bound {bound} dBFS (must be strictly below; "
+                        f"{tolerance[(platform, component(entry.stem, rate))].get('design_log')})")
+        return None
+    return f"{platform} tolerance ({level:.1f} dBFS)"
+
+
+def compare_pending(entry, rate, args, platforms, renders, bound, tolerance, problems, lines):
+    """Story 6.3: a starter that waits for sign-off has no record, so its renders are
+    held to the reference platform's of the same run."""
+    where = f"{entry.recipe} at {rate} Hz"
+    rows = {p: render_row(entry, rate, p, renders, problems) for p in platforms}
+    want = (rows.get(args.reference) or {}).get("sha256")
+    if not isinstance(want, str) or not HEX64.fullmatch(want):
+        want = None  # the reference is blamed below, never the platforms held to it
+    states = []
+    for platform, row in rows.items():
+        if row is None:
+            continue
+        found = row.get("sha256")
+        if not isinstance(found, str) or not HEX64.fullmatch(found):
+            problems.append(f"render failed: {where} on {platform}: no WAV hash in golden-{platform} "
+                            f"(found {found!r})")
+            continue
+        key = row.get("determinism_key")
+        if determinism_key_problems(key, rate):
+            problems.append(f"render failed: {where} on {platform}: no determinism key in the render report "
+                            f"(found {key!r})")
+            continue
+        if (platform, component(entry.stem, rate)) in tolerance:
+            state = compare_tolerance(entry, rate, platform, args, bound, tolerance, problems)
+            if state:
+                states.append(state)
+            continue
+        if want is not None and found != want:
+            problems.append(f"platforms differ: {where} on {platform}: render sha256 {found} differs from "
+                            f"{args.reference} sha256 {want}")
+            continue
+        states.append(platform)
+    if len(states) == len(platforms):
+        lines.append(f"golden: {entry.label()} ({where}): not signed yet, renders agree: {', '.join(states)}")
 
 
 def compare_signed(entry, rate, args, platforms, renders, bound, tolerance, strict, problems, lines):
@@ -559,34 +660,13 @@ def compare_signed(entry, rate, args, platforms, renders, bound, tolerance, stri
     comp = component(entry.stem, rate)
     states = []
     for platform in platforms:
-        table = renders.get(platform)
-        if table is None:
-            continue
-        row = table.get((entry.recipe, rate))
+        row = render_row(entry, rate, platform, renders, problems)
         if row is None:
-            problems.append(f"render failed: {where} on {platform}: no render in golden-{platform}")
-            continue
-        if row.get("exit_code") != 0:
-            problems.append(f"render failed: {where} on {platform}: arcani-render exit code {row.get('exit_code')}")
             continue
         if (platform, comp) in tolerance:
-            mine = args.root / f"golden-{platform}" / f"{entry.stem}-{rate}.wav"
-            ref = args.root / f"golden-{args.reference}" / f"{entry.stem}-{rate}.wav"
-            try:
-                level, mismatch = measured_dbfs_wavs(ref, mine)
-            except (OSError, ValueError, struct.error) as exc:
-                problems.append(f"tolerance mode: {where} on {platform}: {exc}")
-                continue
-            if mismatch:
-                problems.append(f"tolerance mode: {where} on {platform}: sample counts differ: {mismatch[0]} on "
-                                f"{args.reference}, {mismatch[1]} on {platform}")
-                continue
-            if bound is None or not level < bound:
-                problems.append(f"tolerance mode: {where} on {platform}: measured {level:.4f} dBFS against "
-                                f"{args.reference}, bound {bound} dBFS (must be strictly below; "
-                                f"{tolerance[(platform, comp)].get('design_log')})")
-                continue
-            states.append(f"{platform} tolerance ({level:.1f} dBFS)")
+            state = compare_tolerance(entry, rate, platform, args, bound, tolerance, problems)
+            if state:
+                states.append(state)
             continue
         if row.get("sha256") != want:
             problems.append(f"changed: {where} on {platform}: render sha256 {row.get('sha256')} differs from "
@@ -617,17 +697,17 @@ def cmd_compare(args):
         except OSError as exc:
             problems.append(f"pending: cannot read {args.sprint_status}: {exc}")
     renders = {}
-    if any(not e.pending for e in entries):
+    if any(e.recipe is not None for e in entries):
         for platform in platforms:
             table = load_platform_renders(args.root, platform, problems)
             if table is not None:
                 renders[platform] = table
     for entry in entries:
         if entry.pending:
+            gate = None if statuses is None else statuses.get(GATE_STORY)
             if statuses is None:
-                continue
-            gate = statuses.get(GATE_STORY)
-            if gate is None:
+                pass  # reported above; the renders are still compared
+            elif gate is None:
                 problems.append(f"pending: {entry.label()} (story {entry.story}): {GATE_STORY} is not in "
                                 f"{args.sprint_status}")
             elif entry.story not in statuses:
@@ -638,6 +718,8 @@ def cmd_compare(args):
                                 f"{GATE_STORY} is done, so every entry must be signed")
             else:
                 lines.append(f"golden: {entry.label()}: pending (story {entry.story}, {statuses[entry.story]})")
+            for rate in entry.rates:
+                compare_pending(entry, rate, args, platforms, renders, bound, tolerance, problems, lines)
             continue
         for rate in entry.rates:
             compare_signed(entry, rate, args, platforms, renders, bound, tolerance, strict, problems, lines)

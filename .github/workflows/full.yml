@@ -9,6 +9,10 @@
 # full length (pytest --scan-tier full -k test_full_sweep), and the two continuous long jobs
 # pipe the 8 h output to the stream scanner (docs/signal-spec.md, Render
 # scans).
+# Story 6.3: scan-full-windows-x64 also renders each starter at full length
+# with loudness, and each probe job renders every starter that has a recipe
+# but no sign-off yet; hash-compare holds those renders equal across the four
+# platforms.
 # Story 6.1: each probe job renders every signed golden entry and the
 # self-test entry (tools/golden_check.py render); hash-compare checks each
 # WAV's SHA-256 against its sign-off record, that every stored golden is a
@@ -108,7 +112,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025
-    timeout-minutes: 100
+    timeout-minutes: 110
     defaults:
       run:
         shell: pwsh
@@ -214,7 +218,7 @@ jobs:
           path: probe-out/hashprobe-windows-x64
           if-no-files-found: error
 
-      - name: Golden renders (every signed entry and the self-test entry, final mode)
+      - name: Golden renders (signed entries, starters with a recipe, and the self-test entry, final mode)
         run: |
           uv run --no-project python tools/golden_check.py render --renderer build/windows-clang-cl/cli/arcani-render.exe `
             --platform windows-x64 --out golden-out/golden-windows-x64 --golden-dir golden --golden-dir tests/data/golden-selftest
@@ -355,7 +359,7 @@ jobs:
           path: probe-out/hashprobe-windows-arm64
           if-no-files-found: error
 
-      - name: Golden renders (every signed entry and the self-test entry, final mode)
+      - name: Golden renders (signed entries, starters with a recipe, and the self-test entry, final mode)
         run: |
           uv run --no-project python tools/golden_check.py render --renderer build/windows-clang-cl/cli/arcani-render.exe `
             --platform windows-arm64 --out golden-out/golden-windows-arm64 --golden-dir golden --golden-dir tests/data/golden-selftest
@@ -486,7 +490,7 @@ jobs:
           path: probe-out/hashprobe-macos-arm64
           if-no-files-found: error
 
-      - name: Golden renders (every signed entry and the self-test entry, final mode)
+      - name: Golden renders (signed entries, starters with a recipe, and the self-test entry, final mode)
         run: |
           set -euo pipefail
           uv run --no-project python tools/golden_check.py render --renderer build/macos-appleclang/cli/arcani-render \
@@ -640,7 +644,7 @@ jobs:
     name: android-arm64
     needs: android-build
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       ARCANI_PLATFORM: android-arm64
     steps:
@@ -684,7 +688,7 @@ jobs:
           path: probe-out/hashprobe-android-arm64
           if-no-files-found: error
 
-      - name: Golden renders (every signed entry and the self-test entry, final mode)
+      - name: Golden renders (signed entries, starters with a recipe, and the self-test entry, final mode)
         run: |
           set -euo pipefail
           chmod +x "android-bin/cli/arcani-render"
@@ -1773,15 +1777,18 @@ jobs:
         with:
           version: ${{ steps.pins.outputs.uv }}
 
-      - name: Build the tap dump only (no ctest)
+      - name: Build the tap dump and the renderer only (no ctest)
         run: |
           powershell -NoProfile -File tools/dev.ps1 cmake --preset windows-clang-cl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -File tools/dev.ps1 cmake --build --preset windows-clang-cl --target arcani-tapdump
+          powershell -NoProfile -File tools/dev.ps1 cmake --build --preset windows-clang-cl --target arcani-tapdump arcani-render
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Full-length render scans (every recipe but the 8 h fixture, both rates)
         run: uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full -k test_full_sweep
+
+      - name: Full-length final renders of the starters (every report assertion, loudness included)
+        run: uv run --locked pytest -n auto tests/python/test_starters.py --scan-tier full -k test_full_length
 
       - name: Recipes unchanged (no gain is stored in CI)
         if: always()

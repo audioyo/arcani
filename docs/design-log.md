@@ -38,6 +38,7 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Visualizer | no more than 3 flashes per second; never pulses at theta, gamma, or beat rates; smoothing rate open | proposed | 2026-10-27 (k) |
 | Tone zone time-varying rates (stem motion, effect LFOs, gates) | locked ranges required; values open | open | 2026-10-27 (k) |
 | Seed policy | recipe seed for tooling and tests; fresh seed per play in consumer app, stored on device | proposed | 2026-10-27 (l) |
+| Focus loop and level | opening 300 s, body 600 s, master gain only; stored gain -36.37 dB | engineering default | 2026-12-23 (ttt) |
 | v0.1 starter values | gamma PAC 250 Hz carrier, AM at 40 Hz; theta reference 450 Hz carrier; Learn 5.5 Hz; Relax 30 min with a 5 min end fade, depth 25 percent; Focus 5 min and Learn 2 min end fade; Sleep 45 min with 5 min fade, steady 2 Hz delta | provisional | 2026-10-27 (m), (n); 2026-11-26 (eee); 2026-12-22 (rrr) |
 | Looping max run time (v0.1) | Focus 45 min, Learn 20 min; loop.mode picks the row and the session ends at it | engineering default | 2026-10-27 (m), 2026-11-14 (uu) |
 | v0.1 starter loudness target | -36 LUFS-I | engineering default | 2026-10-27 (m) |
@@ -91,6 +92,20 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-23 (ttt): Focus starter: loop times, master ramps, describe-the-sound fields, pending renders compared, budgets (S6.3)
+
+- **Focus loop (new values):** opening 300 s, the 5 min ramp-in, then a body of 600 s, so seams at 900, 1500, and 2100 s before the cap at 2700 s. Loop rule 8 allows a body of up to 2100 s here. 600 s keeps the 44.1 kHz spot check to three seams, where 120 s would give 19. Every oscillator runs through a seam, so the body length changes no sample; it sets only the loudness window and the seams to check.
+- **Master ramps:** the ramp-in and the end fade are both master ramps (0 to 1 over 0 to 300 s, 1 to 0 over 2400 to 2700 s), so the two layers keep their balance at every level and the theta reference layer's own gain is never 0.
+- **Describe-the-sound fields:** `when_to_use` and `evidence_strength`, top-level text after `rationale`, optional in the schema and required of every starter by test. Both are tagged hash-excluded, so editing them changes neither hash. `schema_version` stays 1.0: every earlier recipe still parses with the same hash.
+- **Stored gain:** `--store-gain` on the dev PC (48 kHz) wrote `loudness_gain_db` -36.37 and loudness hash `31b867eb...`; the window `[300 s, 900 s)` read 0.373 LUFS-I at unit gain. Store it again only on the dev PC with a reason logged here.
+- **Pending starters compared:** builds entry (qqq). A pending manifest entry may list `recipe`, `rates`, and `mode`; each platform then renders it and `hash-compare` holds it to the windows-x64 hash of the same run, or to samples in tolerance mode. Once `recipes/<name>.json` exists, the entry named `<name>` must list it.
+- **Budgets:** fast windows-x64 45 to 50 min (38.1 measured at worst, entry (ppp), and this story adds an estimated 2 to 2.5 min); full windows-x64 50 to 55 min (39.9 measured, entry (ppp); an estimated 43.7 with this story is 87 percent of 50); full android-arm64 5 to 10 min (four starters reach an estimated 4.5 min). Full macos-arm64 stays at 40 (27.1 measured). Timeouts stay twice the budget. The PR run is checked against these estimates.
+- **Cost:** billed minutes stay 0 (public repo, GitHub-hosted runners).
+- **Unchanged:** no engine formula, sample, hash pin, existing recipe hash, or threshold. No study sets a loop body length.
+- **Source:** Story 6.3 spec (`_bmad-output/implementation-artifacts/spec-6-3-focus-starter.md`); entries (m), (eee), (qqq), (ppp), (mmm).
+- **Decided by:** Audio, 2026-12-23 (spec approval).
+- **Status:** engineering default.
 
 ### 2026-12-23 (sss): A quick earbud listen as each starter lands (S6.3 to S6.6)
 

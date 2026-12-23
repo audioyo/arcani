@@ -2,7 +2,7 @@
 title: 'Story 6.3: Focus starter'
 type: 'feature'
 created: '2026-12-23'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: '99b03ace5629e24d6c6ef49273e802c0ccf5868c'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -63,12 +63,12 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/python/test_starters.py` (new), the schema, hash, golden, and CI workflow tests, `tests/cpp/test_recipe.cpp` -- failing tests first, tests only -- a table row per starter so 6.4 to 6.6 add rows
-- [ ] `recipes/recipe.schema.json`, `engine/src/recipe/field_table.cpp`, `recipes/README.md` -- the two fields
-- [ ] `recipes/focus.json` -- recipe, then `--store-gain`
-- [ ] `tools/golden_check.py`, `golden/manifest.json`, `docs/signal-spec.md` (Golden records) -- pending renders and the matrix above
-- [ ] `.github/workflows/full.yml`, `ci/wall_time_budget.json`, `docs/ci-setup.md` -- full-length starter test in the scan job; android-arm64 5 to 10 min (four starters reach about 4.5 of 5); fast windows-x64 45 to 50 (38.1 of 45 at worst, before this story)
-- [ ] `docs/design-log.md`, `starter-recipes.md` -- loop times, master ramps, fields, stored gain, budgets
+- [x] `tests/python/test_starters.py` (new), the schema, hash, golden, and CI workflow tests, `tests/cpp/test_recipe.cpp` -- failing tests first, tests only -- a table row per starter so 6.4 to 6.6 add rows
+- [x] `recipes/recipe.schema.json`, `engine/src/recipe/field_table.cpp`, `recipes/README.md` -- the two fields
+- [x] `recipes/focus.json` -- recipe, then `--store-gain`
+- [x] `tools/golden_check.py`, `golden/manifest.json`, `docs/signal-spec.md` (Golden records) -- pending renders and the matrix above
+- [x] `.github/workflows/full.yml`, `ci/wall_time_budget.json`, `docs/ci-setup.md` -- full-length starter test in the scan job; android-arm64 5 to 10 min (four starters reach about 4.5 of 5); fast windows-x64 45 to 50 (38.1 of 45 at worst, before this story)
+- [x] `docs/design-log.md`, `starter-recipes.md` -- loop times, master ramps, fields, stored gain, budgets
 - [ ] Audio: earbud listen, 5:00 to 8:00 at 48 kHz, noted below
 
 **Acceptance Criteria:**
@@ -81,9 +81,39 @@ context:
 
 ## Implementation Notes
 
+- **Tests (25680b8, fresh-context QA agent, tests only):** `evidence_strength` is held to the `starter-recipes.md` note, and the `listening-modes.md` cell must end with it, since that cell also lists the studies. The gamma AM depth is read from the 250 Hz carrier's 40 Hz side lines (row `spectrum-level`), because 50 ms burst edges are too wide-band for the envelope tool. Block-size determinism of every starter is in `tests/cpp/test_determinism.cpp`.
+- **Recipe:** stored gain -36.37 dB, as in the trial; loop times and master ramps logged in design log 2026-12-23 (ttt).
+- **`tools/golden_check.py`:** signed and pending entries share the row lookup and the tolerance comparison. WAVs are hashed in 1 MiB chunks and deleted one by one.
+
 ## Spec Change Log
 
 ## Review Triage Log
+
+Review 1, 2026-12-23: blind, edge case, and verification gap reviewers; 24 notes, 21 distinct.
+
+| Finding | Verdict | Evidence and outcome |
+| --- | --- | --- |
+| Full windows-x64 estimate over 85 percent | medium | 39.9 + 3.8 = 43.7 of 50. Patched: 55 min, logged |
+| Pending entry can list another recipe (two reviewers) | medium | `entry_problems` returned before the file check. Patched with a test |
+| Recipe file with no manifest entry | low | `test_starters.py` catches it in every pytest job. Signal spec reworded to say so |
+| Bad reference hash blames healthy platforms (two reviewers) | low | Confirmed in `compare_pending`. Patched with a test |
+| Unreadable sprint status untested | low | Test added |
+| Tolerance compare of 45 min files may be too slow | maybe-false | Medium if true; no tolerance entry exists. Deferred, in the ledger |
+| `golden_check.py` docstring lacks the new verdict | low | Patched |
+| "equal renders" printed after a tolerance pass | low | Now "renders agree" |
+| `wav.unlink()` failure loses the manifest (two reviewers) | low | Not shown to happen and it fails loudly; the fix adds a guard. Rejected |
+| No window at the fade start, nor at two seams | low | 2400 s window added; the later seams are covered by the full-length scan, and seams change no sample |
+| Starter step skipped when the sweep fails | low | The job is red either way and a rerun shows both. Rejected |
+| `ci-setup.md` rows contradict | low | Patched |
+| Status labels differ for the loop | low | Now engineering default in both |
+| Records behind the work | low | Updated with the commits, as for each story |
+| CI could drop `--golden-dir golden` unnoticed | medium | Pre-verified gap. Tests added |
+| Pending render without a determinism key passes | medium | Signed entries fail it and the signal spec says pending ones do too. Patched with a test |
+| WAV size in a test docstring | low | Fixed |
+| Entry name differs from the file only in case | low | `test_starters.py` and the manifest test pin the lowercase names. Rejected |
+| Two entries with one file stem | low | Fails loudly at `mkdir`; no such pair exists. Rejected |
+| `np.max` of an empty array in a test helper | low | Fixed |
+| `evidence_strength` is not the whole listening-modes cell | false | The cell also lists studies; the strength text is equal, as Implementation Notes say |
 
 ## Design Notes
 

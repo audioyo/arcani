@@ -50,6 +50,16 @@
       "x-arcani-tag": "hash-excluded",
       "type": "string"
     },
+    "when_to_use": {
+      "description": "When to play the session, in plain words (docs/listening-modes.md). Describes use, never an outcome. Every starter carries it.",
+      "x-arcani-tag": "hash-excluded",
+      "type": "string"
+    },
+    "evidence_strength": {
+      "description": "How strong the evidence behind the sound is, in plain words (docs/listening-modes.md). Every starter carries it.",
+      "x-arcani-tag": "hash-excluded",
+      "type": "string"
+    },
     "length_s": {
       "description": "Session length in seconds.",
       "x-arcani-tag": "loudness-relevant",

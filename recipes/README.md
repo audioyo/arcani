@@ -1,6 +1,6 @@
 # recipes
 
-Session recipes. One JSON recipe fully defines a session. The four v0.1 starter recipes arrive in a later story; for now this folder holds the schema and the shared test fixtures.
+Session recipes. One JSON recipe fully defines a session. This folder holds the v0.1 starter recipes, the schema, and the shared test fixtures. `focus.json` is the first starter (Story 6.3); Learn, Relax, and Sleep follow in Stories 6.4 to 6.6.
 
 ## Schema
 
@@ -52,6 +52,8 @@ A beat rate cycle (docs/signal-spec.md, Rate curve) is checked at its worst case
 | `author` | string | yes | hash-excluded |
 | `date` | string, `YYYY-MM-DD` | yes | hash-excluded |
 | `rationale` | string | yes | hash-excluded |
+| `when_to_use` | string: when to play the session (`docs/listening-modes.md`; Story 6.3) | no; every starter has it | hash-excluded |
+| `evidence_strength` | string: how strong the evidence behind the sound is (`docs/listening-modes.md`; Story 6.3) | no; every starter has it | hash-excluded |
 | `length_s` | number, seconds | yes | loudness-relevant |
 | `loudness_target_lufs` | number, LUFS | yes | loudness-relevant |
 | `loudness_gain_db` | number, dB | no | hash-excluded |

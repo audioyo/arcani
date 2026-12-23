@@ -18,6 +18,9 @@ constexpr Field kFields[] = {
     {"/author", String, HashExcluded, true, "", 1.0},
     {"/date", String, HashExcluded, true, "", 1.0},
     {"/rationale", String, HashExcluded, true, "", 1.0},
+    // Story 6.3: the describe-the-sound texts, which every starter carries.
+    {"/when_to_use", String, HashExcluded, false, "", 1.0},
+    {"/evidence_strength", String, HashExcluded, false, "", 1.0},
     {"/length_s", Number, LoudnessRelevant, true, "session-length", 3600.0},  // 8 h = 28800 s
     {"/loudness_target_lufs", Number, LoudnessRelevant, true, "loudness-tones", 1.0},
     // Written by arcani-render --store-gain, not authored; Story 4.2: held to
