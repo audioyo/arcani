@@ -736,14 +736,16 @@ var EPICS = [
       [" ","Passes the validator in final mode, including spacing between burst lines and the 450 Hz theta reference"],
       [" ","Describe-the-sound fields added to the schema, tagged hash-excluded"],
       [" ","Passes every assertion at 44.1 and 48 kHz; hashes match on all platforms; matches the reference"],
-      [" ","Rationale cites the design log; note matches listening-modes.md; listed as awaiting sign-off"]
+      [" ","Rationale cites the design log; note matches listening-modes.md; listed as awaiting sign-off"],
+      [" ","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
   { id:"6.4", title:"Learn starter", status:"backlog",
     plain:"recipes/learn.json: 450 Hz theta reference at 5.5 Hz, 250 Hz gamma PAC at 40 Hz smooth swell, looping to 20 min with a 2 min fade to silence, -36 LUFS-I.",
     steps:S7(), acs:[
       [" ","Passes the validator in final mode"],
       [" ","Passes every assertion at both rates; hashes match; matches the reference"],
-      [" ","Rationale and note checked; listed as awaiting sign-off"]
+      [" ","Rationale and note checked; listed as awaiting sign-off"],
+      [" ","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
   { id:"6.5", title:"Relax starter", status:"backlog",
     plain:"recipes/relax.json: 450 Hz theta reference at 6 Hz ramping in over 10 min, 250 Hz gamma PAC at 40 Hz swell at 25 percent ramping in over 2 min, 30 min with a 5 min fade to silence, -36 LUFS-I.",
@@ -751,7 +753,8 @@ var EPICS = [
       [" ","Passes the validator in final mode"],
       [" ","Passes every assertion at both rates; hashes match; matches the reference"],
       [" ","Coupling within 2 ms during the level ramps, measured before layer gain"],
-      [" ","Rationale and note checked; listed as awaiting sign-off"]
+      [" ","Rationale and note checked; listed as awaiting sign-off"],
+      [" ","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
   { id:"6.6", title:"Sleep starter", status:"backlog",
     plain:"recipes/sleep.json: 450 Hz theta reference at 2 Hz, binaural at 100 Hz with beat cycling 0 to 3 Hz every 60 s, 45 min with a 5 min fade to silence, -36 LUFS-I.",
@@ -759,7 +762,8 @@ var EPICS = [
       [" ","Passes the validator, including spacing between the binaural pair and the theta reference"],
       [" ","Passes every assertion at both rates; hashes match; matches the reference"],
       [" ","Isolation passes across the whole beat cycle; final sample exactly zero; no longer than 45 min"],
-      [" ","Rationale and note checked; listed as awaiting sign-off"]
+      [" ","Rationale and note checked; listed as awaiting sign-off"],
+      [" ","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
   { id:"6.7", title:"Provisional sign-off session and v0.1 gate report", status:"backlog",
     plain:"Audio listens to every starter render against the checklist, signs the approved ones, and one report says whether v0.1 is done.",

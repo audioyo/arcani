@@ -92,6 +92,16 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 ## Entries
 
+### 2026-12-23 (sss): A quick earbud listen as each starter lands (S6.3 to S6.6)
+
+- **What changes:** before each of Stories 6.3 to 6.6 closes, Audio plays 3 minutes of the starter's 48 kHz render on earbuds, at full level: Focus and Learn 5:00 to 8:00, Relax 10:00 to 13:00, Sleep 0:00 to 3:00. The note goes in the story's spec.
+- **Why:** the Story 3.3 preview was heard on headphones only, so a carrier that is weak on earbuds would first show at the Story 6.7 session.
+- **Not a sign-off:** no record, no result file, and no change to the coverage of entry (v) or the devices of entry (qqq).
+- **Unchanged:** no engine formula, sample, hash pin, tool behavior, or threshold.
+- **Source:** none; a listening procedure, not a signal value.
+- **Decided by:** Audio, 2026-12-22 (the listen); engineering default (the 3 minute ranges).
+- **Status:** engineering default.
+
 ### 2026-12-22 (rrr): Starter defaults reviewed (rule 4): what locks, new end fades for Relax and Learn, softer evidence labels
 
 - **Review:** a fresh-context reviewer checked every unlocked default the four starters use: `_bmad-output/implementation-artifacts/review-starter-defaults-2026-12-22.md`. Nothing blocks Story 6.3.
