@@ -16,7 +16,24 @@ Contract:
   line holding the entry's kind, its source (when not empty), its seconds,
   and its frames at 44100 and 48000 Hz as decimal integers. A ramp line of a
   layer names the layer by carrier, modulation type, and rate read from the
-  recipe (CLAUDE.md rule 5).
+  recipe (CLAUDE.md rule 5). The table has a header row; its `Seconds` column
+  holds the entry's seconds and its `Spot check (s)` column holds
+  `<window_start_s> to <window_end_s>`, the same numbers as --json.
+- Before the transitions (the line starting `Transitions`), a line `Layers:`
+  heads a table with exactly one row per layer the recipe has, whether or not
+  the layer has a gain ramp: the layer (theta reference, gamma PAC, binaural)
+  in the first cell, its name in the second, every value from the recipe:
+    theta reference  `<carrier_hz> Hz`, AM, `<rate_hz> Hz`, the envelope
+                     shape, `<am_depth_percent> percent`
+    gamma PAC        the same with the coupling in place of the shape:
+                     `uncoupled`; or `smooth swell` with
+                     `phase <coupling_phase_deg> degrees`; or
+                     `<burst-width> ms bursts` (range row `burst-width`)
+                     with the same phase text
+    binaural         `<carrier_left_hz> Hz`, no modulation, beat rate
+                     `<beat_rate_hz> Hz`
+  A rate that follows a cycle also has `<rate - swing> to <rate + swing> Hz`
+  and `every <period_s> s`; a fixed rate does not mention a cycle.
 - `--json`: one JSON object on stdout with at least `recipe` (RECIPE as
   given), `length_s`, `window_s` (the row value), and `entries`, a list of
   objects with exactly the keys `kind`, `source`, `seconds`, `frame_44100`,
@@ -41,8 +58,11 @@ Contract:
   min(length_s, seconds + W), W the row value.
 - Exit codes: 0 listed; 1 a recipe the tool cannot read (missing file, not
   JSON, not an object, a needed field missing or not a number, a loop body
-  not above 0, a gain member not of its shape), with one stderr line
-  starting `transition_list: ` and nothing on stdout; 2 a usage error.
+  not above 0, a gain member not of its shape) or whose list would be wrong
+  (a ramp start below 0 s, a loop opening or body that is not a multiple of
+  0.25 s, a ramp ending after length_s, a length_s that gives different seam
+  counts at 44100 and 48000 Hz), with one stderr line starting
+  `transition_list: ` and nothing on stdout; 2 a usage error.
 
 Independent truth: the fixture's list is written here by hand from the
 spec's expected list; its seam frames are checked against arcani-render's
@@ -57,7 +77,9 @@ verdict are unchanged.
 
 Must-fails, doctored here: the tool's own list with a seam dropped, a seam
 one frame late, two tied entries swapped, and a window not clipped, and a
-report with a seam one frame late, each caught.
+report with a seam one frame late, each caught. Each recipe rejected because
+its list would be wrong has a twin that differs only in the bad value and is
+listed, so no other defect can explain the rejection.
 
 The render tests skip only when cmake is not on PATH, or when Windows
 application control blocks a binary.
@@ -69,6 +91,7 @@ import json
 import re
 import subprocess
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -88,6 +111,9 @@ SCHEDULES = ("theta_reference", "gamma_pac", "binaural", "master")
 GAIN_FIXTURES = ("gain-ramp-in-loop.json", "gain-layer-ramp-10min.json", "gain-master-fade.json",
                  "gain-end-fade-loop.json")
 LOOP_FIXTURES = ("loop-swell-theta-cycle.json", "loop-bursts-theta-cycle.json", "loop-focus-no-cycle.json")
+
+LAYER_LABELS = {"theta_reference": "theta reference", "gamma_pac": "gamma PAC", "binaural": "binaural"}
+SHAPES = {"sine": "sine", "sawtooth": "sawtooth", "reverse_saw": "reverse saw", "smoothed_on_off": "smoothed on off"}
 
 THETA = "/theta_reference/gain/ramps/0"
 GAMMA = "/gamma_pac/gain/ramps/0"
@@ -200,6 +226,52 @@ def hz(x):
     return re.compile(r"(?<![\d.])" + re.escape(number_text(x)) + r"\s*Hz")
 
 
+def readable_lines(recipe):
+    r = tool([recipe])
+    assert r.returncode == 0, f"exit {r.returncode}: {r.stderr}"
+    return r.stdout.splitlines()
+
+
+def transitions_at(lines):
+    at = [i for i, line in enumerate(lines) if line.startswith("Transitions")]
+    assert len(at) == 1, f"{len(at)} lines start with Transitions"
+    return at[0]
+
+
+def table_cells(lines):
+    """(header, rows) of the one table in lines, each a list of cell texts."""
+    cells = [[c.strip() for c in line.strip()[1:-1].split("|")] for line in lines if line.startswith("|")]
+    assert len(cells) >= 2 and all(re.fullmatch(r"-+", c) for c in cells[1]), f"no table: {lines}"
+    assert all(len(row) == len(cells[0]) for row in cells), cells
+    return cells[0], cells[2:]
+
+
+def layer_rows(recipe):
+    """[(first cell, second cell)] of the Layers table, between its heading and the transitions."""
+    lines = readable_lines(recipe)
+    assert lines.count("Layers:") == 1, lines
+    start, end = lines.index("Layers:"), transitions_at(lines)
+    assert start < end, "the Layers table is not before the transitions"
+    return [tuple(row[:2]) for row in table_cells(lines[start + 1:end])[1]]
+
+
+def layer_text(recipe, layer):
+    """The name of one layer in the Layers table."""
+    found = [text for label, text in layer_rows(recipe) if label == LAYER_LABELS[layer]]
+    assert len(found) == 1, (layer, found)
+    return found[0]
+
+
+def amount(x, unit):
+    """A regex for `<x> <unit>` as a whole number and a whole unit."""
+    return re.compile(r"(?<![\d.])" + re.escape(number_text(x)) + rf"\s*{unit}\b")
+
+
+def exact(x):
+    """A recipe number as the decimal it is written as, so a sum has no binary64 noise."""
+    return Fraction(str(x))
+
+
 def write_recipe(tmp_path, recipe, name="r.json"):
     path = tmp_path / name
     path.write_text(json.dumps(recipe), encoding="utf-8")
@@ -304,6 +376,109 @@ def test_fixture_readable_table_matches_the_json():
                 break
         assert found is not None, f"no table line after line {pos} for {e}"
         pos = found
+
+
+@pytest.mark.parametrize("recipe", [FIXTURE, valid("gain-master-fade.json"), valid("loop-focus-no-cycle.json")],
+                         ids=lambda p: p.stem)
+def test_readable_seconds_and_spot_checks_equal_the_json(recipe):
+    """By column, so a frame or a layer name cannot stand in for a time. The
+    three recipes give whole, 0.01 s, and 0.25 s times."""
+    doc = listed(recipe)
+    lines = readable_lines(recipe)
+    header, rows = table_cells(lines[transitions_at(lines) + 1:])
+    seconds, spot = header.index("Seconds"), header.index("Spot check (s)")
+    assert not window_problems(doc), window_problems(doc)
+    assert len(rows) == len(doc["entries"])
+    for row, e in zip(rows, doc["entries"]):
+        assert float(row[seconds]) == e["seconds"], (row, e)
+        ends = row[spot].split(" to ")
+        assert len(ends) == 2, row
+        assert [float(x) for x in ends] == [e["window_start_s"], e["window_end_s"]], (row, e)
+
+
+# ------------------------------------------------------------ the Layers table
+
+
+@pytest.mark.parametrize("recipe", [FIXTURE, valid("gain-master-fade.json"), valid("drift-8h-all-layers.json"),
+                                    valid("binaural-only.json")], ids=lambda p: p.stem)
+def test_layers_table_has_one_row_per_layer(recipe):
+    """gain-master-fade.json: a theta reference with no gain ramp and a binaural
+    layer. drift-8h-all-layers.json: all three layers, none with a ramp."""
+    data = load(recipe)
+    present = [layer for layer in LAYER_LABELS if layer in data]
+    assert present, "the case has no layer"
+    labels = [label for label, _ in layer_rows(recipe)]
+    assert sorted(labels) == sorted(LAYER_LABELS[layer] for layer in present), labels
+    for layer in present:
+        text = layer_text(recipe, layer)
+        if layer == "binaural":
+            assert hz(data[layer]["carrier_left_hz"]).search(text), text
+            assert "no modulation" in text and "AM" not in text, text
+            assert re.search(r"beat rate " + hz(data[layer]["beat_rate_hz"]).pattern, text), text
+        else:
+            assert re.search(hz(data[layer]["carrier_hz"]).pattern + " carrier", text), text
+            assert re.search(r"\bAM at " + hz(data[layer]["rate_hz"]).pattern, text), text
+
+
+@pytest.mark.parametrize("name", ["swell-sine-0deg-100pct.json", "swell-sawtooth-90deg-25pct.json",
+                                  "swell-smoothed-on-off-180deg-100pct.json", "swell-reverse-saw-270deg-25pct.json",
+                                  "bursts-40hz.json", "gamma-uncoupled-40hz-25pct.json", "theta-gamma-uncoupled.json"])
+def test_layer_name_states_the_coupling(name):
+    gamma = load(valid(name))["gamma_pac"]
+    text = layer_text(valid(name), "gamma_pac")
+    width = table_row("burst-width")
+    assert width.unit == "ms" and width.min == width.max, width
+    wanted = {"smooth_swell": re.compile(r"\bsmooth swell\b"), "uncoupled": re.compile(r"\buncoupled\b"),
+              "bursts": re.compile(amount(width.max, "ms").pattern + r" bursts\b")}
+    said = [coupling for coupling, pattern in wanted.items() if pattern.search(text)]
+    assert said == [gamma["coupling"]], text
+    if gamma["coupling"] == "uncoupled":
+        assert "phase" not in text, text
+    else:
+        assert re.search(r"\bphase " + amount(gamma["coupling_phase_deg"], "degrees").pattern, text), text
+
+
+@pytest.mark.parametrize("name", ["theta-sine-6hz.json", "theta-sawtooth-6hz.json", "theta-reverse-saw-6hz.json",
+                                  "theta-smoothed-on-off-6hz.json"])
+def test_layer_name_states_the_theta_envelope_shape(name):
+    shape = load(valid(name))["theta_reference"]["shape"]
+    text = layer_text(valid(name), "theta_reference").replace("-", " ")
+    said = [s for s, words in SHAPES.items() if re.search(rf"\b{words}\b", text)]
+    assert said == [shape], text
+
+
+@pytest.mark.parametrize("name", ["swell-sawtooth-90deg-25pct.json", "swell-theta-depth-0.json",
+                                  "swell-gamma-depth-0-no-theta.json"])
+def test_layer_name_states_the_am_depth(name):
+    """Depths of 75 and 25, 0 and 100, and 0 percent, theta reference and gamma PAC."""
+    recipe = load(valid(name))
+    for layer in ("theta_reference", "gamma_pac"):
+        if layer in recipe:
+            text = layer_text(valid(name), layer)
+            assert re.findall(r"([\d.]+)\s*percent", text) == [number_text(recipe[layer]["am_depth_percent"])], text
+
+
+@pytest.mark.parametrize("name, layer", [("theta-cycle-sine.json", "theta_reference"),
+                                         ("swell-theta-cycle.json", "theta_reference"),
+                                         ("gamma-cycle-uncoupled.json", "gamma_pac"),
+                                         ("binaural-cycle-sleep.json", "binaural"),
+                                         ("theta-cycle-above-6.json", "theta_reference")])
+def test_layer_name_states_the_rate_cycle(name, layer):
+    """Low end, high end, and period. theta-cycle-above-6.json is out of the
+    safe range (a render rejects it) and gives ends that are not whole."""
+    data = load(valid(name))[layer]
+    rate, cycle = ((data["beat_rate_hz"], data["beat_rate_cycle"]) if layer == "binaural"
+                   else (data["rate_hz"], data["rate_cycle"]))
+    low, high = (number_text(exact(rate) + sign * exact(cycle["swing_hz"])) for sign in (-1, 1))
+    text = layer_text(valid(name), layer)
+    assert re.findall(r"([\d.]+) to ([\d.]+)\s*Hz", text) == [(low, high)], text
+    assert re.search(r"\bevery " + amount(cycle["period_s"], "s").pattern, text), text
+
+
+@pytest.mark.parametrize("name", ["theta-gamma-uncoupled.json", "binaural-only.json"])
+def test_layer_name_of_a_fixed_rate_has_no_cycle(name):
+    for _, text in layer_rows(valid(name)):
+        assert "cycle" not in text and " to " not in text, text
 
 
 def test_fixture_ramp_lines_name_each_layer_by_carrier_modulation_and_rate():
@@ -532,6 +707,55 @@ def test_bad_recipe_exits_1(tmp_path, case):
     path = write_recipe(tmp_path, _bad_recipes()[case])
     for args in ([path], [path, "--json"]):
         r = tool(args)
+        assert r.returncode == 1, (case, r.returncode, r.stdout, r.stderr)
+        assert r.stdout == "", case
+        lines = r.stderr.strip().splitlines()
+        assert len(lines) == 1 and lines[0].startswith("transition_list: "), (case, r.stderr)
+
+
+def _wrong_list_recipes():
+    """{case: (recipe to reject, twin to list)}: the twin differs only in the bad value."""
+
+    def pair(set_value, bad, good):
+        out = []
+        for value in (bad, good):
+            r = load(FIXTURE)
+            r["loop"]["body_s"] = 225   # seams at 525, 750, and 975 s; the next would be at length_s, 1200 s
+            set_value(r, value)
+            out.append(r)
+        return tuple(out)
+
+    def ramp(key):
+        return lambda r, v: r["master"]["gain"]["ramps"][0].update({key: v})
+
+    return {
+        "ramp start below 0": pair(lambda r, v: r["theta_reference"]["gain"]["ramps"][0].update(start_s=v), -0.5, 0),
+        "loop body not a multiple of 0.25 s": pair(lambda r, v: r["loop"].update(body_s=v), 225.1, 225.25),
+        "loop opening not a multiple of 0.25 s": pair(lambda r, v: r["loop"].update(opening_s=v), 299.9, 299.75),
+        "ramp ends after length_s": pair(ramp("duration_s"), 300.5, 300),
+        "seam counts differ between the rates": pair(lambda r, v: r.update(length_s=v), SPLIT_LENGTH_S, 1200),
+    }
+
+
+# Just past 1200 s by 0.48 of a 44.1 kHz frame and 0.52 of a 48 kHz frame: frame
+# 1200 s, a seam only when it is before the end, is inside the render at 48 kHz only.
+SPLIT_LENGTH_S = 1200 + 0.5 / 46000
+
+
+def test_split_length_case_splits_the_seam_count():
+    assert s2s(SPLIT_LENGTH_S, 44100) == 1200 * 44100
+    assert s2s(SPLIT_LENGTH_S, 48000) == 1200 * 48000 + 1
+
+
+@pytest.mark.parametrize("case", sorted(_wrong_list_recipes()))
+def test_recipe_with_a_wrong_list_exits_1(tmp_path, case):
+    bad, good = _wrong_list_recipes()[case]
+    twin = write_recipe(tmp_path, good, "good.json")
+    path = write_recipe(tmp_path, bad, "bad.json")
+    for flags in ([], ["--json"]):
+        r = tool([twin, *flags])
+        assert r.returncode == 0, (case, "the twin is not listed", r.stderr)
+        r = tool([path, *flags])
         assert r.returncode == 1, (case, r.returncode, r.stdout, r.stderr)
         assert r.stdout == "", case
         lines = r.stderr.strip().splitlines()

@@ -32,9 +32,20 @@ PATH --rate 44100|48000]` (standard library only):
 Repo layout: result files live only in `docs/listening-results/` (never
 under `golden/`); every `.md` file there other than `TEMPLATE.md` is a
 result file that passes the checker. Must-fails are doctored in temp files.
+
+Stored links: the `listening_result` of every record in `golden/records/`
+names a file that exists and is tracked by git. The golden check reads the
+link's form only and sign-off accepts an untracked file, so this is what
+fails when a linked file was never committed or was deleted later. There
+may be no record yet, so the rule is proved on doctored temp git repos: a
+tracked file passes; a missing file, an untracked file, a file deleted but
+still in the index, and a record without the link each fail.
 """
 
+import json
+import os
 import re
+import subprocess
 
 import pytest
 
@@ -127,6 +138,86 @@ def test_every_stored_result_file_passes_the_checker():
     files = [p for p in sorted(lc.RESULTS_DIR.glob("*.md")) if p.name != "TEMPLATE.md"]
     if files:
         passes(lc.check_result(*files))
+
+
+# ------------------------------------------------------------ stored record links
+
+
+def git(root, *args):
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8",
+                       timeout=60, env=env)
+    assert r.returncode == 0, (args, r.stdout, r.stderr)
+    return r.stdout
+
+
+def stored_link_problems(root):
+    """One line per golden/records/*.json under root whose listening_result is
+    absent, names no file, or names a file git does not track."""
+    records = sorted((root / "golden" / "records").glob("*.json"))
+    if not records:
+        return []
+    tracked = set(git(root, "ls-files", "-z").split("\0"))
+    p = []
+    for path in records:
+        link = json.loads(path.read_text(encoding="utf-8")).get("listening_result")
+        if not isinstance(link, str) or not link:
+            p.append(f"{path.name}: no listening_result")
+        elif not (root / link).is_file():
+            p.append(f"{path.name}: {link} does not exist")
+        elif link not in tracked:
+            p.append(f"{path.name}: {link} is not tracked by git")
+    return p
+
+
+def linked_repo(root, link=True):
+    """A temp git repo with one record at each rate, each linked to a tracked result file."""
+    git(root, "init", "-q")
+    records = root / "golden" / "records"
+    records.mkdir(parents=True)
+    for rate in lc.RATES:
+        lc.write_result(root, RECIPE, rate)
+        data = {"recipe": RECIPE, "rate": rate, "listening_result": lc.result_rel(RECIPE, rate)}
+        if not link:
+            del data["listening_result"]
+        (records / f"{STEM}-{rate}.json").write_text(json.dumps(data), encoding="utf-8")
+    git(root, "add", "-A")
+    return root
+
+
+def test_every_stored_record_links_a_tracked_result_file():
+    assert not stored_link_problems(lc.REPO_ROOT), stored_link_problems(lc.REPO_ROOT)
+
+
+def test_stored_links_to_tracked_files_pass(tmp_path):
+    assert stored_link_problems(linked_repo(tmp_path)) == []
+
+
+def test_stored_link_to_a_missing_file_fails(tmp_path):
+    root = linked_repo(tmp_path)
+    git(root, "rm", "-q", "-f", "--", lc.result_rel(RECIPE, 48000))
+    problems = stored_link_problems(root)
+    assert len(problems) == 1 and f"{STEM}-48000.json" in problems[0] and "does not exist" in problems[0], problems
+
+
+def test_stored_link_to_a_deleted_file_still_in_the_index_fails(tmp_path):
+    root = linked_repo(tmp_path)
+    (root / lc.result_rel(RECIPE, 44100)).unlink()
+    problems = stored_link_problems(root)
+    assert len(problems) == 1 and f"{STEM}-44100.json" in problems[0] and "does not exist" in problems[0], problems
+
+
+def test_stored_link_to_an_untracked_file_fails(tmp_path):
+    root = linked_repo(tmp_path)
+    git(root, "rm", "-q", "--cached", "--", lc.result_rel(RECIPE, 48000))
+    assert (root / lc.result_rel(RECIPE, 48000)).is_file()
+    problems = stored_link_problems(root)
+    assert len(problems) == 1 and f"{STEM}-48000.json" in problems[0] and "not tracked" in problems[0], problems
+
+
+def test_stored_record_without_a_link_fails(tmp_path):
+    problems = stored_link_problems(linked_repo(tmp_path, link=False))
+    assert len(problems) == len(lc.RATES) and all("no listening_result" in p for p in problems), problems
 
 
 # ------------------------------------------------------------ checker: whole files
