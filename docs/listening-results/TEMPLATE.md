@@ -9,7 +9,7 @@
 - equipment:
 - coverage:
 
-<!-- recipe: path from the repo root. rate: 44100 or 48000. date: YYYY-MM-DD. equipment: headphones and earbuds used, playback software. coverage: full, or the heard time ranges in seconds, one per transition-list entry. -->
+<!-- recipe: path from the repo root, with / separators. rate: 44100 or 48000. date: YYYY-MM-DD. equipment: headphones and earbuds used, playback software. coverage: full, or the heard time ranges in seconds, one per transition-list entry (entries at the same time share one range). -->
 
 ## Answers
 
