@@ -275,7 +275,7 @@
    ===================================================================== */
 
 var LAST_UPDATED = "2026-12-22";
-var CURRENT = "6.2";   // story id being worked on
+var CURRENT = "6.3";   // story id being worked on
 var NEXT    = "6.3";   // story id that comes next
 
 // Workflow step names, used by every story unless it lists its own "stepNames".
@@ -720,10 +720,10 @@ var EPICS = [
       ["x","Hash mismatch reports unsigned; sign-off survives a re-key when bytes match"],
       ["x","Only the sign-off tool writes goldens; pending entries fail once 6.7 is done"]
     ] },
-  { id:"6.2", title:"Listening checklist", status:"review",
+  { id:"6.2", title:"Listening checklist", status:"done",
     plain:"A listening checklist a tester with no signal background can follow.",
-    steps:[true,true,true,true,false,false,false],
-    stepNotes:["5710042: spec kernel (_bmad-output/specs/spec-6-2-listening-checklist/), 7 capabilities; Audio 2026-12-19: spot check 10 s either side of each transition entry, full 48 kHz listen on headphones, earbuds for carrier audibility and the 44.1 kHz spot check; db8c2a2: build spec spec-6-2-listening-checklist.md approved by Audio 2026-12-22, CI requires the listening_result link in every record except the self-test records","8c0f782: two fresh-context QA agents (tests only), replacing the in-session tests a8e55e4 (reverted in 40e1905); 185 pytest cases fail until the transition list tool, checklist, result template and checker, spot-check-window row, and listening_result link land; a1c5489: must-fail for a record without the link, the self-test exemption by path, and a checklist test defect fixed (fresh QA agent, tests only), 188 cases red","7cdf300: transition_list.py, check_listening_result.py, listening checklist and template, spot-check-window row (design log (ooo)), listening_result required by golden_check and golden_signoff","one review pass, three reviewers, 25 log rows, none high; bf480af missing tests (fresh QA agent), 22c0086 checklist fixes; full pytest 5165 passed, ctest 4 of 4"],
+    steps:[true,true,true,true,true,true,true],
+    stepNotes:["5710042: spec kernel (_bmad-output/specs/spec-6-2-listening-checklist/), 7 capabilities; Audio 2026-12-19: spot check 10 s either side of each transition entry, full 48 kHz listen on headphones, earbuds for carrier audibility and the 44.1 kHz spot check; db8c2a2: build spec spec-6-2-listening-checklist.md approved by Audio 2026-12-22, CI requires the listening_result link in every record except the self-test records","8c0f782: two fresh-context QA agents (tests only), replacing the in-session tests a8e55e4 (reverted in 40e1905); 185 pytest cases fail until the transition list tool, checklist, result template and checker, spot-check-window row, and listening_result link land; a1c5489: must-fail for a record without the link, the self-test exemption by path, and a checklist test defect fixed (fresh QA agent, tests only), 188 cases red","7cdf300: transition_list.py, check_listening_result.py, listening checklist and template, spot-check-window row (design log (ooo)), listening_result required by golden_check and golden_signoff","one review pass, three reviewers, 25 log rows, none high; bf480af missing tests (fresh QA agent), 22c0086 checklist fixes; full pytest 5165 passed, ctest 4 of 4","fast 51217503876 and full 51217511124 green on attempt 2: attempt 1 lost fast windows-x64 to a GitHub 504 on the Catch2 download and long-macos-arm64-1 to no free runner","PR #33 merged 2026-12-22 (6eec392)","run times in design log (ppp)"],
     acs:[
       ["x","docs/listening-checklist.md covers clicks and seams, 40 Hz gamma AM roughness, comfort, carrier audibility, loudness, ear balance, unevenness; asks about the sound only"],
       ["x","Names the setup (Reaper, RX, earbuds, headphones) and produces a result file per render"],
@@ -776,6 +776,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-22","6eec392","6.2","PR #33 merged (6eec392); fast and full green after re-running two jobs that failed on the GitHub side; run times in design log (ppp), no budget changed; Story 6.2 done; next: Story 6.3"],
   ["2026-12-22","22c0086","6.2","Implementation (7cdf300) and review fixes (bf480af tests, 22c0086 checklist): transition list tool, listening checklist, result template and checker, listening_result link required in sign-off records; full pytest 5165 passed, ctest 4 of 4; not pushed; next: PR and CI"],
   ["2026-12-22","a1c5489","6.2","Build spec approved by Audio (db8c2a2): the golden check fails a record without listening_result, only the self-test directory is exempt; tests changed first by a fresh-context QA agent (a1c5489, tests only), which also fixed a checklist test no checklist could pass; 188 pytest cases red; not pushed"],
   ["2026-12-22","8c0f782","6.2","Failing tests rewritten by two fresh-context QA agents (tests only); in-session tests a8e55e4 reverted in 40e1905; 185 pytest cases red, each traced to a missing piece; not pushed"],

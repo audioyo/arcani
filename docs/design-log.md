@@ -92,6 +92,16 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 ## Entries
 
+### 2026-12-22 (ppp): Story 6.2 PR run times; no budget changed (S6.2)
+
+- **PR run (PR #33, full run 51217511124, fast run 51217503876):** merged as 6eec392. Fast windows-x64 38.1 of 45 min (85 percent), fast linux-x64 26.9 of 35 (77 percent); full windows-x64 39.9 of 50 (80 percent), full windows-arm64 32.7 of 45 (73 percent), full macos-arm64 27.1 of 40 (68 percent); scan-full-windows-x64 13.2 of 20; long shards 2.6 to 6.6 and continuous 8.2 and 8.3 min.
+- **Re-run:** attempt 1 failed in two places on the GitHub side: fast windows-x64 got HTTP 504 downloading Catch2 at configure, and long-macos-arm64-1 never got a runner, which failed `hash-compare` and `verdict`. Only the failed jobs were re-run, and all passed.
+- **Budget:** unchanged. Fast windows-x64 (84.7 percent, from 83 in entry (nnn)) is just under the 85 percent raise rule, so Story 6.3 rechecks it before adding tests.
+- **Cost:** billed minutes stay 0.
+- **Source:** PR #33 run times; entries (nnn), (lll).
+- **Decided by:** engineering default.
+- **Status:** engineering default.
+
 ### 2026-12-22 (ooo): Listening checklist: spot check window 10 s, and every sign-off record links its result file (S6.2)
 
 - **Spot check window:** new row `spot-check-window` in `tests/tables/thresholds.tsv`, 10 s: a 44.1 kHz spot check plays from 10 s before to 10 s after each transition-list entry, clipped to the render. `tools/transition_list.py` reads the row and prints each window; `docs/listening-checklist.md` states it, and a test holds the two equal. Story 6.7's sign-off tool will check heard ranges against these windows. It is a listening procedure value, not a signal threshold, and no study sets it.
