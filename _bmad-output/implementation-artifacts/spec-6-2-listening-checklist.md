@@ -2,7 +2,7 @@
 title: 'Story 6.2: Listening checklist'
 type: 'feature'
 created: '2026-12-22'
-status: 'in-review'
+status: 'done'
 baseline_commit: 'e26cfef6999068c302ab485783eda34d799bc513'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -79,7 +79,7 @@ context:
   - `record_problems` requires the link by default; only `compare_signed` turns that off, when `entry.golden_dir` equals the exempt path built from the module's `REPO_ROOT`.
   - Sign-off refuses in this order: CI, draft keys and other values, stored gain, link and result file, dirty tree, render, heard WAV.
   - Imports run one way: sign-off to the result checker and `golden_check`; `golden_check` imports neither.
-- [ ] `docs/timeline-guidebook.html`, `sprint-status.yaml` -- steps, criteria, status and `UPDATE_LOG` after each section commit -- CLAUDE.md Workflow.
+- [x] `docs/timeline-guidebook.html`, `sprint-status.yaml` -- steps, criteria, status and `UPDATE_LOG` after each section commit -- CLAUDE.md Workflow.
 
 **Acceptance Criteria:**
 - Given the full pytest suite and ctest on the dev PC, when run, then all pass, with no test changed beyond the first task and no hash pin changed.
@@ -89,10 +89,42 @@ context:
 
 - **First task done (a1c5489, fresh QA agent, tests only):** 188 cases red, 196 green over the six story test files.
 - `golden_check.py` may import only `hash_compare.py` from `tools/`: a test copies just those two files into a temp checkout. Tests also depend on the existing messages `missing: ... no record <path>` and `arcani-render exit code N`.
+- **Test gaps from review pass 1 (VG1 to VG4, BH4), a test defect under the Always rule:** a fresh-context QA agent adds the tests, tests only: the Layers table, the seconds and spot check columns, the four untested rejections, the layer name text, and stored record links that resolve.
+- **Review pass 1 closed:** tests bf480af, checklist text 22c0086. Full pytest 5165 passed, 346 skipped (344 full-tier scans, 2 NDK); ctest 4 of 4.
 
 ## Spec Change Log
 
 ## Review Triage Log
+
+Review pass 1 (2026-12-22): blind hunter (BH), edge-case hunter (EC), verification gap (VG).
+
+| # | Finding | Verdict | Evidence | Route |
+| --- | --- | --- | --- | --- |
+| BH1 | A result file is not bound to the WAV it describes | low | The record holds the SHA-256; stale notes need a re-render plus a reused file. The approved field list has no hash | patch (checklist: start a fresh file for every new listen) |
+| BH2 / EC8 | One result path for both sign-off stages | medium | `result_path` has no stage, and the record path has none either, so a full sign-off replaces both; no doc says so | patch (checklist: replaced, git keeps the earlier notes) |
+| BH3 | Sign-off accepts a file whose verdict rejects the render | medium | Reproduced: `verdict: REJECT` is whole. Free text is the approved design, but no step says to sign only on approve | patch (checklist) |
+| BH4 / VG-o1 | A link to a file never committed passes CI, and checklist step 6 overstates the protection | medium | Form-only check and untracked files allowed, both by design; no step says to commit the file | patch (checklist step; repo test that stored links resolve) |
+| BH5 | The checklist does not say how to make the WAV | medium | Sign-off needs the bytes of a `--mode final` render; the word final is absent, so a full listen can be wasted | patch (checklist) |
+| BH6 / EC7 | Draft and result file can disagree on listener, date, coverage | medium | Only recipe and rate are compared; blank files must pass, so the operator is the check | patch (checklist: use the same values) |
+| BH7 | Coverage wording conflicts for entries at the same time | medium | Coverage says they share one spot check; step 2 and the template ask one range per entry; 6.7 reads these ranges | patch (checklist, template) |
+| BH8 | Transition kinds are not explained to a plain listener | medium | `ramp_start`, `opening_end` and JSON Pointers have no key; Reaper shows minutes by default | patch (checklist key, ruler in seconds) |
+| BH9 | Layer table omits a non-sine gamma carrier wave | low | The engine rejects every non-sine carrier in v0.1 (run: "non-sine carrier not modeled"), so no render has one | reject |
+| BH10 | Binaural row names only the left carrier | low | Left carrier and beat rate define the right one; the names the recipe holds are printed | reject |
+| BH11 / EC5 | Fields inside an HTML comment count | low | Real, but needs a deliberate multi-line comment around a field; fix adds parsing | reject |
+| BH12 | A backslash recipe path gives a misleading message | low | Reproduced; likely on this PC, and a direct wording fix | patch (template and checklist say `/` separators) |
+| BH13 | Playback setup omits device rate, gain, effects | low | Any of them can cause a false yes; direct text | patch (checklist) |
+| BH14 | Compound questions make a bare yes ambiguous | low | Loudness and Clicks and seams each ask several things; notes stay optional (approved) | patch (checklist: say which in the note) |
+| BH15 | Entry (ooo) and the coverage row differ in status | false | The row's status belongs to entry (v), which (ooo) amends without locking | reject |
+| BH16 | Guidebook lags commit 7cdf300 | false | Open task of this spec, done with the records commit | reject |
+| EC1 | Opening plus body past the session is listed | low | `arcani-render` rejects that recipe with a named rule, so no render exists to check; fix adds a guard | reject |
+| EC2 | A ramp end can round one frame past the ending | low | The engine rejects it (rule 10); no render exists; fix adds a guard | reject |
+| EC3 | A huge length_s hangs the tool | low | Needs a mistyped recipe the engine rejects; fix adds a limit | reject |
+| EC4 | Non-cp1252 text crashes the table on Windows | low | Loud, and no recipe path or name has such text | reject |
+| EC6 | A `- rate:` bullet under proposed changes fails the file | low | Loud and names the field; fix adds section parsing | reject |
+| VG1 | The Layers table can be empty with all tests green | medium | Mutation run by the reviewer: 38 of 38 passed | patch (test) |
+| VG2 | Seconds and spot check columns are unchecked | medium | Same evidence | patch (test) |
+| VG3 | Four rejection paths have no test | medium | Same evidence | patch (test) |
+| VG4 | Coupling, envelope, depth, and cycle text is unchecked | medium | Same evidence | patch (test) |
 
 ## Verification
 
