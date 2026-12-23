@@ -1147,7 +1147,7 @@ So that the second mode is ready to hear and sign.
 
 **Acceptance Criteria:**
 
-**Given** `recipes/learn.json` with the values in `starter-recipes.md` (450 Hz theta reference carrier, sine AM at 5.5 Hz, 75 percent depth; 250 Hz gamma PAC carrier, AM at 40 Hz, smooth swell peaking at coupling phase 0 degrees, depth 100 percent; no binaural layer; 5 min ramp-in, looping body, max run time 20 min, master fade to silence over the last 5 min before it (design log 2026-11-26 (eee), decision 9); -36 LUFS-I)
+**Given** `recipes/learn.json` with the values in `starter-recipes.md` (450 Hz theta reference carrier, sine AM at 5.5 Hz, 75 percent depth; 250 Hz gamma PAC carrier, AM at 40 Hz, smooth swell peaking at coupling phase 0 degrees, depth 100 percent; no binaural layer; 5 min ramp-in, looping body, max run time 20 min, master fade to silence over the last 2 min before it (design log 2026-12-22 (rrr)); -36 LUFS-I)
 **When** it is compiled in `final` mode with its stored gain
 **Then** it passes the validator
 **And** it passes the AD-5 zero-level check from the first sample (design log 2026-11-04 (ee))
@@ -1155,7 +1155,7 @@ So that the second mode is ready to hear and sign.
 **Given** the Learn recipe
 **When** it is rendered at 44.1 and 48 kHz to the max run time
 **Then** it passes every assertion from Epics 1 to 5, its hashes match across the AD-9 matrix, and it matches the reference
-**And** the final sample is exactly zero at both rates, after the 5 min end fade
+**And** the final sample is exactly zero at both rates, after the 2 min end fade
 
 **Given** the recipe file
 **When** its rationale and describe-the-sound note are read
@@ -1170,7 +1170,7 @@ So that the third mode is ready to hear and sign.
 
 **Acceptance Criteria:**
 
-**Given** `recipes/relax.json` with the values in `starter-recipes.md` (450 Hz theta reference carrier, sine AM at 6 Hz, 75 percent depth, layer level ramping from silence to full over the first 10 min (design log 2026-10-29 (r)); 250 Hz gamma PAC carrier, AM at 40 Hz, smooth swell at coupling phase 0 degrees, depth 25 percent, layer level ramping from silence to full over the first 2 min (design log 2026-11-01 (t)); no binaural layer; 30 min, not looping; -36 LUFS-I)
+**Given** `recipes/relax.json` with the values in `starter-recipes.md` (450 Hz theta reference carrier, sine AM at 6 Hz, 75 percent depth, layer level ramping from silence to full over the first 10 min (design log 2026-10-29 (r)); 250 Hz gamma PAC carrier, AM at 40 Hz, smooth swell at coupling phase 0 degrees, depth 25 percent, layer level ramping from silence to full over the first 2 min (design log 2026-11-01 (t)); no binaural layer; 30 min with the last 5 min a master fade to silence (design log 2026-12-22 (rrr)), not looping; -36 LUFS-I)
 **When** it is compiled in `final` mode with its stored gain
 **Then** it passes the validator
 **And** it passes the AD-5 zero-level check from the first sample (design log 2026-11-04 (ee))
@@ -1179,6 +1179,7 @@ So that the third mode is ready to hear and sign.
 **When** it is rendered at 44.1 and 48 kHz
 **Then** it passes every assertion from Epics 1 to 5, its hashes match across the AD-9 matrix, and it matches the reference
 **And** coupling timing during the theta and gamma level ramps is measured on the theta and gamma taps before layer gain, and every gamma envelope peak is within 2 ms of its coupling phase from the first theta cycle
+**And** the final sample is exactly zero at both rates, after the 5 min end fade
 
 **Given** the recipe file
 **When** its rationale and describe-the-sound note are read

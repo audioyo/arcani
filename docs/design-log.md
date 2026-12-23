@@ -13,20 +13,20 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 | Parameter | Value | Status | Entry |
 | --- | --- | --- | --- |
-| Gamma AM rate, default | 40 Hz | proposed | 2026-10-27 (a) |
+| Gamma AM rate, default | 40 Hz | locked | 2026-10-27 (a); 2026-12-22 (rrr) |
 | Gamma AM rate, locked range | 30 to 60 Hz | proposed | 2026-10-27 (a) |
-| Coupling phase, definition | 0 to 360 degrees on the in-file theta reference envelope, 0 degrees at its maximum | proposed | 2026-10-27 (b) |
-| Coupling phase, default | 0 degrees (peak), with an uncoupled option | proposed | 2026-10-27 (b) |
-| Learn mode coupling phase | 0 degrees (peak), was trough | proposed | 2026-10-27 (d) |
+| Coupling phase, definition | 0 to 360 degrees on the in-file theta reference envelope, 0 degrees at its maximum | locked | 2026-10-27 (b); 2026-12-22 (rrr) |
+| Coupling phase, default | 0 degrees (peak), with an uncoupled option | locked | 2026-10-27 (b); 2026-12-22 (rrr) |
+| Learn mode coupling phase | 0 degrees (peak), was trough | locked | 2026-10-27 (d); 2026-12-22 (rrr) |
 | Theta rate, default | open (6 Hz or slower) | open | project plan, Open decisions |
 | Binaural layer in v0.1 starter recipes | off in Focus, Learn, Relax; on in Sleep (100 Hz, beat rate cycling sinusoidally over 0 to 3 Hz every 60 s) | proposed | 2026-10-27 (i), (n) |
 | Binaural carrier | open (200/206 Hz or higher), set per recipe; not listener-adjustable | open | project plan, Open decisions; 2026-10-27 (g) |
 | Binaural locked ranges | carriers below 1000 Hz; beat rate below 30 Hz (perception limit about 35 Hz) | proposed | 2026-10-21; 2026-10-27 (f) |
 | Carrier-to-rate ratio | at least 4 times the layer's own named rate (theta rate or gamma rate, highest value along a rate cycle); coupling does not change it | provisional (engineering default) | project plan, Test thresholds; 2026-11-16 (vv) |
-| Carrier spacing | at least 50 Hz per ear between components of different layers, including side frequencies, over the whole session in closed form; first time of a failure within 1 ms (`spacing-time-error`) | provisional (value is a placeholder) | project plan, Test thresholds; 2026-10-27 (e); 2026-11-16 (ww) |
+| Carrier spacing | at least 50 Hz per ear between components of different layers, including side frequencies, over the whole session in closed form; first time of a failure within 1 ms (`spacing-time-error`) | engineering default, not a critical-band value (rrr) | project plan, Test thresholds; 2026-10-27 (e); 2026-11-16 (ww) |
 | Gamma carrier range, theta carrier, levels | 200 to 500 Hz; 450 Hz; tones -36, master -16 LUFS-I | engineering defaults | 2026-10-27 (g) |
 | v0.1 provisional ranges | theta rate 1 to 6 Hz; theta carrier 100 to 500 Hz; depth 0 to 100 percent; burst 50 ms fixed | provisional | 2026-10-27 (h) |
-| Spectral component threshold (spacing rule) | within 40 dB of the layer's strongest line | provisional (placeholder) | 2026-10-27 (i) |
+| Spectral component threshold (spacing rule) | within 40 dB of the layer's strongest line | engineering default (rrr) | 2026-10-27 (i) |
 | Dropout threshold | more than 1 ms of consecutive zero samples in an output channel (more than 44 at 44.1 kHz, 48 at 48 kHz); designed silences exempt (a gain held at 0, the theta on-off off share at 100 percent depth) | provisional | 2026-10-27 (i); 2026-12-15 (kkk) |
 | Render scans | every render in both tiers: clicks over the whole render in overlapping 20 s chunks, dropouts, and NaN or infinite values in the output and every tap; fast tier the first 60.05 s of every recipe, full tier full length (job `scan-full-windows-x64`) and the 8 h fixture in the continuous long jobs | engineering default | 2026-12-15 (kkk) |
 | Determinism scope | bit-exact across PC, Android, and iOS for the whole engine (S0.2: byte-identical on all four platforms); fallback to -100 dBFS only per cited (platform, component) entry whose cause lies outside the AD-9 rules, with a rule-4 review | locked | 2026-10-27 (j); 2026-11-04 (ee), supersedes (j) on the AD-9 wording |
@@ -38,11 +38,11 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Visualizer | no more than 3 flashes per second; never pulses at theta, gamma, or beat rates; smoothing rate open | proposed | 2026-10-27 (k) |
 | Tone zone time-varying rates (stem motion, effect LFOs, gates) | locked ranges required; values open | open | 2026-10-27 (k) |
 | Seed policy | recipe seed for tooling and tests; fresh seed per play in consumer app, stored on device | proposed | 2026-10-27 (l) |
-| v0.1 starter values | gamma PAC 250 Hz carrier, AM at 40 Hz; theta reference 450 Hz carrier; Learn 5.5 Hz; Relax 30 min, depth 25 percent; Sleep 45 min with 5 min fade, steady 2 Hz delta | provisional | 2026-10-27 (m), (n) |
+| v0.1 starter values | gamma PAC 250 Hz carrier, AM at 40 Hz; theta reference 450 Hz carrier; Learn 5.5 Hz; Relax 30 min with a 5 min end fade, depth 25 percent; Focus 5 min and Learn 2 min end fade; Sleep 45 min with 5 min fade, steady 2 Hz delta | provisional | 2026-10-27 (m), (n); 2026-11-26 (eee); 2026-12-22 (rrr) |
 | Looping max run time (v0.1) | Focus 45 min, Learn 20 min; loop.mode picks the row and the session ends at it | engineering default | 2026-10-27 (m), 2026-11-14 (uu) |
 | v0.1 starter loudness target | -36 LUFS-I | engineering default | 2026-10-27 (m) |
 | Reference renderer sine | ideal sine; engine approximation error at most -120 dBFS against it | engineering default | 2026-10-28 (o) |
-| Gamma bursts and swells | depth-gated: the gamma PAC carrier plays continuously, only AM depth is gated | proposed | 2026-10-28 (o), 2026-11-13 (qq) |
+| Gamma bursts and swells | depth-gated: the gamma PAC carrier plays continuously, only AM depth is gated | locked | 2026-10-28 (o), 2026-11-13 (qq); 2026-12-22 (rrr) |
 | Gamma burst edges | raised cosine, 10 ms each, inside the 50 ms full width (30 ms plateau) | engineering default | 2026-10-28 (o), 2026-11-13 (qq) |
 | Gamma PAC layer, 50 ms bursts | AM depth `d * g`, `g` the smoothed on-off segments on `p_E - C` with half width 25 ms and edge 10 ms of theta envelope phase; gamma envelope free running; off the burst the carrier is unmodulated; spectrum tool rows `spectrum-frequency` 0.05 Hz and `spectrum-level` 0.5 dB | engineering default | 2026-11-13 (qq) |
 | Non-sine binaural waveform (v0.1) | rejected with a named rule; a warning applies once the signal spec models it | proposed | 2026-10-28 (o) |
@@ -91,6 +91,24 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-22 (rrr): Starter defaults reviewed (rule 4): what locks, new end fades for Relax and Learn, softer evidence labels
+
+- **Review:** a fresh-context reviewer checked every unlocked default the four starters use: `_bmad-output/implementation-artifacts/review-starter-defaults-2026-12-22.md`. Nothing blocks Story 6.3.
+- **Locked:** the 40 Hz gamma rate default (entry (a)); the coupling phase definition and its 0 degree default (entry (b)); Learn at 0 degrees (entry (d)); depth-gated bursts and swells with a free-running gamma envelope (entry (qq)). Locked means reviewed and in force, not proven: no study compares coupling phases in sound, and the 0 degree default rests on electrical stimulation. The gamma rate range stays proposed.
+- **Free-running envelope:** at 40 Hz on 6 Hz theta, each third burst has the full 40 Hz AM and the other two 30 percent less. Restarting the AM at each burst would leave only multiples of 6 Hz and no 40 Hz line at all, so free running is the one that is AM at 40 Hz.
+- **Engineering defaults, no longer placeholders:** the 50 Hz spacing minimum and the 40 dB component floor. Every starter passes a minimum of up to 118 Hz. 50 Hz is not a critical-band value (about 73 Hz at 450 Hz by Glasberg and Moore), so a sourced minimum is due before the designer places carriers freely.
+- **Relax end fade (changed):** a master fade to silence over the last 5 min of its 30. It had no ending, so it stopped at full level. The loudness window becomes minutes 10 to 25, still the longest ramp-free stretch.
+- **Learn end fade (changed):** 2 min instead of 5 (entry (eee), decision 9), so 13 of its 20 min play at full level instead of 10. No study sets the number. Focus keeps 5 min.
+- **Evidence labels (changed):** Focus "Weak: no study tested this sound"; Relax "Weak for relaxation, none for PAC"; Learn "Low to medium for the theta rate and for the phase"; Sleep unchanged. The cited Focus and Relax studies used other stimuli (electrical, binaural, or moving sound).
+- **Kept for v0.1, for Phase 1 to test:**
+  - The gamma layer gets quieter as its AM gets deeper: `a = 1 - d * (1 - e)` never exceeds 1, so its average level is lowest at the coupling phase. At 0 degrees it partly fills in the theta reference's pulse in the summed level. Settle this law before comparing peak with trough, which would otherwise also differ in total pulse strength.
+  - A higher tone weakens the response to a 250 Hz AM tone (Ross et al., 2003), and the 450 Hz theta reference is one. Swapping the two carriers is a recipe-only change and has not been heard.
+- **Equal layer levels (logged late):** every starter layer plays at gain 1.0 outside its ramps, so the gamma PAC layer sits above the theta reference in average power by about 2.6 dB in Focus, 1.4 dB in Learn, and 2.8 dB in Relax. Engineering default.
+- **Unchanged:** no engine formula, sample, hash pin, fixture, or threshold value.
+- **Source:** the review above; `docs/research-library.md`, Coupled stimulation and carrier effects (11 rows added); entries (a), (b), (d), (m), (o), (qq), (eee).
+- **Decided by:** Audio, 2026-12-22 (end fades, labels, keeping the two Phase 1 items).
+- **Status:** locked where stated, otherwise engineering default.
 
 ### 2026-12-22 (qqq): Prep before Story 6.3: gate report evidence, pending starters compared across platforms, starter end fade carried over, listening devices
 

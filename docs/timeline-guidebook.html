@@ -731,7 +731,7 @@ var EPICS = [
       ["x","Transition list tool lists opening, seams, ramps, fades, ending (tested on a fixture)"]
     ] },
   { id:"6.3", title:"Focus starter", status:"backlog",
-    plain:"recipes/focus.json: 450 Hz theta reference at 6 Hz, 250 Hz gamma PAC at 40 Hz in 50 ms bursts, looping to 45 min, -36 LUFS-I.",
+    plain:"recipes/focus.json: 450 Hz theta reference at 6 Hz, 250 Hz gamma PAC at 40 Hz in 50 ms bursts, looping to 45 min with a 5 min fade to silence, -36 LUFS-I.",
     steps:S7(), acs:[
       [" ","Passes the validator in final mode, including spacing between burst lines and the 450 Hz theta reference"],
       [" ","Describe-the-sound fields added to the schema, tagged hash-excluded"],
@@ -739,14 +739,14 @@ var EPICS = [
       [" ","Rationale cites the design log; note matches listening-modes.md; listed as awaiting sign-off"]
     ] },
   { id:"6.4", title:"Learn starter", status:"backlog",
-    plain:"recipes/learn.json: 450 Hz theta reference at 5.5 Hz, 250 Hz gamma PAC at 40 Hz smooth swell, looping to 20 min, -36 LUFS-I.",
+    plain:"recipes/learn.json: 450 Hz theta reference at 5.5 Hz, 250 Hz gamma PAC at 40 Hz smooth swell, looping to 20 min with a 2 min fade to silence, -36 LUFS-I.",
     steps:S7(), acs:[
       [" ","Passes the validator in final mode"],
       [" ","Passes every assertion at both rates; hashes match; matches the reference"],
       [" ","Rationale and note checked; listed as awaiting sign-off"]
     ] },
   { id:"6.5", title:"Relax starter", status:"backlog",
-    plain:"recipes/relax.json: 450 Hz theta reference at 6 Hz ramping in over 10 min, 250 Hz gamma PAC at 40 Hz swell at 25 percent ramping in over 2 min, 30 min, -36 LUFS-I.",
+    plain:"recipes/relax.json: 450 Hz theta reference at 6 Hz ramping in over 10 min, 250 Hz gamma PAC at 40 Hz swell at 25 percent ramping in over 2 min, 30 min with a 5 min fade to silence, -36 LUFS-I.",
     steps:S7(), acs:[
       [" ","Passes the validator in final mode"],
       [" ","Passes every assertion at both rates; hashes match; matches the reference"],
@@ -777,6 +777,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-22","a529c38","prep","Prep before Story 6.3 on chore/pre-6-3-prep: 0db6c8b end fade carried into the starter values and criteria, 6.7 gate report reworded, pending starters to be compared across platforms (design log (qqq)), listening checklist fixed after code review 2 of 6.2, ledger cleaned; e4dbbd1 independent review of the starter defaults; a529c38 five test gaps closed; then the review outcome (design log (rrr)): 40 Hz, coupling phase, and burst defaults locked, Relax 5 min and Learn 2 min end fades, softer evidence labels; full pytest 5176 passed on a529c38; not pushed; next: Story 6.3"],
   ["2026-12-22","6eec392","6.2","PR #33 merged (6eec392); fast and full green after re-running two jobs that failed on the GitHub side; run times in design log (ppp), no budget changed; Story 6.2 done; next: Story 6.3"],
   ["2026-12-22","22c0086","6.2","Implementation (7cdf300) and review fixes (bf480af tests, 22c0086 checklist): transition list tool, listening checklist, result template and checker, listening_result link required in sign-off records; full pytest 5165 passed, ctest 4 of 4; not pushed; next: PR and CI"],
   ["2026-12-22","a1c5489","6.2","Build spec approved by Audio (db8c2a2): the golden check fails a record without listening_result, only the self-test directory is exempt; tests changed first by a fresh-context QA agent (a1c5489, tests only), which also fixed a checklist test no checklist could pass; 188 pytest cases red; not pushed"],
