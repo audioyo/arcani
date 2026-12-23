@@ -235,7 +235,9 @@ def sprint_copy(path, gate_status="backlog", drop_gate=False, extra=None):
 class Tree:
     """A golden directory and an artifact tree for compare mode.
 
-    signed: list of (name, recipe, rates); pending: list of (name, story).
+    signed: list of (name, recipe, rates); pending: list of (name, story),
+    or of (name, story, recipe, rates) for a pending entry with a recipe
+    (Story 6.3), which every platform renders and which has no record.
     sha(stem, rate) gives the record hash; every platform renders it with
     exit 0 and the record's determinism key, and a 48 kHz entry gets a
     strict LF pointer with that oid.
@@ -270,7 +272,11 @@ class Tree:
     # writing
     def entries(self):
         out = [{"name": n, "recipe": r, "rates": rates, "mode": "final"} for n, r, rates in self.signed]
-        out += [{"name": n, "status": "pending", "story": s} for n, s in self.pending]
+        for n, s, *listed in self.pending:
+            entry = {"name": n, "status": "pending", "story": s}
+            if listed:
+                entry.update(recipe=listed[0], rates=list(listed[1]), mode="final")
+            out.append(entry)
         return out
 
     def write(self):
@@ -287,7 +293,7 @@ class Tree:
 
     def renders(self):
         out = []
-        for _, recipe, rates in self.signed:
+        for recipe, rates in [e[1:] for e in self.signed] + [e[2:] for e in self.pending if len(e) > 2]:
             stem = stem_of(recipe)
             for rate in rates:
                 out.append({"recipe": recipe, "rate": rate, "exit_code": 0, "sha256": self.sha(stem, rate),
@@ -337,6 +343,25 @@ class Tree:
 
     def compare(self, *extra, env=None, **kw):
         return check(self.compare_args(*extra, **kw), env=env)
+
+
+def manifest_recipes(golden_dir):
+    """[(recipe, rate)] of every entry of a golden manifest that lists a recipe, signed or pending."""
+    return [(e["recipe"], rate) for e in read_json(Path(golden_dir) / "manifest.json")["entries"] if "recipe" in e
+            for rate in e["rates"]]
+
+
+def short_root(root, *golden_dirs):
+    """A repo root for render mode where every recipe the manifests list is
+    1 s long: a fixture is copied as it is, a starter's path holds the
+    self-test fixture, so no test renders a whole session."""
+    for golden_dir in golden_dirs:
+        for recipe, _ in manifest_recipes(golden_dir):
+            source = REPO_ROOT / (recipe if recipe.startswith("recipes/fixtures/") else SELF_RECIPE)
+            path = Path(root) / recipe
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, path)
+    return Path(root)
 
 
 def copy_artifact_for_platforms(out_dir, root, platforms=PLATFORMS):

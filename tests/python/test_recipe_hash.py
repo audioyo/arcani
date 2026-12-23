@@ -24,6 +24,11 @@ tests/cpp/test_recipe.cpp checks the engine hash against the same file.
 
 Matrix rows covered: reformatted (same hash), metadata edit (same hash),
 audio edit (different hash), integer form (7.0 hashes as 7).
+
+Story 6.3: `/when_to_use` and `/evidence_strength` are hash-excluded too; an
+edit or a removal changes neither the recipe hash nor the loudness hash
+(`loudness_hash_value`). No fixture has them, so the base recipe gets them
+here; with them it keeps its pinned hash.
 """
 
 import ast
@@ -65,7 +70,8 @@ DIFFERENT_FROM_BASE = [
 ]
 SAME_PAIRS = [("minimal-seed-7.json", "minimal-seed-7-0.json")]
 
-HASH_EXCLUDED = ["/author", "/date", "/rationale", "/loudness_gain_db", "/loudness_hash"]
+TEXT_FIELDS = {"/when_to_use": "Before a task", "/evidence_strength": "Weak"}  # Story 6.3
+HASH_EXCLUDED = ["/author", "/date", "/rationale", *TEXT_FIELDS, "/loudness_gain_db", "/loudness_hash"]
 IN_HASH = ["/schema_version", "/engine_version", "/seed", "/length_s", "/loudness_target_lufs",
            "/theta_reference/carrier_hz", "/theta_reference/rate_hz",
            "/theta_reference/am_depth_percent", "/theta_reference/shape",
@@ -151,6 +157,14 @@ def base_value():
     return json.loads(fixture(BASE).decode("utf-8"))
 
 
+def full_value():
+    """The base recipe with the Story 6.3 text fields, so it has every hash-excluded field."""
+    value = base_value()
+    for pointer, text in TEXT_FIELDS.items():
+        value = put(value, pointer, text)
+    return value
+
+
 def get(doc, pointer):
     for part in pointer[1:].split("/"):
         doc = doc[part]
@@ -195,7 +209,7 @@ def changed(value):
 
 def test_hash_is_lowercase_hex_and_follows_the_definition():
     tool = load_tool()
-    value = base_value()
+    value = full_value()
     got = tool.hash_value(value)
     assert HEX64.fullmatch(got)
     stripped = value
@@ -252,9 +266,11 @@ def test_integer_form_hashes_like_the_integer(a, b):
 @pytest.mark.parametrize("pointer", HASH_EXCLUDED)
 def test_every_hash_excluded_field_is_ignored(pointer):
     tool = load_tool()
-    value = base_value()
-    assert tool.hash_value(put(value, pointer, changed(get(value, pointer)))) == tool.hash_value(value)
-    assert tool.hash_value(drop(value, pointer)) == tool.hash_value(value)
+    value = full_value()
+    assert tool.hash_value(value) == PINNED_HASHES[BASE]
+    for edited in (put(value, pointer, changed(get(value, pointer))), drop(value, pointer)):
+        assert tool.hash_value(edited) == tool.hash_value(value)
+        assert tool.loudness_hash_value(edited) == tool.loudness_hash_value(base_value())
 
 
 @pytest.mark.parametrize("pointer", IN_HASH)
