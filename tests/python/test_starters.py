@@ -95,7 +95,8 @@ HASH_TOOL = REPO_ROOT / "tools" / "recipe_hash.py"
 # tools see a periodic signal, and is long enough for the spectrum tool to
 # part the gamma lines (more than 8 over their spacing in Hz: Focus has lines
 # 2 Hz apart, Learn 5.5 Hz apart). Learn needs an even number of seconds for
-# whole 5.5 Hz cycles; 6 s times no fewer theta cycles than Focus's 5 s.
+# whole 5.5 Hz cycles: 6 s holds 33 theta cycles (Focus's 5 s holds 30), and
+# 4 s would hold 22.
 STARTERS = {
     "focus": {
         "story": "S6.3",

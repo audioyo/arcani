@@ -595,6 +595,11 @@ def test_real_manifest_validates_and_reports_pending(tmp_path):
         fails(r)
         for rate in want["rates"]:
             assert g.line_with(r, recipe, str(rate), "android-arm64"), g.output(r)
+        # Only that starter is blamed: every other listed recipe still agrees at both rates.
+        for other in LISTED_RECIPES.values():
+            if other is not want:
+                for rate in other["rates"]:
+                    assert g.line_with(r, other["recipe"], str(rate), "renders agree"), g.output(r)
 
 
 def test_real_golden_dir_holds_no_records_or_wavs_yet():

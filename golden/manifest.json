@@ -3,7 +3,8 @@
   "entries": [
     {"name": "focus", "status": "pending", "story": "6-3-focus-starter",
      "recipe": "recipes/focus.json", "rates": [44100, 48000], "mode": "final"},
-    {"name": "learn", "status": "pending", "story": "6-4-learn-starter"},
+    {"name": "learn", "status": "pending", "story": "6-4-learn-starter",
+     "recipe": "recipes/learn.json", "rates": [44100, 48000], "mode": "final"},
     {"name": "relax", "status": "pending", "story": "6-5-relax-starter"},
     {"name": "sleep", "status": "pending", "story": "6-6-sleep-starter"}
   ]

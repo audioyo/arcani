@@ -19,7 +19,7 @@ Sources and status per value:
 - Assumed, since listening-modes.md names neither: sine theta envelope in every starter; 100 percent gamma depth in Focus and Learn (addendum illustrative value).
 - Sleep (design log (n)): Lee et al. 2024 cycled the beat rate over 0 to 3 Hz every 60 s; it never swept once from 3 Hz to 0 Hz. The 60 s cycle and range are sourced; the sinusoid shape, its start phase (set in the signal spec), and the steady 2 Hz theta reference rate are engineering defaults.
 - Focus loop: opening 300 s, body 600 s, seams at 15, 25, and 35 min; both level changes are master ramps (design log 2026-12-23 (ttt)). `recipes/focus.json` holds the built recipe.
-- Loop body length in Learn: within the signal spec's loop rules, set in Story 6.4.
+- Learn loop: opening 300 s, body 600 s, one seam at 15 min; both level changes are master ramps (design log 2026-12-24 (uuu)). `recipes/learn.json` holds the built recipe.
 
 No starter runs gamma and binaural together: a 250/256 Hz binaural pair in Relax would sit 4 Hz from gamma's 260 Hz side frequency and fail the spacing rule (design log (i)).
 

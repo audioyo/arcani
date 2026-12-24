@@ -1,6 +1,6 @@
 # recipes
 
-Session recipes. One JSON recipe fully defines a session. This folder holds the v0.1 starter recipes, the schema, and the shared test fixtures. `focus.json` is the first starter (Story 6.3); Learn, Relax, and Sleep follow in Stories 6.4 to 6.6.
+Session recipes. One JSON recipe fully defines a session. This folder holds the v0.1 starter recipes, the schema, and the shared test fixtures. `focus.json` (Story 6.3) and `learn.json` (Story 6.4) are the first two starters; Relax and Sleep follow in Stories 6.5 and 6.6.
 
 ## Schema
 
