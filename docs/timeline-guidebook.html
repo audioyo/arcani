@@ -730,14 +730,14 @@ var EPICS = [
       ["x","Names the setup (Reaper, RX, earbuds, headphones) and produces a result file per render"],
       ["x","Transition list tool lists opening, seams, ramps, fades, ending (tested on a fixture)"]
     ] },
-  { id:"6.3", title:"Focus starter", status:"review",
+  { id:"6.3", title:"Focus starter", status:"done",
     plain:"recipes/focus.json: 450 Hz theta reference at 6 Hz, 250 Hz gamma PAC at 40 Hz in 50 ms bursts, looping to 45 min with a 5 min fade to silence, -36 LUFS-I.",
-    steps:[true,true,true,true,false,false,false], acs:[
+    steps:[true,true,true,true,true,true,true], acs:[
       ["x","Passes the validator in final mode, including spacing between burst lines and the 450 Hz theta reference"],
       ["x","Describe-the-sound fields added to the schema, tagged hash-excluded"],
-      [" ","Passes every assertion at 44.1 and 48 kHz; hashes match on all platforms; matches the reference"],
+      ["x","Passes every assertion at 44.1 and 48 kHz; hashes match on all platforms; matches the reference"],
       ["x","Rationale cites the design log; note matches listening-modes.md; listed as awaiting sign-off"],
-      [" ","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
+      ["x","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
   { id:"6.4", title:"Learn starter", status:"backlog",
     plain:"recipes/learn.json: 450 Hz theta reference at 5.5 Hz, 250 Hz gamma PAC at 40 Hz smooth swell, looping to 20 min with a 2 min fade to silence, -36 LUFS-I.",
@@ -781,6 +781,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-23","7cb86c0","6.3","PR #35 merged (7cb86c0): Focus identical on all four platforms at both rates; fast and full green after macOS re-runs (no runner free on GitHub, no code failure); fast windows-x64 40.0 of 50 min, full windows-x64 38.2 of 55; 439d122 fixes a test that failed when parallel tests wrote files; earbud listen by Audio: both tones clear, no ear louder, nothing bothersome (a quick check, not a sign-off); Story 6.3 done; next: Story 6.4 (spec drafted, waits for approval)"],
   ["2026-12-23","22daca1","6.3","Focus built: recipes/focus.json (stored gain -36.37 dB), when_to_use and evidence_strength fields, pending starters rendered and compared on every platform; tests first by a fresh-context QA agent (25680b8, 22daca1, tests only); code review 1 (24 notes) triaged in the spec, fixes in; three CI budgets raised (design log (ttt)); full pytest 4752 passed before the review fixes, every test file they touch rerun after; not pushed; next: PR, CI, and the earbud listen"],
   ["2026-12-23","99b03ac","6.3","Story 6.3 started: earbud listens added to 6.3 to 6.6 (99b03ac, design log (sss)); build spec approved by Audio (spec-6-3-focus-starter.md): master ramps, 600 s body, two describe-the-sound fields, pending starters compared on four platforms; not pushed; next: failing tests by a fresh-context QA agent"],
   ["2026-12-23","86d1853","prep","PR #34 merged (86d1853): prep before Story 6.3; fast and full green on the first run on all four platforms; fast windows-x64 32.2 of 45 min; next: Story 6.3"],

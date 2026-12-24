@@ -2,7 +2,7 @@
 title: 'Story 6.3: Focus starter'
 type: 'feature'
 created: '2026-12-23'
-status: 'in-review'
+status: 'done'
 baseline_commit: '99b03ace5629e24d6c6ef49273e802c0ccf5868c'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -69,7 +69,7 @@ context:
 - [x] `tools/golden_check.py`, `golden/manifest.json`, `docs/signal-spec.md` (Golden records) -- pending renders and the matrix above
 - [x] `.github/workflows/full.yml`, `ci/wall_time_budget.json`, `docs/ci-setup.md` -- full-length starter test in the scan job; android-arm64 5 to 10 min (four starters reach about 4.5 of 5); fast windows-x64 45 to 50 (38.1 of 45 at worst, before this story)
 - [x] `docs/design-log.md`, `starter-recipes.md` -- loop times, master ramps, fields, stored gain, budgets
-- [ ] Audio: earbud listen, 5:00 to 8:00 at 48 kHz, noted below
+- [x] Audio: earbud listen, 5:00 to 8:00 at 48 kHz, noted below
 
 **Acceptance Criteria:**
 - Given `recipes/focus.json`, when compiled in final mode, then the validator passes with 118 Hz minimum spacing, and the zero-level check passes from the first sample.
@@ -84,6 +84,7 @@ context:
 - **Tests (25680b8, fresh-context QA agent, tests only):** `evidence_strength` is held to the `starter-recipes.md` note, and the `listening-modes.md` cell must end with it, since that cell also lists the studies. The gamma AM depth is read from the 250 Hz carrier's 40 Hz side lines (row `spectrum-level`), because 50 ms burst edges are too wide-band for the envelope tool. Block-size determinism of every starter is in `tests/cpp/test_determinism.cpp`.
 - **Recipe:** stored gain -36.37 dB, as in the trial; loop times and master ramps logged in design log 2026-12-23 (ttt).
 - **`tools/golden_check.py`:** signed and pending entries share the row lookup and the tolerance comparison. WAVs are hashed in 1 MiB chunks and deleted one by one.
+- **Earbud listen (Audio, reported 2026-12-23; a quick check, not a sign-off):** asked for 5:00 to 8:00 of the 48 kHz render (SHA-256 `9d3c7a95aa4c8dd9...`, the file all four CI platforms make). Both tones clear? "Clear". One ear louder? "Not really, mixed". Clicks, roughness, or anything bothersome? None. No problem to log.
 
 ## Spec Change Log
 
