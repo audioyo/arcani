@@ -1,7 +1,8 @@
 {
   "source": "Story 6.1 (docs/signal-spec.md, Golden records; design log 2026-12-15 (mmm)). The four v0.1 starters wait for Audio's provisional sign-off in Story 6.7; each starter story (6.3 to 6.6) keeps its entry pending, and the sign-off session turns each into a signed entry with its records.",
   "entries": [
-    {"name": "focus", "status": "pending", "story": "6-3-focus-starter"},
+    {"name": "focus", "status": "pending", "story": "6-3-focus-starter",
+     "recipe": "recipes/focus.json", "rates": [44100, 48000], "mode": "final"},
     {"name": "learn", "status": "pending", "story": "6-4-learn-starter"},
     {"name": "relax", "status": "pending", "story": "6-5-relax-starter"},
     {"name": "sleep", "status": "pending", "story": "6-6-sleep-starter"}

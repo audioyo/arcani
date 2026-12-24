@@ -169,3 +169,6 @@
 - source_spec: none
   summary: (defaults review 2026-12-22; owner Phase 1, before the peak, trough, and uncoupled comparison) Decide whether the gamma AM law keeps a constant average level, so that coupling phase does not also change the strength of the summed theta pulse; and try the starters with the two carriers swapped (250 Hz theta reference, 450 Hz gamma PAC).
   evidence: `review-starter-defaults-2026-12-22.md`, findings 15 to 25; design log 2026-12-22 (rrr).
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-3-focus-starter.md`
+  summary: (owner: the first story that adds an entry to `ci/hash_tolerance.json`) Measure how long `measured_dbfs_wavs` takes on a 45 min render before tolerance mode is used on a starter: it loops over about 259 million samples in plain Python, per platform and rate, inside `hash-compare` (5 min budget).
+  evidence: Code review of Story 6.3, unmeasured (severity medium, unverified; timing one full-length pair settles it). No tolerance entry exists today, so nothing reaches it.

@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "engine_version": "0.0.1",
+  "seed": 42,
+  "author": "Arcani",
+  "date": "2026-12-23",
+  "rationale": "Focus, the first v0.1 starter. All values are provisional. Theta reference: a 450 Hz sine carrier (engineering default, design log 2026-10-27 (g)), amplitude-modulated by the sine envelope at 6 Hz (2026-10-27 (m)), 75 percent AM depth (2026-10-29 (s)). Gamma PAC layer: a 250 Hz sine carrier (2026-10-27 (m)), amplitude-modulated at 40 Hz (2026-10-27 (a), locked in 2026-12-22 (rrr)), its AM depth opening to 100 percent for 50 ms bursts (2026-10-28 (o)) centered on coupling phase 0 degrees, the peak of the theta reference envelope (2026-10-27 (b)). No binaural layer. Master gain: silence to full over the first 5 min (2026-10-27 (m)), full to silence over the last 5 min (2026-11-26 (eee)). Loop: opening 5 min, body 10 min, max run time 45 min (2026-10-27 (m); 2026-12-23 (ttt)). Loudness target -36 LUFS-I (2026-10-27 (m)). The seed changes nothing in this recipe, which draws no random value (2026-10-27 (l)).",
+  "when_to_use": "Start about 10 minutes before a task and keep it running",
+  "evidence_strength": "Weak: no study tested this sound",
+  "length_s": 2700,
+  "loudness_target_lufs": -36,
+  "loudness_gain_db": -36.37,
+  "loudness_hash": "31b867ebc037a439a27e0692ce4cabd856baec6b17129d027af531e8c227117c",
+  "theta_reference": {
+    "carrier_hz": 450,
+    "rate_hz": 6,
+    "am_depth_percent": 75,
+    "shape": "sine"
+  },
+  "gamma_pac": {
+    "carrier_hz": 250,
+    "rate_hz": 40,
+    "am_depth_percent": 100,
+    "carrier_wave": "sine",
+    "coupling": "bursts",
+    "coupling_phase_deg": 0
+  },
+  "loop": {
+    "mode": "focus",
+    "opening_s": 300,
+    "body_s": 600,
+    "max_run_time_min": 45
+  },
+  "master": {
+    "gain": {
+      "initial": 0,
+      "ramps": [
+        {
+          "start_s": 0,
+          "duration_s": 300,
+          "to": 1
+        },
+        {
+          "start_s": 2400,
+          "duration_s": 300,
+          "to": 0
+        }
+      ]
+    }
+  }
+}

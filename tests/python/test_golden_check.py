@@ -21,8 +21,24 @@ root.
   `pending`, names entry and story, while the 6-7 key is not `done`),
   pending late (fail once it is `done`); a pending entry whose story key or
   the 6-7 key is absent from `development_status` fails.
+- A pending entry with a recipe (Story 6.3) is rendered on every platform
+  and has no record: compare fails, naming the recipe, rate, and platform,
+  when a platform's hash is not the windows-x64 one, and names the platform
+  and exit code when a render is missing, has no hash, or exited non-zero;
+  a tolerance pair is compared by samples instead. A render whose
+  determinism key is missing or malformed fails as `render failed`, naming
+  recipe, rate, and platform, as for a signed entry. When only the
+  windows-x64 hash is missing or malformed, only windows-x64 is blamed. When
+  all is equal it passes and still reports the entry pending. A pending late
+  failure stays. An unreadable --sprint-status fails naming the file, and
+  the pending renders are still compared in the same run.
 - Manifest: exactly the signed keys {name, recipe, rates, mode} or the
-  pending keys {name, status, story}; an unknown recipe, a rate outside
+  pending keys {name, status, story}, or the pending keys with all of
+  recipe, rates, and mode (some of them fails naming the entry). A pending
+  entry without a recipe whose file `recipes/<name>.json` exists under the
+  repo root fails naming the entry and the file, in render mode too, and so
+  does a pending entry that lists another recipe while that file exists. For
+  every entry with a recipe, an unknown recipe, a rate outside
   44100 and 48000, an empty or repeated rate, a mode other than `final`, an
   extra key, an empty name, or a name or recipe repeated in the manifest or
   in another golden directory of the run fails naming the entry. A record
@@ -53,7 +69,9 @@ root.
   directory prints nothing (exit 0), else exit 1; exit 2 on a git error.
 - The real golden/manifest.json lists exactly four pending entries, named
   for Focus, Learn, Relax, and Sleep, against 6-3-focus-starter,
-  6-4-learn-starter, 6-5-relax-starter, and 6-6-sleep-starter.
+  6-4-learn-starter, 6-5-relax-starter, and 6-6-sleep-starter. Focus lists
+  recipes/focus.json at 44100 and 48000 in mode final (Story 6.3); the other
+  three list no recipe yet.
 
 Every must-fail input is doctored in a temp copy, never in a stored file.
 No threshold is a literal: the tolerance bound is read from
@@ -230,15 +248,19 @@ def test_missing_platform_manifest_fails_naming_the_platform(tmp_path):
 # ------------------------------------------------------------ pending
 
 
+# A name with no recipes/<name>.json in the repo.
+UNBUILT = "starter-without-recipe"
+
+
 def pending_tree(tmp_path, story="6-3-focus-starter"):
-    return Tree(tmp_path, pending=(("Focus", story),))
+    return Tree(tmp_path, pending=((UNBUILT, story),))
 
 
 def test_pending_passes_while_6_7_is_not_done(tmp_path):
     t = pending_tree(tmp_path)
     r = t.compare()
     passes(r)
-    assert g.line_with(r, "pending", "Focus", "6-3-focus-starter"), g.output(r)
+    assert g.line_with(r, "pending", UNBUILT, "6-3-focus-starter"), g.output(r)
 
 
 @pytest.mark.parametrize("status", ["backlog", "in-progress", "review"])
@@ -251,21 +273,21 @@ def test_pending_late_fails_once_6_7_is_done(tmp_path):
     t = pending_tree(tmp_path)
     r = t.compare(sprint=g.sprint_copy(tmp_path / "s.yaml", "done"))
     fails(r)
-    assert g.line_with(r, "Focus", "6-3-focus-starter"), g.output(r)
+    assert g.line_with(r, UNBUILT, "6-3-focus-starter"), g.output(r)
 
 
 def test_pending_fails_when_the_6_7_key_is_absent(tmp_path):
     t = pending_tree(tmp_path)
     r = t.compare(sprint=g.sprint_copy(tmp_path / "s.yaml", drop_gate=True))
     fails(r)
-    assert g.line_with(r, "Focus"), g.output(r)
+    assert g.line_with(r, UNBUILT), g.output(r)
 
 
 def test_pending_fails_for_an_unknown_story_key(tmp_path):
     t = pending_tree(tmp_path, story="6-9-no-such-story")
     r = t.compare()
     fails(r)
-    assert g.line_with(r, "Focus", "6-9-no-such-story"), g.output(r)
+    assert g.line_with(r, UNBUILT, "6-9-no-such-story"), g.output(r)
 
 
 def test_pending_ignores_comments_in_sprint_status(tmp_path):
@@ -277,11 +299,253 @@ def test_pending_ignores_comments_in_sprint_status(tmp_path):
     passes(t.compare(sprint=s))
 
 
+# ------------------------------------------------------------ pending with a recipe (Story 6.3)
+
+
+LISTED = "listed-starter"
+
+
+def listed_tree(tmp_path, rates=(44100, 48000), signed=(), **kw):
+    """A pending entry with a recipe, rendered alike on all four platforms."""
+    return Tree(tmp_path, signed=signed, pending=((LISTED, "6-3-focus-starter", OTHER_RECIPE, rates),), **kw)
+
+
+def test_pending_with_a_recipe_passes_on_equal_hashes_and_stays_pending(tmp_path):
+    r = listed_tree(tmp_path).compare()
+    passes(r)
+    assert g.line_with(r, "pending", LISTED, "6-3-focus-starter"), g.output(r)
+    # Beside a signed entry, each keeps its own verdict.
+    r = listed_tree(tmp_path / "b", signed=((ENTRY, SELF_RECIPE, [44100, 48000]),)).compare()
+    passes(r)
+    assert g.line_with(r, "pending", LISTED) and g.line_with(r, SELF_STEM, "signed"), g.output(r)
+
+
+def test_pending_with_a_recipe_needs_no_record_when_the_audio_changes_everywhere(tmp_path):
+    t = listed_tree(tmp_path)
+    for platform in PLATFORMS:
+        t.edit_render(platform, OTHER_RECIPE, 44100, lambda x: x.update(sha256=g.fake_sha(OTHER_STEM, 44100, "new")))
+    r = t.compare()
+    passes(r)
+    assert g.line_with(r, "pending", LISTED), g.output(r)
+
+
+@pytest.mark.parametrize("rate", g.RATES)
+@pytest.mark.parametrize("platform", PLATFORMS[1:])
+def test_pending_hash_unlike_windows_x64_fails_naming_recipe_rate_and_platform(tmp_path, platform, rate):
+    t = listed_tree(tmp_path)
+    t.edit_render(platform, OTHER_RECIPE, rate, lambda x: x.update(sha256=g.fake_sha(OTHER_STEM, rate, "x")))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, OTHER_RECIPE, str(rate), platform), g.output(r)
+    others = [p for p in PLATFORMS[1:] if p != platform]
+    assert not [line for p in others for line in g.line_with(r, OTHER_RECIPE, f"on {p}")], g.output(r)
+
+
+def test_pending_reference_hash_unlike_the_others_fails(tmp_path):
+    t = listed_tree(tmp_path)
+    t.edit_render(g.REFERENCE, OTHER_RECIPE, 48000, lambda x: x.update(sha256=g.fake_sha(OTHER_STEM, 48000, "x")))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, OTHER_RECIPE, "48000"), g.output(r)
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_pending_render_missing_fails_naming_the_platform(tmp_path, platform):
+    t = listed_tree(tmp_path)
+    t.drop_render(platform, OTHER_RECIPE, 48000)
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, OTHER_RECIPE, "48000", platform), g.output(r)
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_pending_platform_manifest_missing_fails_naming_the_platform(tmp_path, platform):
+    t = listed_tree(tmp_path)
+    shutil.rmtree(t.platform_manifest(platform).parent)
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, platform), g.output(r)
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_pending_render_exit_4_fails_naming_the_platform_and_exit_code(tmp_path, platform):
+    # The hash is still equal, so only the exit code can fail it.
+    t = listed_tree(tmp_path)
+    t.edit_render(platform, OTHER_RECIPE, 44100, lambda x: x.update(exit_code=4))
+    r = t.compare()
+    fails(r)
+    hits = [line for line in g.line_with(r, OTHER_RECIPE, platform) if re.search(r"exit code 4(?!\d)", line)]
+    assert hits, g.output(r)
+
+
+def test_pending_renders_without_a_hash_fail_even_when_alike(tmp_path):
+    t = listed_tree(tmp_path)
+    for platform in PLATFORMS:
+        t.edit_render(platform, OTHER_RECIPE, 44100, lambda x: x.update(sha256=None))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, OTHER_RECIPE, "44100"), g.output(r)
+
+
+@pytest.mark.parametrize("rate", g.RATES)
+@pytest.mark.parametrize("sha", [None, "not a hash", "0" * 63], ids=["null", "text", "short"])
+def test_pending_bad_reference_hash_blames_only_windows_x64(tmp_path, sha, rate):
+    t = listed_tree(tmp_path)
+    t.edit_render(g.REFERENCE, OTHER_RECIPE, rate, lambda x: x.update(sha256=sha))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "render failed", OTHER_RECIPE, f"{rate} Hz", f"on {g.REFERENCE}"), g.output(r)
+    # The other rate is sound, so its passing line may name every platform.
+    sound = next(x for x in g.RATES if x != rate)
+    blamed = [line for p in PLATFORMS if p != g.REFERENCE for line in g.line_with(r, p) if f"{sound} Hz" not in line]
+    assert blamed == [], g.output(r)
+
+
+def without(name):
+    return lambda key: {k: v for k, v in key.items() if k != name}
+
+
+BAD_DETERMINISM_KEYS = {
+    "null": lambda key: None,
+    "empty": lambda key: {},
+    "text": lambda key: "0.0.1",
+    "no recipe_hash": without("recipe_hash"),
+    "bad recipe_hash": lambda key: {**key, "recipe_hash": "not a hash"},
+    "other rate": lambda key: {**key, "sample_rate": 22050},
+}
+
+
+@pytest.mark.parametrize("platform", [g.REFERENCE, "macos-arm64"])
+@pytest.mark.parametrize("bad", BAD_DETERMINISM_KEYS)
+def test_pending_render_without_a_sound_determinism_key_fails(tmp_path, bad, platform):
+    # The hashes are equal, so only the key can fail it.
+    t = listed_tree(tmp_path)
+    t.edit_render(platform, OTHER_RECIPE, 48000,
+                  lambda x: x.update(determinism_key=BAD_DETERMINISM_KEYS[bad](x["determinism_key"])))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "render failed", OTHER_RECIPE, "48000 Hz", f"on {platform}", "determinism key"), g.output(r)
+
+
+def test_pending_render_with_the_determinism_key_dropped_fails(tmp_path):
+    t = listed_tree(tmp_path)
+    t.edit_render("macos-arm64", OTHER_RECIPE, 48000, lambda x: x.pop("determinism_key"))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "render failed", OTHER_RECIPE, "48000 Hz", "on macos-arm64", "determinism key"), g.output(r)
+
+
+def test_pending_difference_is_reported_beside_an_unreadable_sprint_status(tmp_path):
+    t = listed_tree(tmp_path)
+    missing = tmp_path / "no-such-sprint-status.yaml"
+    r = t.compare(sprint=missing)
+    fails(r)
+    assert g.line_with(r, missing.name), g.output(r)
+    t.edit_render("macos-arm64", OTHER_RECIPE, 48000, lambda x: x.update(sha256=g.fake_sha(OTHER_STEM, 48000, "x")))
+    r = t.compare(sprint=missing)
+    fails(r)
+    assert g.line_with(r, missing.name), g.output(r)
+    assert g.line_with(r, OTHER_RECIPE, "48000 Hz", "on macos-arm64"), g.output(r)
+
+
+def test_pending_with_a_recipe_is_late_once_6_7_is_done(tmp_path):
+    t = listed_tree(tmp_path)
+    r = t.compare(sprint=g.sprint_copy(tmp_path / "s.yaml", "done"))
+    fails(r)
+    assert g.line_with(r, "pending late", LISTED), g.output(r)
+
+
+def test_a_record_or_wav_of_a_pending_entry_is_an_orphan(tmp_path):
+    t = listed_tree(tmp_path)
+    g.write_json(t.record_path(OTHER_STEM, 44100), g.record(OTHER_RECIPE, 44100, g.fake_sha(OTHER_STEM, 44100)))
+    t.write_pointer(OTHER_STEM, g.fake_sha(OTHER_STEM, 48000))
+    r = t.compare()
+    fails(r)
+    for name in (f"{OTHER_STEM}-44100.json", f"{OTHER_STEM}-48000.wav"):
+        assert g.line_with(r, "orphan", name), g.output(r)
+
+
+@pytest.mark.parametrize("keys", [("recipe",), ("rates",), ("mode",), ("recipe", "rates"), ("recipe", "mode"),
+                                  ("rates", "mode")], ids="-".join)
+def test_pending_with_only_some_of_the_render_keys_fails_naming_the_entry(tmp_path, keys):
+    t = listed_tree(tmp_path)
+
+    def keep(data):
+        entry = data["entries"][0]
+        for key in {"recipe", "rates", "mode"} - set(keys):
+            del entry[key]
+
+    t.edit_manifest(keep)
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "manifest", LISTED), g.output(r)
+
+
+@pytest.mark.parametrize("change", [{"recipe": "recipes/no-such-recipe.json"}, {"rates": [22050]}, {"rates": []},
+                                    {"rates": [48000, 48000]}, {"mode": "measure"}, {"note": "extra"},
+                                    {"status": "signed"}], ids=str)
+def test_pending_with_a_recipe_and_a_bad_value_fails_naming_the_entry(tmp_path, change):
+    t = listed_tree(tmp_path)
+    t.edit_manifest(lambda d: d["entries"][0].update(change))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "manifest", LISTED), g.output(r)
+
+
+def test_pending_recipe_repeated_by_a_signed_entry_fails(tmp_path):
+    t = listed_tree(tmp_path, signed=((ENTRY, OTHER_RECIPE, [44100, 48000]),))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, "duplicate", OTHER_RECIPE), g.output(r)
+
+
+def test_a_pending_entry_listing_another_recipe_than_its_own_file_fails_naming_both(tmp_path):
+    repo, own = tmp_path / "root", f"recipes/{UNBUILT}.json"
+    (repo / "recipes").mkdir(parents=True)
+    (repo / OTHER_RECIPE).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(g.REPO_ROOT / OTHER_RECIPE, repo / OTHER_RECIPE)
+
+    def compare(recipe):
+        t = Tree(tmp_path / g.stem_of(recipe), signed=(),
+                 pending=((UNBUILT, "6-3-focus-starter", recipe, (44100, 48000)),))
+        return t.compare(repo_root=repo)
+
+    passes(compare(OTHER_RECIPE))  # recipes/NAME.json does not exist yet
+    shutil.copyfile(g.REPO_ROOT / SELF_RECIPE, repo / own)
+    passes(compare(own))
+    r = compare(OTHER_RECIPE)
+    fails(r)
+    assert g.line_with(r, "manifest", UNBUILT, own), g.output(r)
+
+
+@pytest.mark.parametrize("mode", ["compare", "render"])
+def test_a_recipe_file_the_pending_entry_does_not_list_fails_naming_both(tmp_path, mode):
+    repo = tmp_path / "root"
+    (repo / "recipes").mkdir(parents=True)
+    t = Tree(tmp_path, signed=(), pending=((UNBUILT, "6-3-focus-starter"),))
+
+    def run():
+        if mode == "compare":
+            return t.compare(repo_root=repo)
+        # No render starts, so any path does for the renderer.
+        return g.check(["render", "--renderer", tmp_path / "no-renderer", "--platform", "windows-x64",
+                        "--out", tmp_path / "out", "--golden-dir", t.golden, "--repo-root", repo,
+                        "--tolerance", t.tolerance, "--design-log", g.DESIGN_LOG])
+
+    passes(run())
+    shutil.copyfile(g.REPO_ROOT / SELF_RECIPE, repo / "recipes" / f"{UNBUILT}.json")
+    r = run()
+    fails(r)
+    assert g.line_with(r, "manifest", UNBUILT, f"recipes/{UNBUILT}.json"), g.output(r)
+
+
 # ------------------------------------------------------------ the real manifest
 
 
 STARTERS = {"focus": "6-3-focus-starter", "learn": "6-4-learn-starter", "relax": "6-5-relax-starter",
             "sleep": "6-6-sleep-starter"}
+# The render keys of each starter whose recipe exists (Story 6.3; 6.4 to 6.6 add theirs).
+LISTED_RECIPES = {"focus": {"recipe": "recipes/focus.json", "rates": [44100, 48000], "mode": "final"}}
 
 
 def test_real_manifest_lists_the_four_starters_pending():
@@ -294,7 +558,9 @@ def test_real_manifest_lists_the_four_starters_pending():
     assert len(entries) == 4, entries
     found = {}
     for e in entries:
-        assert set(e) == {"name", "status", "story"} and e["status"] == "pending", e
+        listed = LISTED_RECIPES.get(e["name"], {})
+        assert set(e) == {"name", "status", "story"} | set(listed) and e["status"] == "pending", e
+        assert {k: e[k] for k in listed} == listed, e
         word = [w for w in STARTERS if w in e["name"].lower()]
         assert len(word) == 1, e
         found[word[0]] = e["story"]
@@ -302,14 +568,28 @@ def test_real_manifest_lists_the_four_starters_pending():
 
 
 def test_real_manifest_validates_and_reports_pending(tmp_path):
+    # Against the real repo root, so the manifest's recipes are the real files.
     root = tmp_path / "artifacts"
+    listed = g.manifest_recipes(g.GOLDEN)
+    rows = [{"recipe": recipe, "rate": rate, "exit_code": 0, "sha256": g.fake_sha(g.stem_of(recipe), rate),
+             "determinism_key": g.det_key(g.stem_of(recipe), rate)} for recipe, rate in listed]
     for p in PLATFORMS:
-        g.write_json(root / f"golden-{p}" / "manifest.json", {"platform": p, "renders": []})
-    r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--sprint-status",
-                 g.sprint_copy(tmp_path / "s.yaml"), "--design-log", g.DESIGN_LOG])
+        g.write_json(root / f"golden-{p}" / "manifest.json", {"platform": p, "renders": rows})
+
+    def compare():
+        return g.check(["compare", root, "--golden-dir", g.GOLDEN, "--sprint-status",
+                        g.sprint_copy(tmp_path / "s.yaml"), "--design-log", g.DESIGN_LOG])
+
+    r = compare()
     passes(r)
     for e in g.read_json(g.GOLDEN / "manifest.json")["entries"]:
         assert g.line_with(r, "pending", e["name"], e["story"]), g.output(r)
+    # Focus is compared, not only listed: without its renders on one platform it fails.
+    assert ("recipes/focus.json", 48000) in listed, listed
+    g.write_json(root / "golden-android-arm64" / "manifest.json", {"platform": "android-arm64", "renders": []})
+    r = compare()
+    fails(r)
+    assert g.line_with(r, "recipes/focus.json", "48000", "android-arm64"), g.output(r)
 
 
 def test_real_golden_dir_holds_no_records_or_wavs_yet():
@@ -358,10 +638,10 @@ def test_manifest_extra_key_fails(tmp_path):
 
 def test_manifest_pending_extra_key_fails(tmp_path):
     t = pending_tree(tmp_path)
-    t.edit_manifest(lambda d: d["entries"][1].update(recipe=SELF_RECIPE))
+    t.edit_manifest(lambda d: d["entries"][1].update(note="extra"))
     r = t.compare()
     fails(r)
-    assert g.line_with(r, "Focus"), g.output(r)
+    assert g.line_with(r, UNBUILT), g.output(r)
 
 
 def test_manifest_empty_name_fails(tmp_path):
@@ -755,7 +1035,7 @@ def test_malformed_pointer_fails_strict_naming_the_file(tmp_path, case):
 # ------------------------------------------------------------ tolerance mode
 
 
-def tolerance_tree(tmp_path, k, listed=True, frames=64, arm_bits=24, arm_frames=None):
+def tolerance_tree(tmp_path, k, listed=True, frames=64, arm_bits=24, arm_frames=None, pending=False):
     """An entry at 44100 Hz; windows-arm64's WAV differs from windows-x64's
     by -k LSB in one sample (so its hash differs from the record)."""
     a = g.base_samples(frames)
@@ -764,7 +1044,11 @@ def tolerance_tree(tmp_path, k, listed=True, frames=64, arm_bits=24, arm_frames=
     wav_a = g.wav_bytes(a, rate=44100)
     wav_b = g.wav_bytes(b, rate=44100, bits=arm_bits)
     sha_a = g.sha256_bytes(wav_a)
-    t = Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [44100]),), sha=lambda stem, rate: sha_a)
+    if pending:
+        t = Tree(tmp_path, signed=(), pending=((LISTED, "6-3-focus-starter", SELF_RECIPE, [44100]),),
+                 sha=lambda stem, rate: sha_a)
+    else:
+        t = Tree(tmp_path, signed=((ENTRY, SELF_RECIPE, [44100]),), sha=lambda stem, rate: sha_a)
     (t.root / "golden-windows-x64" / f"{SELF_STEM}-44100.wav").write_bytes(wav_a)
     (t.root / "golden-windows-arm64" / f"{SELF_STEM}-44100.wav").write_bytes(wav_b)
     t.edit_render("windows-arm64", SELF_RECIPE, 44100, lambda x: x.update(sha256=g.sha256_bytes(wav_b)))
@@ -812,6 +1096,26 @@ def test_tolerance_fails_on_unequal_sample_counts(tmp_path):
 
 def test_tolerance_fails_on_a_16_bit_wav(tmp_path):
     fails(tolerance_tree(tmp_path, 0, arm_bits=16).compare())
+
+
+def test_tolerance_mode_of_a_pending_entry(tmp_path):
+    """Story 6.3: the sample comparison replaces the hash, strictly below the bound."""
+    below, above = g.lsb_steps_around_bound()
+    r = tolerance_tree(tmp_path / "below", below, pending=True).compare()
+    passes(r)
+    assert g.line_with(r, "pending", LISTED), g.output(r)
+    for name, tree in (("above", dict(k=above)), ("unlisted", dict(k=below, listed=False)),
+                       ("count", dict(k=0, arm_frames=65))):
+        r = tolerance_tree(tmp_path / name, pending=True, **tree).compare()
+        fails(r)
+        assert g.line_with(r, SELF_RECIPE, "44100", "windows-arm64"), (name, g.output(r))
+    t = tolerance_tree(tmp_path / "missing", below, pending=True)
+    (t.root / "golden-windows-arm64" / f"{SELF_STEM}-44100.wav").unlink()
+    fails(t.compare())
+    # The tolerance never hides a failed render.
+    t = tolerance_tree(tmp_path / "exit", below, pending=True)
+    t.edit_render("windows-arm64", SELF_RECIPE, 44100, lambda x: x.update(exit_code=4))
+    fails(t.compare())
 
 
 def test_tolerance_entry_without_a_real_design_log_heading_fails(tmp_path):

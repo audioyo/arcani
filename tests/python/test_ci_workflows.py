@@ -116,18 +116,26 @@ Render scans (Story 5.2), in full.yml:
 
 - Job `scan-full-windows-x64` (runs-on windows-2025) needs gate directly,
   with the usual `if:` on needs.gate.outputs.run, has no `strategy` (no
-  matrix), builds `arcani-tapdump` only (every `cmake --build` names
-  `--target arcani-tapdump`), runs no ctest, and runs
+  matrix), builds only `arcani-tapdump` and `arcani-render` (every
+  `cmake --build` names its targets, and only those; Story 6.3 adds
+  arcani-render), runs no ctest, and runs
   `uv run --locked pytest -n auto tests/python/test_render_scan.py
-  --scan-tier full`. verdict needs it (FULL_JOBS). It is in
+  --scan-tier full -k test_full_sweep`. Story 6.3: it also runs
+  `uv run --locked pytest ... tests/python/test_starters.py --scan-tier full
+  -k test_full_length` (the full-length final renders of the starters).
+  verdict needs it (FULL_JOBS). It is in
   ci/wall_time_budget.json tier full on its runner, its budget a positive
   multiple of 5 min and its timeout-minutes twice the budget.
 - `long-continuous-44k` and `long-continuous-48k` run arcani-longrun inside
   `uv run --locked python tools/scan_stream.py --recipe <8 h fixture> --rate
   R -- <arcani-longrun ...>` with `--finite-check` and `--pipe-out` added.
   The shard jobs run neither option nor tools/scan_stream.py.
+- Story 6.3 budgets: full android-arm64 10 min (four starters rendered at
+  two rates reach about 4.5 of the old 5) and fast windows-x64 50 min (38.1
+  of the old 45 at worst), each timeout twice that.
 - Must-fails, on synthetic jobs: a matrix, a missing `--scan-tier full`,
-  another test file, no gate need, a full build, a continuous job without
+  another test file, no gate need, a full build, no starter step or one
+  without its options, a continuous job without
   the scan wrapper or either option or with the wrong rate, and a shard job
   with any of them are each caught.
 
@@ -139,7 +147,8 @@ Golden records):
   `lfs` key, so no job fetches an LFS object. No workflow file mentions
   `golden_signoff` (no CI job signs off).
 - Each probe job (windows-x64, windows-arm64, macos-arm64, android-arm64)
-  runs `tools/golden_check.py render` with `--platform <job id>` and
+  runs `tools/golden_check.py render` with `--platform <job id>` and both
+  `--golden-dir golden` (the starters, Story 6.3) and
   `--golden-dir tests/data/golden-selftest`, with an `--out` that is not
   under `golden/`, and uploads artifact `golden-<job id>` with
   `retention-days: 1`.
@@ -150,12 +159,14 @@ Golden records):
   arcani-render statically on Android (`if(ANDROID)` with
   `target_link_options(arcani-render PRIVATE -static)`).
 - hash-compare downloads the artifacts with `pattern: golden-*` and runs
-  `golden_check.py compare` with `--golden-dir tests/data/golden-selftest`,
-  `golden_check.py pointers`, and `golden_check.py unchanged`.
+  `golden_check.py compare` with both `--golden-dir golden` and
+  `--golden-dir tests/data/golden-selftest`, `golden_check.py pointers`, and
+  `golden_check.py unchanged`.
 - The golden steps add no job: the job list above is unchanged.
 - Must-fails, on synthetic texts: a checkout with `lfs: true`, a workflow
   without the skip-smudge variable, a workflow that runs the sign-off tool,
-  and a render step writing under golden/ are each caught.
+  a render step writing under golden/, and a render, compare, or unchanged
+  command without either golden directory are each caught.
 
 YAML 1.1 parses the `on:` key as Python True; both spellings are handled.
 """
@@ -834,6 +845,11 @@ def joined(text):
     return re.sub(r"[\\`][ \t]*\r?\n[ \t]*", " ", text)
 
 
+# The full-tier runs of the scan job: (test file, the only tests selected). Story 6.3 adds the second.
+SCAN_RUNS = (("test_render_scan.py", "test_full_sweep"), ("test_starters.py", "test_full_length"))
+SCAN_TARGETS = {"arcani-tapdump", "arcani-render"}
+
+
 def scan_job_problems(job):
     """Problems of the full-tier scan job."""
     p = []
@@ -844,20 +860,24 @@ def scan_job_problems(job):
     if "needs.gate.outputs.run" not in str(job.get("if", "")):
         p.append(f"if {job.get('if')!r} does not read needs.gate.outputs.run")
     texts = [joined(r) for r in runs(job)]
-    pytest_runs = [t for t in texts if "pytest" in t]
-    if not any("uv run --locked pytest" in t and "tests/python/test_render_scan.py" in t
-               and re.search(r"--scan-tier[ =]full\b", t) for t in pytest_runs):
-        p.append(f"no `uv run --locked pytest tests/python/test_render_scan.py --scan-tier full`: {pytest_runs}")
-    # Only the full sweep: the other tests of the module already run in every pytest job,
-    # and the job builds only arcani-tapdump.
-    if not any(re.search(r"-k[ =]['\"]?test_full_sweep\b", t) for t in pytest_runs):
-        p.append(f"no `-k test_full_sweep` selection: {pytest_runs}")
-    builds = [t for t in texts if re.search(r"cmake\b.*--build", t) or "--workflow" in t]
-    if not builds:
-        p.append("no cmake --build")
-    for t in builds:
-        if not re.search(r"--target[ =]arcani-tapdump\b", t) or "--workflow" in t:
-            p.append(f"a build of more than arcani-tapdump: {t}")
+    pytest_runs = [line for t in texts for line in t.splitlines() if "pytest" in line]
+    # Only the full-length tests: the other tests of each module already run in every pytest job.
+    for module, selection in SCAN_RUNS:
+        found = [t for t in pytest_runs if "uv run --locked pytest" in t and f"tests/python/{module}" in t]
+        if not any(re.search(r"--scan-tier[ =]full\b", t) for t in found):
+            p.append(f"no `uv run --locked pytest tests/python/{module} --scan-tier full`: {pytest_runs}")
+        if not found or not all(re.search(rf"-k[ =]['\"]?{selection}\b", t) for t in found):
+            p.append(f"no `-k {selection}` selection for {module}: {pytest_runs}")
+    builds = [line for t in texts for line in t.splitlines()
+              if re.search(r"cmake\b.*--build", line) or "--workflow" in line]
+    built = set()
+    for line in builds:
+        targets = {x for m in re.finditer(r"--target[ =]+((?:(?!-)\S+[ \t]*)+)", line) for x in m.group(1).split()}
+        if not targets or not targets <= SCAN_TARGETS or "--workflow" in line:
+            p.append(f"a build of more than {sorted(SCAN_TARGETS)}: {line}")
+        built |= targets
+    if "arcani-tapdump" not in built:
+        p.append("no cmake --build of arcani-tapdump")
     if any("ctest" in t for t in texts):
         p.append("runs ctest")
     return p
@@ -920,7 +940,8 @@ def test_scan_job_has_a_budget_and_twice_timeout():
 def test_scan_job_check_catches_doctored_jobs():
     good = {"needs": "gate", "if": "needs.gate.outputs.run == 'true'", "runs-on": "windows-2025", "steps": [
         {"run": "cmake --build --preset windows-clang-cl --target arcani-tapdump"},
-        {"run": "uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full -k test_full_sweep"}]}
+        {"run": "uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full -k test_full_sweep"},
+        {"run": "uv run --locked pytest -n auto tests/python/test_starters.py --scan-tier full -k test_full_length"}]}
     assert not scan_job_problems(good)
 
     def doctored(**change):
@@ -932,16 +953,37 @@ def test_scan_job_check_catches_doctored_jobs():
     assert scan_job_problems(doctored(needs="windows-x64"))
     assert scan_job_problems(doctored(**{"if": "always()"}))
     steps = good["steps"]
-    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace(" --scan-tier full", "")}]))
-    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace("--scan-tier full",
-                                                                                         "--scan-tier fast")}]))
-    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace("test_render_scan.py",
-                                                                                         "test_loop_render.py")}]))
-    assert scan_job_problems(doctored(steps=[{"run": "cmake --build --preset windows-clang-cl"}, steps[1]]))
-    assert scan_job_problems(doctored(steps=[{"run": "cmake --workflow --preset windows-clang-cl"}, steps[1]]))
+
+    def swapped(i, old, new):
+        assert old in steps[i]["run"], (i, old)
+        return doctored(steps=[dict(s, run=s["run"].replace(old, new)) if k == i else s for k, s in enumerate(steps)])
+
+    # Each of the two pytest runs, the sweep and (Story 6.3) the starters.
+    for i, (module, selection) in enumerate(SCAN_RUNS, start=1):
+        assert scan_job_problems(swapped(i, " --scan-tier full", ""))
+        assert scan_job_problems(swapped(i, "--scan-tier full", "--scan-tier fast"))
+        assert scan_job_problems(swapped(i, module, "test_loop_render.py"))
+        assert scan_job_problems(swapped(i, f" -k {selection}", ""))
+        assert scan_job_problems(doctored(steps=steps[:i] + steps[i + 1:]))
+    assert scan_job_problems(swapped(0, " --target arcani-tapdump", ""))
+    assert scan_job_problems(swapped(0, "--build --preset windows-clang-cl --target arcani-tapdump",
+                                     "--workflow --preset windows-clang-cl"))
+    assert scan_job_problems(swapped(0, "arcani-tapdump", "arcani_tests"))
+    assert scan_job_problems(swapped(0, "arcani-tapdump", "arcani-tapdump arcani_tests"))
     assert scan_job_problems(doctored(steps=steps + [{"run": "ctest --preset windows-clang-cl"}]))
-    assert scan_job_problems(doctored(steps=[steps[1]]))
-    assert scan_job_problems(doctored(steps=[steps[0], {"run": steps[1]["run"].replace(" -k test_full_sweep", "")}]))
+    assert scan_job_problems(doctored(steps=steps[1:]))
+    # The renderer may be built beside the tap dump, in one command or two.
+    assert not scan_job_problems(swapped(0, "arcani-tapdump", "arcani-tapdump arcani-render"))
+    assert not scan_job_problems(swapped(0, "arcani-tapdump", "arcani-tapdump --target arcani-render"))
+    assert not scan_job_problems(doctored(steps=steps + [{"run": steps[0]["run"].replace("tapdump", "render")}]))
+
+
+@pytest.mark.parametrize("tier, job_id, minutes", [("full", "android-arm64", 10), ("fast", "windows-x64", 50)])
+def test_story_6_3_budgets_and_twice_timeouts(tier, job_id, minutes):
+    table = json.loads(BUDGET.read_text(encoding="utf-8"))["tiers"][tier]
+    jobs = load(f"{tier}.yml")["jobs"]
+    assert table[job_id]["budget_minutes"] == minutes, table[job_id]
+    assert not budget_problems(table, jobs, [job_id])
 
 
 @pytest.mark.parametrize("job_id", sorted(LONG_CONTINUOUS_JOBS))
@@ -1047,6 +1089,19 @@ def under_golden(value):
     return re.match(r"^(\./)?golden([/\\]|$)", value or "") is not None
 
 
+def golden_dir_problems(what, text):
+    """A golden_check.py command must name the starters' directory and the self-test one."""
+    return [f"{what} without --golden-dir {d}" for d in ("golden", SELFTEST_DIR)
+            if not re.search(rf"--golden-dir[ =]{re.escape(d)}(?![\w/-])", text)]
+
+
+def golden_compare_problems(job):
+    compare = [t for t in (joined(r) for r in runs(job)) if "tools/golden_check.py compare" in t]
+    if len(compare) != 1:
+        return [f"{len(compare)} steps run tools/golden_check.py compare"]
+    return golden_dir_problems("compare", compare[0])
+
+
 def golden_render_problems(job, job_id):
     p = []
     lines = [joined(r) for r in runs(job)]
@@ -1056,8 +1111,7 @@ def golden_render_problems(job, job_id):
     text = found[0]
     if not re.search(rf"--platform[ =]{re.escape(job_id)}(?![\w-])", text):
         p.append(f"render without --platform {job_id}")
-    if not re.search(rf"--golden-dir[ =]{re.escape(SELFTEST_DIR)}(?![\w/-])", text):
-        p.append(f"render without --golden-dir {SELFTEST_DIR}")
+    p += golden_dir_problems("render", text)
     out = golden_render_out(text)
     if out is None:
         p.append("render without --out")
@@ -1087,9 +1141,7 @@ def golden_render_problems(job, job_id):
         text = joined(unchanged[0]["run"])
         if str(unchanged[0].get("if", "")) != "always()":
             p.append("golden unchanged step does not run with if: always()")
-        for d in ("golden", SELFTEST_DIR):
-            if not re.search(rf"--golden-dir[ =]{re.escape(d)}(?![\w/-])", text):
-                p.append(f"golden unchanged step without --golden-dir {d}")
+        p += golden_dir_problems("golden unchanged step", text)
     return p
 
 
@@ -1120,9 +1172,7 @@ def test_hash_compare_runs_the_golden_check():
     downloads = [s for s in job.get("steps", []) if str(s.get("uses", "")).startswith("actions/download-artifact@")]
     assert any((s.get("with") or {}).get("pattern") == "golden-*" for s in downloads), downloads
     lines = [joined(r) for r in runs(job)]
-    compare = [t for t in lines if "golden_check.py compare" in t]
-    assert compare, lines
-    assert re.search(rf"--golden-dir[ =]{re.escape(SELFTEST_DIR)}(?![\w/-])", compare[0]), compare[0]
+    assert golden_compare_problems(job) == [], lines
     assert any("golden_check.py pointers" in t for t in lines), lines
     assert any("golden_check.py unchanged" in t for t in lines), lines
 
@@ -1147,17 +1197,25 @@ def test_golden_checks_catch_doctored_workflows():
         return {"steps": [{"run": line}, up] + ([check] if check else [])}
 
     ok = ("uv run --no-project python tools/golden_check.py render --renderer build/x --platform macos-arm64 "
-          f"--golden-dir {SELFTEST_DIR} --out golden-out")
+          f"--golden-dir golden --golden-dir {SELFTEST_DIR} --out golden-out")
     assert golden_render_problems(job(ok), "macos-arm64") == []
     assert golden_render_problems(job(ok.replace("--out golden-out", "--out golden/wav")), "macos-arm64")
     assert golden_render_problems(job(ok.replace("--out golden-out", "--out ./golden")), "macos-arm64")
     assert golden_render_problems(job(ok.replace("macos-arm64", "windows-x64")), "macos-arm64")
-    assert golden_render_problems(job(ok.replace(SELFTEST_DIR, "golden")), "macos-arm64")
+    both = f"--golden-dir golden --golden-dir {SELFTEST_DIR}"
+    compare = f"uv run --no-project python tools/golden_check.py compare golden-artifacts --strict-pointers {both}"
+    assert golden_compare_problems({"steps": [{"run": compare}]}) == []
+    assert golden_compare_problems({"steps": [{"run": "true"}]})
+    for left, missing in ((f"--golden-dir {SELFTEST_DIR}", "golden"), ("--golden-dir golden", SELFTEST_DIR)):
+        assert golden_render_problems(job(ok.replace(both, left)), "macos-arm64") == [
+            f"render without --golden-dir {missing}"]
+        assert golden_compare_problems({"steps": [{"run": compare.replace(both, left)}]}) == [
+            f"compare without --golden-dir {missing}"]
+        assert golden_render_problems(job(ok, check={**unchanged, "run": unchanged["run"].replace(both, left)}),
+                                      "macos-arm64") == [f"golden unchanged step without --golden-dir {missing}"]
     assert golden_render_problems(job(ok, {**upload, "with": {**upload["with"], "retention-days": 7}}),
                                   "macos-arm64")
     assert golden_render_problems({"steps": [{"run": ok}]}, "macos-arm64")
     assert golden_render_problems(job(ok, {k: v for k, v in upload.items() if k != "if"}), "macos-arm64")
     assert golden_render_problems(job(ok, check=None), "macos-arm64")
     assert golden_render_problems(job(ok, check={**unchanged, "if": "success()"}), "macos-arm64")
-    assert golden_render_problems(job(ok, check={**unchanged, "run": unchanged["run"].replace(
-        f" --golden-dir {SELFTEST_DIR}", "")}), "macos-arm64")

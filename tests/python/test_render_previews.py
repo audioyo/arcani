@@ -62,11 +62,21 @@ def tool(args, cwd=None, script=TOOL, timeout=300):
     return common.run(sys.executable, [script, *args], timeout=timeout, cwd=str(cwd or common.REPO_ROOT))
 
 
+# Directories git and the other tests of a parallel run write to at any moment.
+# A snapshot of the repository root leaves them out; a refused --out-dir writes
+# straight into its target, so nothing the tool could leave there is missed.
+VOLATILE_ROOT_DIRS = (".git", ".venv", ".pytest_cache", "build")
+
+
 def tree_snapshot(path):
     path = Path(path)
     if not path.exists():
         return None
-    return sorted(str(p.relative_to(path)) for p in path.rglob("*"))
+    if path.resolve() != common.REPO_ROOT.resolve():
+        return sorted(str(p.relative_to(path)) for p in path.rglob("*"))
+    kept = [p for p in path.iterdir() if p.name not in VOLATILE_ROOT_DIRS]
+    kept += [q for p in kept if p.is_dir() for q in p.rglob("*") if "__pycache__" not in q.parts]
+    return sorted(str(p.relative_to(path)) for p in kept)
 
 
 def check_refused(result):

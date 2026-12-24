@@ -122,6 +122,13 @@
 // rule "enum", value the text, limit kLoopModeEnum. The members are read
 // through requires-expressions and the enum constant through a lookup probe,
 // so the suite builds before they exist.
+//
+// Story 6.3 (describe-the-sound text). Field table, right after /rationale
+// and in this order: /when_to_use and /evidence_strength (String,
+// HashExcluded, not required, no range row). A recipe parses with either,
+// both, or neither. Editing or removing one changes neither the recipe hash
+// nor the loudness hash. A value that is not text is rule "type" at the
+// field. No Recipe member is required: nothing in the engine reads them.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -1594,6 +1601,75 @@ TEST_CASE("engine recipe hash equals the shared hash vectors", "[recipe][hash]")
     const json::Value* want = vectors.find(name);
     REQUIRE(want != nullptr);
     CHECK(hash == want->string());
+  }
+}
+
+// ------------------------------------------- describe-the-sound text (Story 6.3)
+
+namespace {
+
+// both-layers.json with `members` (JSON members, each ending in a comma)
+// inserted before its length_s.
+std::string with_text_members(const std::string& members) {
+  std::string text = fixture("valid", "both-layers.json");
+  const auto at = text.find("\"length_s\"");
+  REQUIRE(at != std::string::npos);
+  text.insert(at, members);
+  return text;
+}
+
+const char* const kTextFields[] = {"when_to_use", "evidence_strength"};
+
+}  // namespace
+
+TEST_CASE("field table: when_to_use and evidence_strength follow rationale, optional text outside the hash",
+          "[recipe][schema][starter-text]") {
+  const auto fields = recipe::fields();
+  const auto at = std::find_if(fields.begin(), fields.end(),
+                               [](const recipe::Field& f) { return f.path == std::string_view("/rationale"); });
+  REQUIRE(at != fields.end());
+  const auto start = static_cast<std::size_t>(at - fields.begin());
+  REQUIRE(start + 3 < fields.size());
+  CHECK(std::string(fields[start + 3].path) == "/length_s");
+  for (std::size_t i = 0; i < 2; ++i) {
+    const auto& f = fields[start + 1 + i];
+    CHECK(std::string(f.path) == std::string("/") + kTextFields[i]);
+    CHECK(f.type == recipe::FieldType::String);
+    CHECK(f.tag == recipe::FieldTag::HashExcluded);
+    CHECK_FALSE(f.required);
+    CHECK(f.range_row.empty());
+  }
+}
+
+TEST_CASE("when_to_use and evidence_strength are optional and change neither hash", "[recipe][hash][starter-text]") {
+  const auto base = recipe::parse(fixture("valid", "both-layers.json"));
+  REQUIRE(base.recipe.has_value());
+  for (const char* members : {
+           "\"when_to_use\": \"Before a task\", ",
+           "\"evidence_strength\": \"Weak\", ",
+           "\"when_to_use\": \"Before a task\", \"evidence_strength\": \"Weak\", ",
+           "\"when_to_use\": \"After a task\", \"evidence_strength\": \"Weak\", ",
+           "\"when_to_use\": \"Before a task\", \"evidence_strength\": \"Strong\", ",
+       }) {
+    INFO(members);
+    const auto r = recipe::parse(with_text_members(members));
+    INFO(r.error.rule << " at " << r.error.parameter);
+    REQUIRE(r.recipe.has_value());
+    CHECK(r.recipe->hash == base.recipe->hash);
+    CHECK(r.recipe->loudness_hash_computed == base.recipe->loudness_hash_computed);
+  }
+}
+
+TEST_CASE("engine parse names a when_to_use or evidence_strength that is not text a type fault",
+          "[recipe][starter-text]") {
+  for (const char* field : kTextFields) {
+    for (const char* value : {"6", "true", "null", "[\"Weak\"]"}) {
+      INFO(field << ": " << value);
+      const auto r = recipe::parse(with_text_members(std::string("\"") + field + "\": " + value + ", "));
+      REQUIRE_FALSE(r.recipe.has_value());
+      CHECK(r.error.rule == "type");
+      CHECK(r.error.parameter == std::string("/") + field);
+    }
   }
 }
 

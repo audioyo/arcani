@@ -1,0 +1,635 @@
+"""The v0.1 starter recipes (Story 6.3 Focus; Stories 6.4 to 6.6 add Learn,
+Relax, and Sleep), one row of STARTERS each.
+
+Contract with recipes/<name>.json (spec-6-3-focus-starter.md;
+starter-recipes.md):
+
+- Focus: theta reference, a 450 Hz sine carrier amplitude-modulated by the
+  sine envelope at a fixed 6 Hz theta rate, 75 percent depth; gamma PAC
+  layer, a 250 Hz sine carrier amplitude-modulated at 40 Hz in 50 ms bursts
+  at coupling phase 0 degrees, 100 percent depth; no binaural layer; 2700 s;
+  -36 LUFS-I. Master gain only: silence to full over 0 to 300 s, full to
+  silence over 2400 to 2700 s. Loop mode focus, opening 300 s, body 600 s,
+  max run time 45 min, so seams at 900, 1500, and 2100 s.
+- schema_version "1.0"; loudness_gain_db and loudness_hash are stored
+  (`arcani-render --store-gain`), the hash equal to tools/recipe_hash.py's.
+- when_to_use equals the "When to use" cell of docs/listening-modes.md.
+  evidence_strength equals the starter's note in starter-recipes.md, which is
+  the text the "Evidence and strength" cell of docs/listening-modes.md ends
+  with (the cell also holds the studies).
+- rationale cites design log entries as `YYYY-MM-DD (x)`. Every entry cited
+  is a heading of docs/design-log.md. For every row of the starter's CITES,
+  a cited entry holds the value's text, and the named entry is cited where
+  one is named. The loop body comes from an entry this story adds: its
+  heading names S6.3 and its text holds "600 s".
+- Every recipes/*.json but the schema has a row here, and an entry in
+  golden/manifest.json with its recipe, both rates, and mode final.
+
+What is measured:
+
+- Compile in final mode at both rates: the validator passes, and the
+  smallest spacing in each ear is the row's (118 Hz for Focus). Must-fail:
+  the theta reference silent at the start (rule coupling.theta_silent), its
+  carrier 40 Hz too near the gamma layer (rule spacing), and an edited audio
+  field under the stored loudness hash.
+- Default tier: a window of a few seconds (window_s) at each place of the
+  row's windows, both rates, engine
+  (`arcani-tapdump --window --final`) and Python reference: reference match,
+  coupling timing, carrier and rate accuracy, AM depth (the theta reference
+  by its envelope, the gamma layer by its side frequencies against the
+  component table, since a burst's edges are too wide-band for the envelope
+  tool), the master gain law
+  and the ramp tool, limiter idle, clicks, both channels identical, and the
+  binaural taps +0.0. Layer taps are before the master gain, so each layer
+  is measured in every window. Must-fail cases are doctored from the body
+  window. Block-size determinism of the same recipes is
+  tests/cpp/test_determinism.cpp (one renderer, every row block-sizes call
+  size after a seek).
+- `--scan-tier full` (test_full_length_*): the full-length final render at
+  each rate with loudness on: exit 0, every report assertion passes, frames
+  and seams, and the final sample exactly zero in both channels. The CI job
+  scan-full-windows-x64 runs `-k test_full_length`.
+
+No threshold is written here as a literal. The
+binary tests skip only when cmake is not on PATH, or when Windows application
+control blocks a binary (preview_common).
+"""
+
+import copy
+import importlib
+import importlib.util
+import json
+import re
+
+import numpy as np
+import pytest
+
+import components_common as cc
+import gain_common as gc
+import loudness_common as lc
+import preview_common as common
+import spacing_common as sp
+from assertions import row as table_row
+
+REPO_ROOT = common.REPO_ROOT
+RECIPES = REPO_ROOT / "recipes"
+DESIGN_LOG = REPO_ROOT / "docs" / "design-log.md"
+MODES_DOC = REPO_ROOT / "docs" / "listening-modes.md"
+NOTES_DOC = REPO_ROOT / "_bmad-output" / "specs" / "spec-arcani-v0-1" / "starter-recipes.md"
+MANIFEST = REPO_ROOT / "golden" / "manifest.json"
+HASH_TOOL = REPO_ROOT / "tools" / "recipe_hash.py"
+
+# One row per starter. `recipe` holds every signal member, exactly.
+# `windows` are (place, center in seconds); "start" and "end" are clamped to
+# the session. `cites` are (value, text a cited entry holds, entry that must
+# be cited, or None). `window_s` holds whole cycles of every rate, so the FFT
+# tools see a periodic signal, and is long enough for the spectrum tool to
+# part the gamma lines (more than 8 over their spacing in Hz: Focus has lines
+# 2 Hz apart).
+STARTERS = {
+    "focus": {
+        "story": "S6.3",
+        "mode_name": "Focus",
+        "recipe": {
+            "length_s": 2700,
+            "loudness_target_lufs": -36,
+            "theta_reference": {"carrier_hz": 450, "rate_hz": 6, "am_depth_percent": 75, "shape": "sine"},
+            "gamma_pac": {"carrier_hz": 250, "rate_hz": 40, "am_depth_percent": 100, "carrier_wave": "sine",
+                          "coupling": "bursts", "coupling_phase_deg": 0},
+            "loop": {"mode": "focus", "opening_s": 300, "body_s": 600, "max_run_time_min": 45},
+            "master": {"gain": {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 300, "to": 1},
+                                                        {"start_s": 2400, "duration_s": 300, "to": 0}]}},
+        },
+        "seams_s": (900, 1500, 2100),
+        "spacing_hz": 118,
+        "window_s": 5,
+        "windows": (("start", 0), ("ramp-in", 150), ("full level", 300), ("body", 600), ("seam", 900),
+                    ("fade start", 2400), ("fade", 2550), ("end", 2700)),
+        "cites": (
+            ("theta reference carrier", "450 Hz", "2026-10-27 (g)"),
+            ("theta rate", "sine AM at 6 Hz", "2026-10-27 (m)"),
+            ("theta depth", "75 percent", "2026-10-29 (s)"),
+            ("gamma carrier", "250 Hz carrier", "2026-10-27 (m)"),
+            ("gamma rate", "40 Hz", "2026-10-27 (a)"),
+            ("gamma depth", "depth 100 percent", "2026-10-27 (m)"),
+            ("bursts", "50 ms", "2026-10-28 (o)"),
+            ("coupling phase", "0 degrees", "2026-10-27 (b)"),
+            ("length and max run time", "Focus 45 min", "2026-10-27 (m)"),
+            ("ramp-in", "5 min ramp-in", "2026-10-27 (m)"),
+            ("end fade", "last 5 min", "2026-11-26 (eee)"),
+            ("loudness target", "-36 LUFS-I", "2026-10-27 (m)"),
+            ("seed", "recipe seed", "2026-10-27 (l)"),
+            ("loop body", "600 s", None),
+        ),
+    },
+}
+# Places every looping starter is measured at (the acceptance criteria).
+PLACES = {"ramp-in", "body", "seam", "fade", "end"}
+SIGNAL_MEMBERS = ("length_s", "loudness_target_lufs", "theta_reference", "gamma_pac", "binaural", "loop", "master")
+TEXT_FIELDS = ("when_to_use", "evidence_strength")
+REPORT_ASSERTIONS = ["render speed", "limiter_idle", "loudness", "loudness_whole", "true_peak"]
+SAMPLE_RATES = gc.sample_rates()
+CITE = re.compile(r"\b(\d{4}-\d{2}-\d{2} \([a-z]+\))")
+
+NAMES = [pytest.param(n, id=n) for n in STARTERS]
+NAME_RATES = [pytest.param(n, fs, id=f"{n}-{fs}") for n in STARTERS for fs in SAMPLE_RATES]
+WINDOW_CASES = [pytest.param(n, fs, place, id=f"{n}-{fs}-{place}")
+                for n in STARTERS for fs in SAMPLE_RATES for place, _ in STARTERS[n]["windows"]]
+
+
+# ------------------------------------------------------------ files
+
+
+def recipe_path(name):
+    path = RECIPES / f"{name}.json"
+    assert path.is_file(), f"missing starter recipe recipes/{name}.json (Story {STARTERS[name]['story'][1:]})"
+    return path
+
+
+def load(name):
+    return json.loads(recipe_path(name).read_text(encoding="utf-8"))
+
+
+def hash_tool():
+    spec = importlib.util.spec_from_file_location("recipe_hash_for_starters", HASH_TOOL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def assertion(name):
+    return importlib.import_module(f"assertions.{name}")
+
+
+def table_cells(path, header, mode_name):
+    """{column: cell} of the row `mode_name` in the Markdown table of `path` whose header has every name of `header`."""
+    columns = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip().startswith("|"):
+            columns = None
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if columns is None:
+            columns = cells
+        elif set(header) <= set(columns) and cells[0] == mode_name:
+            return dict(zip(columns, cells))
+    raise AssertionError(f"{path.name} has no table {header} with a row {mode_name}")
+
+
+def log_entries():
+    """{`YYYY-MM-DD (x)`: (heading, whole entry with single spaces)} of the design log."""
+    out = {}
+    for part in re.split(r"^(?=### )", DESIGN_LOG.read_text(encoding="utf-8"), flags=re.MULTILINE):
+        m = re.match(r"### (\d{4}-\d{2}-\d{2} \([a-z]+\)):", part)
+        if m:
+            out[m.group(1)] = (part.splitlines()[0], " ".join(part.split()))
+    return out
+
+
+@pytest.fixture(scope="module")
+def tapdump():
+    return common.build("arcani-tapdump", common.TAPDUMP)
+
+
+@pytest.fixture(scope="module")
+def render():
+    return common.build("arcani-render", common.RENDER)
+
+
+# ------------------------------------------------------------ recipe values
+
+
+def value_problems(recipe, want):
+    """Every signal member equal to the row's, none extra, and the schema version."""
+    p = [] if recipe.get("schema_version") == "1.0" else [f"schema_version {recipe.get('schema_version')!r}"]
+    for key in SIGNAL_MEMBERS:
+        if recipe.get(key) != want.get(key):
+            p.append(f"{key}: {recipe.get(key)!r}, want {want.get(key)!r}")
+    return p
+
+
+def test_every_recipe_has_a_row_here():
+    found = {p.stem for p in RECIPES.glob("*.json") if p.name != "recipe.schema.json"}
+    assert found == set(STARTERS), f"recipes/ holds {sorted(found)}, this file has rows for {sorted(STARTERS)}"
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_signal_values_are_the_spec_values(name):
+    recipe, want = load(name), STARTERS[name]["recipe"]
+    assert value_problems(recipe, want) == []
+    # Must-fail: one changed value, one missing member, one added layer.
+    for change in (lambda r: r["theta_reference"].update(carrier_hz=451), lambda r: r.pop("master"),
+                   lambda r: r.update(binaural={"carrier_left_hz": 100, "beat_rate_hz": 2})):
+        doctored = copy.deepcopy(recipe)
+        change(doctored)
+        assert value_problems(doctored, want) != []
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_master_ramps_last_at_least_the_row(name):
+    ramps = [r for gain in gc.schedules(load(name)).values() for r in gain.get("ramps", [])]
+    assert ramps
+    assert all(1000.0 * float(r["duration_s"]) >= gc.ramp_min_ms() for r in ramps), ramps
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_stored_loudness_hash_is_the_recipes(name):
+    recipe = load(name)
+    assert isinstance(recipe.get("loudness_gain_db"), (int, float)), "no stored gain: arcani-render --store-gain"
+    tool = hash_tool()
+    assert recipe.get("loudness_hash") == tool.loudness_hash_value(recipe)
+    # Must-fail: another length needs another stored gain.
+    assert recipe["loudness_hash"] != tool.loudness_hash_value(dict(recipe, length_s=recipe["length_s"] - 60))
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_text_fields_leave_both_hashes_alone(name):
+    recipe, tool = load(name), hash_tool()
+    for key in TEXT_FIELDS:
+        assert key in recipe, f"recipes/{name}.json has no {key}"
+        for edited in (dict(recipe, **{key: recipe[key] + " edited"}), {k: v for k, v in recipe.items() if k != key}):
+            assert tool.hash_value(edited) == tool.hash_value(recipe), key
+            assert tool.loudness_hash_value(edited) == tool.loudness_hash_value(recipe), key
+
+
+# ------------------------------------------------------------ recipe text
+
+
+def text_problems(recipe, name):
+    mode_name = STARTERS[name]["mode_name"]
+    modes = table_cells(MODES_DOC, ("Mode", "When to use", "Evidence and strength"), mode_name)
+    notes = table_cells(NOTES_DOC, ("Mode", "When to use", "Evidence strength"), mode_name)
+    p = []
+    when, strength = recipe.get("when_to_use"), recipe.get("evidence_strength")
+    if when != modes["When to use"]:
+        p.append(f"when_to_use {when!r}, docs/listening-modes.md has {modes['When to use']!r}")
+    if strength != notes["Evidence strength"]:
+        p.append(f"evidence_strength {strength!r}, starter-recipes.md has {notes['Evidence strength']!r}")
+    cell = modes["Evidence and strength"]
+    if not (isinstance(strength, str) and strength and (cell == strength or cell.endswith(". " + strength))):
+        p.append(f"docs/listening-modes.md does not end its evidence with evidence_strength {strength!r}")
+    return p
+
+
+def cite_problems(rationale, cites, story):
+    log = log_entries()
+    cited = CITE.findall(rationale)
+    p = [f"cites {c}, which is no design log heading" for c in cited if c not in log]
+    known = [c for c in cited if c in log]
+    for value, text, entry in cites:
+        if entry is None:
+            # An entry this story adds.
+            if not any(story in log[c][0] and text in log[c][1] for c in known):
+                p.append(f"{value}: no cited {story} entry holds {text!r}")
+            continue
+        assert entry in log, f"this test names {entry}, which is no design log heading"
+        assert text in log[entry][1], f"this test expects {text!r} in {entry}"
+        if entry not in known:
+            p.append(f"{value}: {entry} is not cited")
+    return p
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_text_fields_equal_the_docs(name):
+    recipe = load(name)
+    assert text_problems(recipe, name) == []
+    # Must-fail: each field reworded or gone.
+    for key in TEXT_FIELDS:
+        assert text_problems(dict(recipe, **{key: recipe[key] + "."}), name) != [], key
+        assert text_problems({k: v for k, v in recipe.items() if k != key}, name) != [], key
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_rationale_cites_an_existing_entry_for_every_value(name):
+    rationale, row = load(name)["rationale"], STARTERS[name]
+    assert cite_problems(rationale, row["cites"], row["story"]) == []
+    # Must-fail: any one cited entry gone, and a cite of an entry that does not exist.
+    for entry in {e for _, _, e in row["cites"] if e is not None}:
+        assert cite_problems(rationale.replace(entry, ""), row["cites"], row["story"]) != [], entry
+    assert cite_problems(rationale + " 2026-10-27 (zzz)", row["cites"], row["story"]) != []
+
+
+# ------------------------------------------------------------ golden manifest
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_golden_manifest_lists_the_recipe_at_both_rates(name):
+    recipe_path(name)
+    found = [e for e in json.loads(MANIFEST.read_text(encoding="utf-8"))["entries"] if e["name"] == name]
+    assert len(found) == 1, found
+    entry = found[0]
+    assert {k: entry.get(k) for k in ("recipe", "rates", "mode")} == {
+        "recipe": f"recipes/{name}.json", "rates": SAMPLE_RATES, "mode": "final"}, entry
+
+
+# ------------------------------------------------------------ compile
+
+
+def write_recipe(path, recipe):
+    path.write_text(json.dumps(recipe, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def spacing(tapdump, path, fs, out_dir, *extra):
+    """(result, {ear: min_distance_hz}) of arcani-tapdump --spacing."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    r = common.run(tapdump, [path, fs, out_dir, "--spacing", *extra])
+    if r.returncode != 0:
+        return r, None
+    lines = [line.split("\t") for line in (out_dir / "spacing.tsv").read_text(encoding="utf-8").splitlines()]
+    rows = [dict(zip(lines[0], line)) for line in lines[1:]]
+    assert [x["ear"] for x in rows] == ["left", "right"] and all(x["has_pair"] == "1" for x in rows), rows
+    return r, {x["ear"]: float(x["min_distance_hz"]) for x in rows}
+
+
+@pytest.mark.parametrize("name, fs", NAME_RATES)
+def test_the_validator_passes_in_final_mode_with_the_expected_spacing(tapdump, tmp_path, name, fs):
+    r, found = spacing(tapdump, recipe_path(name), fs, tmp_path, "--final")
+    assert r.returncode == 0, r.stdout + r.stderr
+    want = STARTERS[name]["spacing_hz"]
+    assert want >= sp.rule_hz()
+    for ear, distance in found.items():
+        assert abs(distance - want) <= sp.frequency_error(), (ear, distance, want)
+
+
+@pytest.mark.parametrize("name, fs", NAME_RATES)
+def test_must_fail_compiles_are_rejected_by_rule(tapdump, tmp_path, name, fs):
+    recipe = load(name)
+    if "gamma_pac" in recipe:
+        # The zero-level check: gamma sounds from the first sample, the theta reference does not.
+        silent = copy.deepcopy(recipe)
+        silent["theta_reference"]["gain"] = {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 1, "to": 1}]}
+        r, _ = spacing(tapdump, write_recipe(tmp_path / "silent.json", silent), fs, tmp_path / "a")
+        assert r.returncode == 1 and "rule=coupling.theta_silent" in r.stderr, r.stderr
+        near = copy.deepcopy(recipe)
+        near["theta_reference"]["carrier_hz"] = recipe["gamma_pac"]["carrier_hz"] + 40
+        r, _ = spacing(tapdump, write_recipe(tmp_path / "near.json", near), fs, tmp_path / "b")
+        assert r.returncode == 1 and "rule=spacing" in r.stderr, r.stderr
+    # Final mode refuses a stored gain measured on other audio.
+    stale = copy.deepcopy(recipe)
+    stale["theta_reference"]["am_depth_percent"] = 50
+    r, _ = spacing(tapdump, write_recipe(tmp_path / "stale.json", stale), fs, tmp_path / "c", "--final")
+    assert r.returncode == 1 and "rule=final.loudness_hash" in r.stderr, r.stderr
+
+
+# ------------------------------------------------------------ windows
+
+
+class Window:
+    """Engine and reference taps of one place, final mode, cut so that the
+    first frame is half a theta cycle from a coupling point: each theta cycle
+    then holds one whole burst or swell."""
+
+    def __init__(self, tapdump, name, fs, place, out_dir):
+        self.recipe = load(name)
+        self.fs = fs
+        self.where = f"{name} {place} at {fs} Hz"
+        center = dict(STARTERS[name]["windows"])[place]
+        end = gc.seconds_to_samples(float(self.recipe["length_s"]), fs)
+        length = STARTERS[name]["window_s"] * fs
+        rate = float(self.recipe["theta_reference"]["rate_hz"])
+        cycle = fs / rate
+        first = min(max(0, gc.seconds_to_samples(center, fs) - length // 2), end - length - int(np.ceil(cycle)))
+        total = length + int(np.ceil(cycle))
+        path = recipe_path(name)
+        eng = gc.dump_window(tapdump, path, fs, first, total, out_dir, final=True)
+        ref = gc.stub_chain().render(path, fs, frames=total, start=first, mode="final")
+        phase = float(self.recipe.get("gamma_pac", {}).get("coupling_phase_deg", 0)) / 360.0 + 0.5
+        skip = int(round((np.ceil(first / cycle - phase) + phase) * cycle)) - first
+        # The end window keeps the last frames: everything but the depth cut reads the whole dump.
+        self.first, self.total, self.end = first, total, end
+        self.eng, self.ref = eng, {k: np.asarray(ref[k]) for k in gc.TAP_KEYS}
+        self.cut = slice(skip, skip + length)
+
+    def left(self, key):
+        return gc.channel(self.eng[key], 0)[self.cut]
+
+
+def match_problems(w):
+    """Every tap within row reference-match, and the match assertion where both are above the silent floor."""
+    mod = gc.reference_match()
+    threshold, floor = table_row("reference-match").value, table_row("reference-match-min-level").value
+    p = []
+    for key in gc.TAP_KEYS:
+        d = mod.difference_dbfs(w.eng[key], w.ref[key])
+        if not d < threshold:
+            p.append(f"{key}: {d} dBFS from the reference")
+        e, r = gc.channel(w.eng[key], 0), gc.channel(w.ref[key], 0)
+        if mod.level_dbfs(e) >= floor and mod.level_dbfs(r) >= floor:
+            a = mod.match(key, e, r)
+            if a["result"] != "pass":
+                p.append(str(a))
+    return p
+
+
+def frequency_problems(w, recipe=None):
+    fr = assertion("frequency")
+    recipe = recipe or w.recipe
+    t, g = recipe["theta_reference"], recipe.get("gamma_pac")
+    results = [fr.check("theta carrier", fr.carrier_hz(w.left("theta"), w.fs), float(t["carrier_hz"])),
+               fr.check("theta rate", fr.rate_hz(w.left("theta"), w.fs), float(t["rate_hz"]))]
+    if g is not None:
+        # A coupled gamma envelope also has lines at the theta rate: read from the gamma range up.
+        floor = table_row("gamma-rate").min
+        results += [fr.check("gamma carrier", fr.carrier_hz(w.left("gamma"), w.fs), float(g["carrier_hz"])),
+                    fr.check("gamma rate", fr.rate_hz(w.left("gamma"), w.fs, min_hz=floor), float(g["rate_hz"]))]
+    return [str(r) for r in results if r["result"] != "pass"]
+
+
+def depth_problems(w, recipe=None):
+    """Theta depth per theta cycle; the gamma layer's lines and levels against
+    the component table of the recipe, whose side frequencies scale with the depth."""
+    recipe = recipe or w.recipe
+    t = recipe["theta_reference"]
+    results = [assertion("am_depth").check("theta depth", w.left("theta"), w.fs, float(t["rate_hz"]),
+                                           float(t["am_depth_percent"]))]
+    if "gamma_pac" in recipe:
+        rows = cc.layer_rows(cc.as_rows(cc.reference_components().component_table(recipe)), "gamma_pac", "left")
+        assert len(rows) > 1, rows
+        results += assertion("component_check").check_static("gamma depth", w.left("gamma"), w.fs, rows)
+    return [str(r) for r in results if r["result"] != "pass"]
+
+
+def timing_problems(w, gamma=None):
+    g, t = w.recipe.get("gamma_pac"), w.recipe["theta_reference"]
+    if g is None:
+        return []
+    r = assertion("coupling_timing").check(
+        w.where, w.left("gamma") if gamma is None else gamma, w.left("theta"), w.fs, float(t["rate_hz"]), t["shape"],
+        float(g["coupling_phase_deg"]), coupling=g["coupling"], gamma_rate_hz=float(g["rate_hz"]))
+    return [] if r["result"] == "pass" else [str(r)]
+
+
+def gain_problems(w, output=None):
+    """The output over the join times the stored gain is the master schedule's
+    law on every frame, and the ramp tool finds no change shorter than its row."""
+    tool = gc.tool()
+    output = w.eng["output"] if output is None else output
+    linear = gc.stub_chain().linear_gain(float(w.recipe["loudness_gain_db"]))
+    before = gc.channel(w.eng["join"], 0) * linear
+    after = gc.channel(output, 0)
+    frames = np.arange(w.first, w.first + w.total, dtype=np.uint64)
+    want = gc.reference_gain().values(w.recipe.get("master", {}).get("gain"), w.fs, frames)
+    est = tool.estimate(before, after)
+    read = ~np.isnan(est)
+    p = []
+    if np.count_nonzero(read) < w.total // 2:
+        p.append(f"the gain is read on only {np.count_nonzero(read)} of {w.total} frames")
+    if not np.any(read):
+        return p
+    worst = float(np.max(np.abs(est[read] - want[read])))
+    if not worst < 10.0 ** (table_row("reference-match").value / 20.0):
+        p.append(f"master gain {worst} off its schedule")
+    r = tool.check("master ramps", before, after, w.fs)
+    if r["result"] != "pass":
+        p.append(str(r))
+    return p
+
+
+def limiter_problems(eng):
+    r = assertion("limiter").check_limiter_idle(eng["output"], eng["master_gained"], eng["limiter_gain"])
+    return [] if r["result"] == "pass" else [str(r)]
+
+
+def channel_problems(eng):
+    """No binaural layer: left and right hold the same bits in every tap, and the binaural taps are +0.0."""
+    p = [f"{key}: left and right differ" for key in gc.TAP_KEYS
+         if not np.array_equal(gc.channel(eng[key], 0).view(np.uint64), gc.channel(eng[key], 1).view(np.uint64))]
+    for key in ("binaural", "binaural_gained"):
+        if not gc.reference_match().all_positive_zero(eng[key]):
+            p.append(f"{key} is not +0.0")
+    return p
+
+
+def click_problems(eng, fs):
+    p = []
+    for key in ("theta_gained", "gamma_gained", "output"):
+        r = gc.clicks().check(key, gc.channel(eng[key], 0), fs)
+        if r["result"] != "pass":
+            p.append(str(r))
+    return p
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_windows_cover_every_place_and_whole_cycles(name):
+    row = STARTERS[name]
+    places = dict(row["windows"])
+    assert PLACES <= set(places) or "loop" not in row["recipe"], places
+    loop, length = row["recipe"].get("loop"), row["recipe"]["length_s"]
+    if loop is not None:
+        seams = tuple(range(loop["opening_s"] + loop["body_s"], length, loop["body_s"]))
+        assert seams == row["seams_s"] and places["seam"] in seams
+    assert places["end"] == length
+    if "fade start" in places:
+        assert places["fade start"] == row["recipe"]["master"]["gain"]["ramps"][-1]["start_s"]
+    for layer in ("theta_reference", "gamma_pac"):
+        if layer in row["recipe"]:
+            cycles = row["window_s"] * row["recipe"][layer]["rate_hz"]
+            assert cycles == int(cycles), layer
+
+
+@pytest.mark.parametrize("name, fs, place", WINDOW_CASES)
+def test_the_window_passes_every_signal_check(tapdump, tmp_path, name, fs, place):
+    w = Window(tapdump, name, fs, place, tmp_path)
+    assert w.cut.start >= 0 and w.cut.stop <= w.total
+    problems = (match_problems(w) + timing_problems(w) + frequency_problems(w) + depth_problems(w) + gain_problems(w)
+                + limiter_problems(w.eng) + click_problems(w.eng, fs))
+    if "binaural" not in w.recipe:
+        problems += channel_problems(w.eng)
+    assert problems == [], w.where
+    if place == "end":
+        assert w.first + w.total == w.end
+        assert np.any(w.eng["output"] != 0.0)
+        if float(w.recipe["master"]["gain"]["ramps"][-1]["to"]) == 0.0:
+            assert np.all(common.quantize_24(w.eng["output"][-2:]) == 0), "the final sample is not zero"
+
+
+@pytest.mark.parametrize("name, fs", NAME_RATES)
+def test_each_window_check_catches_a_doctored_window(tapdump, tmp_path, name, fs):
+    w = Window(tapdump, name, fs, "body", tmp_path)
+    eng = {k: v.copy() for k, v in w.eng.items()}
+    # Coupling: the gamma layer later than the row allows.
+    if "gamma_pac" in w.recipe:
+        late = gc.seconds_to_samples(2.0 * table_row("coupling-timing").value / 1000.0, fs)
+        assert timing_problems(w, np.roll(w.left("gamma"), late)) != []
+    # Carrier, rate, and depth: the same signal judged against other values.
+    for layer in ("theta_reference", "gamma_pac"):
+        if layer not in w.recipe:
+            continue
+        for key, step in (("carrier_hz", 2.0 * table_row("frequency-accuracy").value),
+                          ("rate_hz", 2.0 * table_row("frequency-accuracy").value), ("am_depth_percent", -10)):
+            other = copy.deepcopy(w.recipe)
+            other[layer][key] += step
+            check = depth_problems if key == "am_depth_percent" else frequency_problems
+            assert check(w, other) != [], (layer, key)
+    # Gain: a fade half as long as the shortest allowed, in the middle of the body.
+    short = gc.seconds_to_samples(gc.ramp_min_ms() / 2000.0, fs)
+    fade = gc.gain_curve(w.total, 1.0, [(w.total // 2, gc.raised_cosine(1.0, 0.5, short), 0.5)])
+    faded = gain_problems(w, eng["output"] * np.repeat(fade, 2))
+    assert any("off its schedule" in p for p in faded) and any("gain-ramp-min" in p for p in faded), faded
+    # A silent join: no frame can be read, which is a problem returned, not an error raised.
+    w.eng["join"] = np.zeros_like(eng["join"])
+    assert gain_problems(w) == [f"the gain is read on only 0 of {w.total} frames"]
+    w.eng["join"] = eng["join"]
+    # Limiter: one sample reduced. Clicks and channels: one left sample moved.
+    at = 2 * (w.total // 2)
+    reduced = dict(eng, limiter_gain=eng["limiter_gain"].copy())
+    reduced["limiter_gain"][at:at + 2] = 0.5
+    assert limiter_problems(reduced) != []
+    moved = dict(eng, output=eng["output"].copy())
+    moved["output"][at] += 0.1
+    assert click_problems(moved, fs) != []
+    if "binaural" not in w.recipe:
+        bit = dict(eng, output=eng["output"].copy())
+        bit["output"][at] = np.nextafter(bit["output"][at], 2.0)
+        assert channel_problems(bit) == ["output: left and right differ"]
+    # Reference: a difference of twice the row.
+    w.ref = dict(w.ref, output=w.ref["output"] + 2.0 * 10.0 ** (table_row("reference-match").value / 20.0))
+    assert match_problems(w) != []
+
+
+# ------------------------------------------------------------ full length (--scan-tier full)
+
+
+def report_problems(report, recipe, fs, seams_s):
+    p = common.limiter_idle_problems(report)
+    names = [a["name"] for a in report["assertions"]]
+    if names != REPORT_ASSERTIONS:
+        p.append(f"assertions {names}, want {REPORT_ASSERTIONS}")
+    for a in report["assertions"]:
+        # Render speed is judged on the reference machine only (loudness_common.clean_env).
+        if a["result"] != ("not_applicable" if a["name"] == "render speed" else "pass"):
+            p.append(f"{a['name']}: {a}")
+    want = {"sample_rate": fs, "mode": "final", "frames": gc.seconds_to_samples(float(recipe["length_s"]), fs)}
+    p += [f"{k} {report[k]!r}, want {v!r}" for k, v in want.items() if report[k] != v]
+    seams = [gc.seconds_to_samples(s, fs) for s in seams_s]
+    if (report.get("loop") or {}).get("seam_frames", []) != seams:
+        p.append(f"loop {report.get('loop')}, want seams {seams}")
+    return p
+
+
+@pytest.mark.parametrize("name, fs", NAME_RATES)
+def test_full_length_final_render_passes_every_assertion_and_ends_at_zero(request, render, tmp_path, name, fs):
+    if request.config.getoption("--scan-tier") != "full":
+        pytest.skip("the full-length starter renders run at --scan-tier full")
+    recipe = load(name)
+    wav, path = tmp_path / "x.wav", tmp_path / "x.report.json"
+    try:
+        r = common.run(render, [recipe_path(name), "--out", wav, "--report", path, "--rate", fs, "--mode", "final",
+                                "--loudness"], timeout=900, env=lc.clean_env())
+        assert r.returncode == 0, r.stdout + r.stderr
+        report = json.loads(path.read_text(encoding="utf-8"))
+        assert report_problems(report, recipe, fs, STARTERS[name]["seams_s"]) == []
+        # Must-fail: one failed assertion, one missing.
+        failed = copy.deepcopy(report)
+        failed["assertions"][2]["result"] = "fail"
+        assert report_problems(failed, recipe, fs, STARTERS[name]["seams_s"]) != []
+        assert report_problems(dict(report, assertions=report["assertions"][:-1]), recipe, fs,
+                               STARTERS[name]["seams_s"]) != []
+        _, frames, rate = common.wav_layout(wav)
+        assert (frames, rate) == (report["frames"], fs)
+        assert list(common.read_frames(wav, frames - 1, 1)) == [0, 0], "the final sample is not zero"
+        # Not a silent file: the middle of the session sounds.
+        assert np.any(common.read_frames(wav, frames // 2, fs // 10) != 0)
+    finally:
+        gc.unlink(wav)

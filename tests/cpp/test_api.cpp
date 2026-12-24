@@ -989,11 +989,14 @@ TEST_CASE("final mode: a loudness-relevant edit after storing is stale; metadata
     api::compile_ok(respelled, api::options(ARC_MODE_FINAL, 48000));
   }
 
-  SECTION("not stale: author, date, rationale, seed, and the stored gain") {
+  SECTION("not stale: author, date, rationale, the describe-the-sound text, seed, and the stored gain") {
     const std::vector<std::string> edits = {
         with_member(base, "author", "\"Someone else\""),
         with_member(base, "date", "\"2027-01-02\""),
         with_member(base, "rationale", "\"Edited after storing the gain.\""),
+        // Story 6.3: both text fields, added after rationale.
+        with_member(base, "rationale",
+                    "\"Edited.\", \"when_to_use\": \"Before a task\", \"evidence_strength\": \"Weak\""),
         with_member(base, "seed", "7"),
         with_member(base, "loudness_gain_db", "-20.00"),
     };

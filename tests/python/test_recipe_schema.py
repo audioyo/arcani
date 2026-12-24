@@ -77,6 +77,12 @@ Contract with recipes/recipe.schema.json (JSON Schema draft 2020-12):
   are the seed bounds 0 and 2^53 - 1; locked ranges live in
   tests/tables/ranges.tsv (Story 1.3).
 
+- Story 6.3: the optional top-level `when_to_use` and `evidence_strength`,
+  in this order right after `rationale`: strings, tag `hash-excluded`, not
+  required (every fixture stays valid; test_starters.py requires them of the
+  starters). A number fails with the `type` keyword. The schema version
+  stays 1.0: `schema_version` accepts what it accepted.
+
 Contract with tools/recipe_hash.py (loaded by path, standard library only):
 
 - `load_schema() -> dict` reads recipes/recipe.schema.json.
@@ -111,6 +117,8 @@ FIELDS = {
     "/author": ("string", "hash-excluded", True),
     "/date": ("string", "hash-excluded", True),
     "/rationale": ("string", "hash-excluded", True),
+    "/when_to_use": ("string", "hash-excluded", False),                               # Story 6.3
+    "/evidence_strength": ("string", "hash-excluded", False),
     "/length_s": ("number", "loudness-relevant", True),
     "/loudness_target_lufs": ("number", "loudness-relevant", True),
     "/loudness_gain_db": ("number", "hash-excluded", False),
@@ -783,6 +791,35 @@ def test_invalid_loop_fixtures_fail_the_schema_with_their_keyword():
         errors = list(validator.iter_errors(json.loads(path.read_text(encoding="utf-8"))))
         assert {e.validator for e in errors} == {keyword}, (name, [e.message for e in errors])
         assert {"/".join(str(p) for p in e.absolute_path) for e in errors} == {where}, name
+
+
+# ------------------------------------------------- describe-the-sound text (Story 6.3)
+
+TEXT_FIELDS = ["when_to_use", "evidence_strength"]
+
+
+def test_text_fields_follow_rationale():
+    names = list(load_schema_strict()["properties"])
+    at = names.index("rationale")
+    assert names[at + 1:at + 4] == TEXT_FIELDS + ["length_s"], names
+
+
+def test_text_fields_are_optional_text():
+    import jsonschema
+
+    validator = jsonschema.Draft202012Validator(load_schema_strict())
+    base = json.loads((REPO_FIXTURES / "valid" / "both-layers.json").read_text(encoding="utf-8"))
+    assert base["schema_version"] == "1.0"
+
+    def faults(**members):
+        return [(e.validator, list(e.absolute_path)) for e in validator.iter_errors(dict(base, **members))]
+
+    assert faults() == []
+    assert faults(when_to_use="Before a task") == faults(evidence_strength="Weak") == []
+    assert faults(when_to_use="Before a task", evidence_strength="Weak") == []
+    for name in TEXT_FIELDS:
+        for bad in (6, True, None, ["Weak"]):
+            assert faults(**{name: bad}) == [("type", [name])], (name, bad)
 
 
 # ------------------------------------------------- gain schedules (Story 4.4)

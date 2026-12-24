@@ -1122,11 +1122,11 @@ So that the first mode is ready to hear and sign.
 **When** it is compiled in `final` mode with its stored gain
 **Then** it passes the validator, including the spacing rule between the burst components and the 450 Hz theta reference
 **And** it passes the AD-5 zero-level check from the first sample (design log 2026-11-04 (ee))
+**And** if it fails, the story closes only after the cause is logged in the design log and resolved through the signal spec, never by weakening the rule
 
 **Given** the recipe JSON Schema
 **When** this story adds the describe-the-sound fields (when to use, evidence strength) that every starter carries
 **Then** they are tagged hash-excluded, so editing them leaves the recipe hash and the loudness hash unchanged, and the engine compiler and the schema still agree on every fixture
-**And** if it fails, the story closes only after the cause is logged in the design log and resolved through the signal spec, never by weakening the rule
 
 **Given** the Focus recipe
 **When** it is rendered at 44.1 and 48 kHz to the max run time
@@ -1138,6 +1138,11 @@ So that the first mode is ready to hear and sign.
 **When** its rationale and describe-the-sound note are read
 **Then** the rationale cites the design log entry for every value, the note matches `docs/listening-modes.md`, and both pass the wording check
 **And** the render is listed in the golden manifest as awaiting sign-off
+
+**Given** the 48 kHz Focus render
+**When** Audio plays minutes 5:00 to 8:00, at full level, on earbuds before the story closes
+**Then** what was heard is noted in the story's spec, as a quick check and never a sign-off (Audio, 2026-12-22; design log 2026-12-23 (sss))
+**And** a problem heard is logged in the design log and fixed or given an owner before the story closes
 
 ### Story 6.4: Learn starter
 
@@ -1161,6 +1166,11 @@ So that the second mode is ready to hear and sign.
 **When** its rationale and describe-the-sound note are read
 **Then** the rationale cites the design log entry for every value, the note matches `docs/listening-modes.md`, and both pass the wording check
 **And** the render is listed in the golden manifest as awaiting sign-off
+
+**Given** the 48 kHz Learn render
+**When** Audio plays minutes 5:00 to 8:00, at full level, on earbuds before the story closes
+**Then** what was heard is noted in the story's spec, as a quick check and never a sign-off (Audio, 2026-12-22; design log 2026-12-23 (sss))
+**And** a problem heard is logged in the design log and fixed or given an owner before the story closes
 
 ### Story 6.5: Relax starter
 
@@ -1186,6 +1196,11 @@ So that the third mode is ready to hear and sign.
 **Then** the rationale cites the design log entry for every value, the note matches `docs/listening-modes.md`, and both pass the wording check
 **And** the render is listed in the golden manifest as awaiting sign-off
 
+**Given** the 48 kHz Relax render
+**When** Audio plays minutes 10:00 to 13:00, at full level, on earbuds before the story closes
+**Then** what was heard is noted in the story's spec, as a quick check and never a sign-off (Audio, 2026-12-22; design log 2026-12-23 (sss))
+**And** a problem heard is logged in the design log and fixed or given an owner before the story closes
+
 ### Story 6.6: Sleep starter
 
 As Audio,
@@ -1207,6 +1222,11 @@ So that the only starter with a binaural layer is ready to hear and sign.
 **When** its rationale and describe-the-sound note are read
 **Then** the rationale cites the design log entry for every value, the note matches `docs/listening-modes.md`, and both pass the wording check
 **And** the render is listed in the golden manifest as awaiting sign-off
+
+**Given** the 48 kHz Sleep render
+**When** Audio plays minutes 0:00 to 3:00, at full level, on earbuds before the story closes
+**Then** what was heard is noted in the story's spec, as a quick check and never a sign-off (Audio, 2026-12-22; design log 2026-12-23 (sss))
+**And** a problem heard is logged in the design log and fixed or given an owner before the story closes
 
 ### Story 6.7: Provisional sign-off session and v0.1 gate report
 

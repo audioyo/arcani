@@ -23,6 +23,14 @@
 // - Must-fail: a harness copy with one doctored data byte, and one with a
 //   frame dropped (header for frames - 1, that frame's 6 bytes removed),
 //   each exceed both rows.
+//
+// Starter recipes (Story 6.3): every recipes/*.json but the schema, compiled
+// in final mode at each rate. At the start and end of each master gain ramp,
+// its middle, the middle of the first loop body, the first seam, and the
+// session end, one renderer seeks to a 0.25 s window and renders it at every
+// member of row `block-sizes`; the samples are the 4096-frame ones bit for
+// bit. The window times come from the recipe (recipe/recipe.hpp); the engine
+// is reached through the public header only.
 
 #include <arcani/arcani.h>
 
@@ -31,12 +39,15 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "api_helpers.hpp"
 #include "determinism_helpers.hpp"
+#include "recipe/recipe.hpp"
 #include "tables.hpp"
 #include "wav.hpp"
 
@@ -99,6 +110,42 @@ Wav wav_bytes(const std::string& fixture, std::uint32_t rate, std::size_t block)
 
 const char* const kFixtures[] = {api::kBeat0, api::kBeat6};
 
+std::vector<std::string> starter_paths() {
+  std::vector<std::string> out;
+  for (const auto& entry : std::filesystem::directory_iterator(ARCANI_RECIPES_DIR)) {
+    if (entry.path().extension() == ".json" && entry.path().filename() != "recipe.schema.json") {
+      out.push_back(entry.path().string());
+    }
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+// The first frames of the starter windows, each `length` frames long and
+// inside the session of n frames.
+std::set<std::uint64_t> starter_windows(const arcani::recipe::Recipe& r, std::uint32_t rate, std::uint64_t n,
+                                        std::uint64_t length) {
+  std::vector<double> centers = {static_cast<double>(n) / rate};
+  if (r.master.has_value() && r.master->gain.has_value()) {
+    for (const auto& ramp : r.master->gain->ramps) {
+      for (double share : {0.0, 0.5, 1.0}) {
+        centers.push_back(ramp.start_s + share * ramp.duration_s);
+      }
+    }
+  }
+  if (r.loop.has_value()) {
+    centers.push_back(r.loop->opening_s + 0.5 * r.loop->body_s);
+    centers.push_back(r.loop->opening_s + r.loop->body_s);
+  }
+  std::set<std::uint64_t> out;
+  for (double c : centers) {
+    const auto center = static_cast<std::uint64_t>(c * rate);
+    const std::uint64_t first = center < length / 2 ? 0 : center - length / 2;
+    out.insert(std::min(first, n - length));
+  }
+  return out;
+}
+
 }  // namespace
 
 TEST_CASE("row block-sizes holds 1, 64, 512, 4096, and an odd size", "[determinism]") {
@@ -145,6 +192,54 @@ TEST_CASE("two compiles and renders in one process give the same WAV bytes", "[d
       const std::uint64_t count = det::differing_bytes(first.bytes, second.bytes);
       INFO(fixture << " at " << rate << " Hz: " << count << " differing bytes, row allows " << allowed);
       CHECK(static_cast<double>(count) <= allowed);
+    }
+  }
+}
+
+TEST_CASE("every starter renders the same samples at every block size in every window", "[determinism][starters]") {
+  const std::vector<std::string> paths = starter_paths();
+  INFO("recipes/ holds no starter recipe (recipes/focus.json, Story 6.3)");
+  REQUIRE_FALSE(paths.empty());
+  const std::vector<std::size_t> sizes = block_sizes();
+  const double allowed = differing_bytes_row("block-size-invariance");
+  for (const std::string& path : paths) {
+    INFO(path);
+    const std::string text = api::read_file(path);
+    const auto parsed = arcani::recipe::parse(text);
+    REQUIRE(parsed.recipe.has_value());
+    for (std::uint32_t rate : sample_rates()) {
+      api::PlanPtr plan = api::compile_ok(text, api::options(ARC_MODE_FINAL, rate));
+      const std::uint64_t n = arc_plan_frame_count(plan.get());
+      const std::uint64_t length = rate / 4;
+      REQUIRE(n > length);
+      api::RendererPtr r = api::renderer(plan.get());
+      const auto window = [&](std::uint64_t first, std::size_t block) {
+        std::vector<double> out;
+        api::seek(r.get(), first);
+        const std::string failure =
+            det::render_in_blocks(r.get(), length, block, [&out](const double* samples, std::size_t frames) {
+              out.insert(out.end(), samples, samples + 2 * frames);
+            });
+        REQUIRE(failure.empty());
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(out.data());
+        return std::vector<std::uint8_t>(bytes, bytes + out.size() * sizeof(double));
+      };
+      const std::set<std::uint64_t> starts = starter_windows(*parsed.recipe, rate, n, length);
+      CHECK(starts.size() >= 2);
+      for (std::uint64_t first : starts) {
+        const std::vector<std::uint8_t> reference = window(first, kReferenceBlock);
+        INFO("window from frame " << first << " at " << rate << " Hz");
+        CHECK(std::any_of(reference.begin(), reference.end(), [](std::uint8_t b) { return b != 0; }));
+        for (std::size_t block : sizes) {
+          const std::uint64_t count = det::differing_bytes(window(first, block), reference);
+          INFO(block << " frames per call: " << count << " differing bytes, row allows " << allowed);
+          CHECK(static_cast<double>(count) <= allowed);
+        }
+      }
+      // Must fail: the next window is another signal.
+      const std::uint64_t first = *starts.begin();
+      CHECK_FALSE(static_cast<double>(det::differing_bytes(window(first + 1, kReferenceBlock),
+                                                           window(first, kReferenceBlock))) <= allowed);
     }
   }
 }

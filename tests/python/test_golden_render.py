@@ -6,12 +6,18 @@ Contract with `tools/golden_check.py render --renderer EXE --platform P
 --out DIR [--tolerance FILE] [--design-log FILE] [--golden-dir DIR ...]
 [--repo-root DIR]`:
 
-- Renders every rate of every signed entry with `arcani-render RECIPE --out
+- Renders every rate of every signed entry, and of every pending entry that
+  lists a recipe (Story 6.3), with `arcani-render RECIPE --out
   WAV --report REPORT --rate R --mode final` and writes `DIR/manifest.json`
   as `{"platform": P, "renders": [{"recipe", "rate", "exit_code", "sha256",
   "determinism_key"}, ...]}`; `sha256` is the SHA-256 of the whole WAV file
   (header included, lowercase hex), equal to a direct render's, and
-  `determinism_key` is the report's. Pending entries render nothing.
+  `determinism_key` is the report's. A pending entry without a recipe
+  renders nothing.
+- No two WAVs exist at once in the temp directory: each is deleted before
+  the next render starts (one 48 kHz WAV of a 45 min starter is about
+  780 MB, the 44.1 and 48 kHz pair about 1.5 GB), and none is left
+  when the mode ends (Story 6.3).
 - Any non-zero render exit is recorded and makes the mode exit 1 after the
   manifest is written: a doctored copy of stub-chain-1s-beat-6.json with
   loudness_gain_db 0.00 fails limiter_idle in final mode (exit 4).
@@ -27,9 +33,11 @@ that validate, and wav/stub-chain-1s-beat-6-48000.wav, a strict LFS pointer
 whose oid is the 48 kHz record sha256 and whose size is the 48 kHz WAV
 size. A fresh render of the fixture at each rate on this platform hashes to
 its record (pinned like ci/hash_expected.json). End to end: render mode on
-the self-test directory, copied as all four platforms, then compare with
-`--golden-dir golden --golden-dir tests/data/golden-selftest` passes and
-reports every pending starter.
+`golden` and the self-test directory, copied as all four platforms, then
+compare with `--golden-dir golden --golden-dir tests/data/golden-selftest`
+passes and reports every pending starter. A starter is 45 min long, so these
+tests render the real manifest against a repo root where each starter's path
+holds the 1 s self-test fixture (golden_common.short_root).
 
 Every must-fail input is doctored in a temp copy. The binary tests skip
 only when cmake is not on PATH, or when Windows application control blocks
@@ -37,13 +45,15 @@ a binary (preview_common).
 """
 
 import json
+import os
 import shutil
+import sys
 
 import pytest
 
 import golden_common as g
 import preview_common as common
-from golden_common import SELF_RECIPE, SELF_STEM
+from golden_common import OTHER_RECIPE, OTHER_STEM, SELF_RECIPE, SELF_STEM
 
 
 @pytest.fixture(scope="module")
@@ -61,17 +71,17 @@ def direct(render, recipe, rate, out_dir):
     return r.returncode, g.sha256_file(wav), key, wav.stat().st_size
 
 
-def run_render(render, golden_dir, platform, out, *extra, repo_root=g.REPO_ROOT, tolerance=None):
+def run_render(render, golden_dir, platform, out, *extra, repo_root=g.REPO_ROOT, tolerance=None, env=None):
     return g.check(["render", "--renderer", render, "--platform", platform, "--out", out,
                     "--golden-dir", golden_dir, "--repo-root", repo_root,
-                    "--tolerance", tolerance or g.TOLERANCE, "--design-log", g.DESIGN_LOG, *extra])
+                    "--tolerance", tolerance or g.TOLERANCE, "--design-log", g.DESIGN_LOG, *extra], env=env)
 
 
 def synthetic_golden(tmp_path, rates=(44100,), pending=False, recipe=SELF_RECIPE, name="gd"):
     d = tmp_path / name
     entries = [{"name": "render-entry", "recipe": recipe, "rates": list(rates), "mode": "final"}]
     if pending:
-        entries.append({"name": "Focus", "status": "pending", "story": "6-3-focus-starter"})
+        entries.append({"name": "starter-without-recipe", "status": "pending", "story": "6-3-focus-starter"})
     g.write_json(d / "manifest.json", {"source": "Story 6.1 harness", "entries": entries})
     (d / "records").mkdir(exist_ok=True)
     return d
@@ -186,16 +196,103 @@ def test_render_mode_renders_nothing_for_pending_entries(render, tmp_path):
     assert [(x["recipe"], x["rate"]) for x in data["renders"]] == [(SELF_RECIPE, 44100)]
 
 
-def test_render_mode_on_the_real_pending_manifest_renders_nothing(render, tmp_path):
-    if any(e.get("status") != "pending" for e in g.read_json(g.GOLDEN / "manifest.json")["entries"]):
-        pytest.skip("golden/manifest.json has a signed entry (after Story 6.1)")
+def pending_golden(tmp_path, recipe=OTHER_RECIPE, rates=(44100, 48000)):
+    """A golden directory whose only entry is pending and lists a recipe."""
+    d = tmp_path / "pending-gd"
+    g.write_json(d / "manifest.json", {"source": "Story 6.3 harness", "entries": [
+        {"name": "listed-starter", "status": "pending", "story": "6-3-focus-starter", "recipe": recipe,
+         "rates": list(rates), "mode": "final"}]})
+    return d
+
+
+def test_render_mode_renders_a_pending_entry_that_lists_a_recipe(render, tmp_path):
     out = tmp_path / "out"
-    r = run_render(render, g.GOLDEN, "windows-x64", out)
+    r = run_render(render, pending_golden(tmp_path), "macos-arm64", out)
     assert r.returncode == 0, g.output(r)
-    assert g.read_json(out / "manifest.json") == {"platform": "windows-x64", "renders": []}
+    data = g.read_json(out / "manifest.json")
+    assert data["platform"] == "macos-arm64"
+    assert [(x["recipe"], x["rate"]) for x in data["renders"]] == [(OTHER_RECIPE, 44100), (OTHER_RECIPE, 48000)]
+    for x in data["renders"]:
+        code, sha, key, _ = direct(render, g.REPO_ROOT / OTHER_RECIPE, x["rate"], tmp_path / "d")
+        assert (x["exit_code"], x["sha256"], x["determinism_key"]) == (0, sha, key) and code == 0, x
+    assert list(out.glob("*.wav")) == []
 
 
-def test_render_mode_records_exit_4_and_exits_1(render, tmp_path):
+def test_render_mode_copies_the_wav_of_a_pending_tolerance_pair(render, tmp_path):
+    tol = g.write_tolerance(tmp_path / "tol.json", [g.tolerance_entry("windows-arm64", OTHER_STEM, 44100)])
+    d = pending_golden(tmp_path)
+    for platform, want in (("windows-arm64", [f"{OTHER_STEM}-44100.wav"]), ("windows-x64", [f"{OTHER_STEM}-44100.wav"]),
+                           ("android-arm64", [])):
+        out = tmp_path / f"out-{platform}"
+        r = run_render(render, d, platform, out, tolerance=tol)
+        assert r.returncode == 0, g.output(r)
+        assert sorted(p.name for p in out.glob("*.wav")) == want, platform
+        for name in want:
+            assert g.sha256_file(out / name) == g.read_json(out / "manifest.json")["renders"][0]["sha256"], platform
+
+
+def test_render_mode_on_the_real_manifest_renders_exactly_the_listed_recipes(render, tmp_path):
+    """The entries of golden/manifest.json that list a recipe are rendered at
+    each of their rates, and the others not at all."""
+    want = g.manifest_recipes(g.GOLDEN)
+    assert [x for x in want if x[0] == "recipes/focus.json"] == [("recipes/focus.json", 44100),
+                                                                 ("recipes/focus.json", 48000)], want
+    out = tmp_path / "out"
+    r = run_render(render, g.GOLDEN, "windows-x64", out, repo_root=g.short_root(tmp_path / "root", g.GOLDEN))
+    assert r.returncode == 0, g.output(r)
+    data = g.read_json(out / "manifest.json")
+    assert data["platform"] == "windows-x64"
+    assert [(x["recipe"], x["rate"]) for x in data["renders"]] == want
+    assert all(x["exit_code"] == 0 and g.HEX64.match(x["sha256"]) for x in data["renders"]), data
+
+
+FAKE_RENDERER = """import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+wav, report = Path(args[args.index("--out") + 1]), Path(args[args.index("--report") + 1])
+rate = int(args[args.index("--rate") + 1])
+found = sorted(str(p) for p in Path(os.environ["FAKE_RENDER_TEMP"]).rglob("*.wav"))
+with open(os.environ["FAKE_RENDER_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({"rate": rate, "wavs": found}) + "\\n")
+wav.write_bytes(b"fake" * rate)
+report.write_text(json.dumps({"determinism_key": {"recipe_hash": "0" * 64, "asset_hashes": [],
+                                                  "engine_version": "0.0.1", "sample_rate": rate}}))
+"""
+
+
+def test_render_mode_never_holds_two_wavs_at_once(tmp_path):
+    """A stand-in renderer lists the WAVs that exist when each render starts."""
+    script = tmp_path / "fake.py"
+    script.write_text(FAKE_RENDERER, encoding="utf-8")
+    if sys.platform == "win32":
+        exe = tmp_path / "fake.cmd"
+        exe.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+    else:
+        exe = tmp_path / "fake.sh"
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        os.chmod(exe, 0o755)
+    temp, log = tmp_path / "temp", tmp_path / "log.txt"
+    temp.mkdir()
+    env = g.clean_env(TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), FAKE_RENDER_TEMP=str(temp),
+                      FAKE_RENDER_LOG=str(log))
+    d = pending_golden(tmp_path)
+    data = g.read_json(d / "manifest.json")
+    data["entries"].append({"name": "signed-entry", "recipe": SELF_RECIPE, "rates": [44100, 48000], "mode": "final"})
+    g.write_json(d / "manifest.json", data)
+    out = tmp_path / "out"
+    r = run_render(exe, d, "windows-x64", out, env=env)
+    assert r.returncode == 0, g.output(r)
+    calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert [c["rate"] for c in calls] == [44100, 48000, 44100, 48000], calls
+    assert [c["wavs"] for c in calls] == [[], [], [], []], calls
+    assert list(temp.rglob("*.wav")) == []
+    # Each hash is of the whole file.
+    assert [x["sha256"] for x in g.read_json(out / "manifest.json")["renders"]] == [
+        g.sha256_bytes(b"fake" * c["rate"]) for c in calls]
+
+
+@pytest.mark.parametrize("pending", [False, True], ids=["signed", "pending"])
+def test_render_mode_records_exit_4_and_exits_1(render, tmp_path, pending):
     repo = tmp_path / "root"
     src = (g.REPO_ROOT / SELF_RECIPE).read_text(encoding="utf-8")
     member = '"loudness_gain_db": -10.00,'
@@ -203,7 +300,8 @@ def test_render_mode_records_exit_4_and_exits_1(render, tmp_path):
     path = repo / "recipes" / "doctored-gain-0.json"
     path.parent.mkdir(parents=True)
     path.write_text(src.replace(member, '"loudness_gain_db": 0.00,'), encoding="utf-8", newline="\n")
-    d = synthetic_golden(tmp_path, rates=(48000,), recipe="recipes/doctored-gain-0.json")
+    make = pending_golden if pending else synthetic_golden
+    d = make(tmp_path, rates=(48000,), recipe="recipes/doctored-gain-0.json")
     out = tmp_path / "out"
     r = run_render(render, d, "windows-x64", out, repo_root=repo)
     assert r.returncode == 1, g.output(r)
@@ -235,13 +333,17 @@ def test_render_mode_copies_wavs_for_tolerance_pairs(render, tmp_path):
 
 def test_end_to_end_selftest_on_four_platforms_with_the_real_golden_dir(render, tmp_path):
     out = tmp_path / "out"
-    r = run_render(render, g.SELFTEST, "windows-x64", out)
+    repo = g.short_root(tmp_path / "root", g.GOLDEN, g.SELFTEST)
+    r = run_render(render, g.GOLDEN, "windows-x64", out, "--golden-dir", g.SELFTEST, repo_root=repo)
     assert r.returncode == 0, g.output(r)
+    rendered = [(x["recipe"], x["rate"]) for x in g.read_json(out / "manifest.json")["renders"]]
+    assert rendered == g.manifest_recipes(g.GOLDEN) + g.manifest_recipes(g.SELFTEST), rendered
     root = tmp_path / "artifacts"
     g.copy_artifact_for_platforms(out, root)
     sprint = g.sprint_copy(tmp_path / "s.yaml")
     r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", g.SELFTEST, "--strict-pointers",
-                 "--sprint-status", sprint, "--design-log", g.DESIGN_LOG, "--tolerance", g.TOLERANCE])
+                 "--repo-root", repo, "--sprint-status", sprint, "--design-log", g.DESIGN_LOG,
+                 "--tolerance", g.TOLERANCE])
     assert r.returncode == 0, g.output(r)
     for e in g.read_json(g.GOLDEN / "manifest.json")["entries"]:
         if e.get("status") == "pending":
@@ -249,22 +351,23 @@ def test_end_to_end_selftest_on_four_platforms_with_the_real_golden_dir(render, 
     # A doctored compare of the same artifacts fails: one changed render byte,
     # a missing record (doctored copy of the self-test dir), a late pending.
     data = g.read_json(root / "golden-macos-arm64" / "manifest.json")
-    data["renders"][0]["sha256"] = g.fake_sha(SELF_STEM, data["renders"][0]["rate"], "changed")
+    row = next(x for x in data["renders"] if x["recipe"] == SELF_RECIPE)
+    row["sha256"] = g.fake_sha(SELF_STEM, row["rate"], "changed")
     g.write_json(root / "golden-macos-arm64" / "manifest.json", data)
     r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", g.SELFTEST,
-                 "--sprint-status", sprint, "--design-log", g.DESIGN_LOG])
+                 "--repo-root", repo, "--sprint-status", sprint, "--design-log", g.DESIGN_LOG])
     assert r.returncode == 1, g.output(r)
     assert g.line_with(r, "macos-arm64"), g.output(r)
     g.copy_artifact_for_platforms(out, root)
     late = g.sprint_copy(tmp_path / "late.yaml", "done")
     r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", g.SELFTEST,
-                 "--sprint-status", late, "--design-log", g.DESIGN_LOG])
+                 "--repo-root", repo, "--sprint-status", late, "--design-log", g.DESIGN_LOG])
     assert r.returncode == 1, g.output(r)
     copy = tmp_path / "selftest-copy"
     shutil.copytree(g.SELFTEST, copy)
     (copy / "records" / f"{SELF_STEM}-44100.json").unlink()
     r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", copy,
-                 "--sprint-status", sprint, "--design-log", g.DESIGN_LOG])
+                 "--repo-root", repo, "--sprint-status", sprint, "--design-log", g.DESIGN_LOG])
     assert r.returncode == 1, g.output(r)
     # The copy is not exempt from listening_result (Story 6.2), so its 48 kHz record
     # may fail too; the missing 44.1 kHz record must have its own line.
