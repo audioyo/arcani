@@ -26,9 +26,9 @@
 //
 // Starter recipes (Story 6.3): every recipes/*.json but the schema, compiled
 // in final mode at each rate. At the start, middle, and end of each gain ramp
-// (master, theta reference, and gamma PAC layer), the middle of the first loop
-// body, the first seam, and the session end, one renderer seeks to a 0.25 s
-// window and renders it at every member of row `block-sizes`; the samples are
+// (master, theta reference, gamma PAC, and binaural layer), the middle of the
+// first loop body, the first seam, and the session end, one renderer seeks to a
+// 0.25 s window and renders it at every member of row `block-sizes`; the samples are
 // the 4096-frame ones bit for bit. The window times come from the recipe
 // (recipe/recipe.hpp); the engine is reached through the public header only.
 
@@ -139,6 +139,7 @@ std::set<std::uint64_t> starter_windows(const arcani::recipe::Recipe& r, std::ui
   add_ramps(r.master);
   add_ramps(r.theta_reference);
   add_ramps(r.gamma_pac);
+  add_ramps(r.binaural);
   if (r.loop.has_value()) {
     centers.push_back(r.loop->opening_s + 0.5 * r.loop->body_s);
     centers.push_back(r.loop->opening_s + r.loop->body_s);

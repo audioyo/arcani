@@ -172,3 +172,6 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-3-focus-starter.md`
   summary: (owner: the first story that adds an entry to `ci/hash_tolerance.json`) Measure how long `measured_dbfs_wavs` takes on a 45 min render before tolerance mode is used on a starter: it loops over about 259 million samples in plain Python, per platform and rate, inside `hash-compare` (5 min budget).
   evidence: Code review of Story 6.3, unmeasured (severity medium, unverified; timing one full-length pair settles it). No tolerance entry exists today, so nothing reaches it.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-5-relax-starter.md`
+  summary: (owner Story 6.6) The starter window checks read the left channel only (`gain_problems`, timing, clicks); Sleep's two ears differ, so its row needs the binaural taps and output checked in both ears.
+  evidence: Code review of Story 6.5. For Focus, Learn, and Relax `channel_problems` proves both ears hold the same bits, but it is skipped for a recipe with a binaural layer.

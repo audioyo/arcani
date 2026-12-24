@@ -40,6 +40,7 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Seed policy | recipe seed for tooling and tests; fresh seed per play in consumer app, stored on device | proposed | 2026-10-27 (l) |
 | Focus loop and level | opening 300 s, body 600 s, master gain only; stored gain -36.37 dB | engineering default | 2026-12-23 (ttt) |
 | Learn loop and level | opening 300 s, body 600 s, master gain only; stored gain -35.65 dB | engineering default | 2026-12-24 (uuu) |
+| Relax ramps and level | layer gains from silence to full from 0 s: theta reference over 600 s, gamma PAC over 120 s; master at full from the start, to silence over 1500 to 1800 s; no loop; stored gain -36.50 dB | engineering default | 2026-12-24 (vvv) |
 | v0.1 starter values | gamma PAC 250 Hz carrier, AM at 40 Hz; theta reference 450 Hz carrier; Learn 5.5 Hz; Relax 30 min with a 5 min end fade, depth 25 percent; Focus 5 min and Learn 2 min end fade; Sleep 45 min with 5 min fade, steady 2 Hz delta | provisional | 2026-10-27 (m), (n); 2026-11-26 (eee); 2026-12-22 (rrr) |
 | Looping max run time (v0.1) | Focus 45 min, Learn 20 min; loop.mode picks the row and the session ends at it | engineering default | 2026-10-27 (m), 2026-11-14 (uu) |
 | v0.1 starter loudness target | -36 LUFS-I | engineering default | 2026-10-27 (m) |
@@ -93,6 +94,23 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-24 (vvv): Relax starter: layer ramps, one master fade, stored gain (S6.5)
+
+- **Layer ramps:** both layer gains start at 0 s from silence: the theta reference reaches full level at 600 s (entry (r)), the gamma PAC layer at 120 s (entry (t)). Relax is the first starter whose layers have their own gain ramps. Both layers are silent on the first sample only, together, so the rule `coupling.theta_silent` passes.
+- **Balance while the ramps run:** the gamma PAC layer rises five times faster, so it leads the theta reference throughout the first 10 min: the theta reference's layer gain is 20.4 dB below gamma's at 2 min and 6.0 dB below at 5 min. This follows from entries (r) and (t).
+- **Nearly silent opening:** at 10 s the layer gains are -35 dB for gamma PAC and -63 dB for the theta reference.
+- **Ramps not heard yet:** the planned earbud listen (10:00 to 13:00) starts after the ramps, so they are first judged by ear at Story 6.7 unless Audio also plays the opening.
+- **Master gain:** full from the first sample, then one ramp to silence over 1500 to 1800 s (entry (rrr)). A master ramp-in would multiply the two layer ramps.
+- **No loop:** the session plays once and ends at 1800 s, so it has no seam.
+- **Stored gain:** `--store-gain` on the dev PC (48 kHz) wrote `loudness_gain_db` -36.50 and loudness hash `36ca1d86...`; the window `[600 s, 1500 s)`, the longest stretch with no ramp, read 0.500 LUFS-I at unit gain. A 44.1 kHz store gives the same stored gain and loudness hash. Store it again only on the dev PC with a reason logged here.
+- **Measured (dev PC, full-length final renders at both rates):** 148 Hz minimum spacing in both ears, window -36.00 LUFS-I, whole session -36.61 LUFS-I, true peak -30.5 dBTP, limiter idle.
+- **Tests extended:** the starter tests now measure each layer's gain against its schedule, and time the first whole swell or burst of a session, which the timing tool's 0.5 s trim left out. Both apply to every starter. No threshold changes.
+- **CI estimate:** full windows-arm64 measured 37.4 of 45 min in Story 6.4, and Relax adds an estimated 1.5 to 3 min (86 to 90 percent). Timing the start window twice adds a little more to every starter. If the PR run shows it above 85 percent, its budget goes from 45 to 50 min (approved by Audio, 2026-12-24). The other jobs are expected to stay below 85 percent. Billed minutes stay 0.
+- **Unchanged:** no engine formula, sample, hash pin, existing recipe hash, threshold, or CI budget.
+- **Source:** Story 6.5 spec (`_bmad-output/implementation-artifacts/spec-6-5-relax-starter.md`); entries (m), (r), (t), (rrr).
+- **Decided by:** Audio, 2026-12-24 (spec approval).
+- **Status:** engineering default.
 
 ### 2026-12-24 (uuu): Learn starter: loop times, master ramps, stored gain (S6.4)
 

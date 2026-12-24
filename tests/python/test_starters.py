@@ -566,8 +566,9 @@ def timing_problems(w, gamma=None):
 
 
 def schedule_problems(w, name, before, after, gain):
-    """after / before is the law of the gain member `gain` on every frame, and
-    the ramp tool finds no change shorter than its row."""
+    """after / before is the law of the gain member `gain` on every frame, never
+    exactly 0 where the law is above 0 (the start of a ramp is below the match
+    limit), and the ramp tool finds no change shorter than its row."""
     tool = gc.tool()
     frames = np.arange(w.first, w.first + w.total, dtype=np.uint64)
     want = gc.reference_gain().values(gain, w.fs, frames)
@@ -581,6 +582,9 @@ def schedule_problems(w, name, before, after, gain):
     worst = float(np.max(np.abs(est[read] - want[read])))
     if not worst < 10.0 ** (table_row("reference-match").value / 20.0):
         p.append(f"{name} gain {worst} off its schedule")
+    silent = np.count_nonzero((est[read] == 0.0) & (want[read] > 0.0))
+    if silent:
+        p.append(f"{name} gain is exactly 0 on {silent} frames where its schedule is above 0")
     r = tool.check(f"{name} ramps", before, after, w.fs)
     if r["result"] != "pass":
         p.append(str(r))
@@ -730,9 +734,13 @@ def test_the_start_window_checks_catch_late_first_swells_and_a_wrong_layer_ramp(
         gamma[:until] = np.roll(gamma, late)[:until]
         found = timing_problems(w, gamma)
         assert len(found) == 1 and "first swells" in found[0], found
-    # Each layer ramp judged against one twice as long.
-    for _, _, layer in gc.LAYER_PAIRS:
+    # Each ramped layer silent for the first second, and its ramp judged against one twice as long.
+    for _, after, layer in gc.LAYER_PAIRS:
         if "gain" in w.recipe.get(layer, {}):
+            zeroed = w.eng[after].copy()
+            zeroed[:2 * fs] = 0.0
+            found = gain_problems(w, **{after: zeroed})
+            assert any(p.startswith(f"{layer} gain is exactly 0 on ") for p in found), found
             other = copy.deepcopy(w.recipe)
             other[layer]["gain"]["ramps"][0]["duration_s"] *= 2
             found = gain_problems(w, other)

@@ -20,6 +20,7 @@ Sources and status per value:
 - Sleep (design log (n)): Lee et al. 2024 cycled the beat rate over 0 to 3 Hz every 60 s; it never swept once from 3 Hz to 0 Hz. The 60 s cycle and range are sourced; the sinusoid shape, its start phase (set in the signal spec), and the steady 2 Hz theta reference rate are engineering defaults.
 - Focus loop: opening 300 s, body 600 s, seams at 15, 25, and 35 min; both level changes are master ramps (design log 2026-12-23 (ttt)). `recipes/focus.json` holds the built recipe.
 - Learn loop: opening 300 s, body 600 s, one seam at 15 min; both level changes are master ramps (design log 2026-12-24 (uuu)). `recipes/learn.json` holds the built recipe.
+- Relax ramps: layer gains from silence to full from 0 s, theta reference over 600 s and gamma PAC over 120 s; the master starts at full and fades to silence over 1500 to 1800 s; no loop, no seam (design log 2026-12-24 (vvv)). `recipes/relax.json` holds the built recipe.
 
 No starter runs gamma and binaural together: a 250/256 Hz binaural pair in Relax would sit 4 Hz from gamma's 260 Hz side frequency and fail the spacing rule (design log (i)).
 
