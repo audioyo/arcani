@@ -35,7 +35,7 @@ size. A fresh render of the fixture at each rate on this platform hashes to
 its record (pinned like ci/hash_expected.json). End to end: render mode on
 `golden` and the self-test directory, copied as all four platforms, then
 compare with `--golden-dir golden --golden-dir tests/data/golden-selftest`
-passes and reports every pending starter. A starter is 45 min long, so these
+passes and reports every pending starter. A starter is 20 to 45 min long, so these
 tests render the real manifest against a repo root where each starter's path
 holds the 1 s self-test fixture (golden_common.short_root).
 
@@ -235,8 +235,8 @@ def test_render_mode_on_the_real_manifest_renders_exactly_the_listed_recipes(ren
     """The entries of golden/manifest.json that list a recipe are rendered at
     each of their rates, and the others not at all."""
     want = g.manifest_recipes(g.GOLDEN)
-    assert [x for x in want if x[0] == "recipes/focus.json"] == [("recipes/focus.json", 44100),
-                                                                 ("recipes/focus.json", 48000)], want
+    for recipe in ("recipes/focus.json", "recipes/learn.json"):
+        assert [x for x in want if x[0] == recipe] == [(recipe, 44100), (recipe, 48000)], want
     out = tmp_path / "out"
     r = run_render(render, g.GOLDEN, "windows-x64", out, repo_root=g.short_root(tmp_path / "root", g.GOLDEN))
     assert r.returncode == 0, g.output(r)

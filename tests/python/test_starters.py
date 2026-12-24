@@ -1,8 +1,8 @@
-"""The v0.1 starter recipes (Story 6.3 Focus; Stories 6.4 to 6.6 add Learn,
-Relax, and Sleep), one row of STARTERS each.
+"""The v0.1 starter recipes (Story 6.3 Focus, Story 6.4 Learn; Stories 6.5
+and 6.6 add Relax and Sleep), one row of STARTERS each.
 
-Contract with recipes/<name>.json (spec-6-3-focus-starter.md;
-starter-recipes.md):
+Contract with recipes/<name>.json (spec-6-3-focus-starter.md,
+spec-6-4-learn-starter.md; starter-recipes.md):
 
 - Focus: theta reference, a 450 Hz sine carrier amplitude-modulated by the
   sine envelope at a fixed 6 Hz theta rate, 75 percent depth; gamma PAC
@@ -11,6 +11,13 @@ starter-recipes.md):
   -36 LUFS-I. Master gain only: silence to full over 0 to 300 s, full to
   silence over 2400 to 2700 s. Loop mode focus, opening 300 s, body 600 s,
   max run time 45 min, so seams at 900, 1500, and 2100 s.
+- Learn: theta reference, a 450 Hz sine carrier amplitude-modulated by the
+  sine envelope at a fixed 5.5 Hz theta rate, 75 percent depth; gamma PAC
+  layer, a 250 Hz sine carrier amplitude-modulated at 40 Hz in a smooth
+  swell peaking at coupling phase 0 degrees, 100 percent depth; no binaural
+  layer; 1200 s; -36 LUFS-I. Master gain only: silence to full over 0 to
+  300 s, full to silence over 1080 to 1200 s. Loop mode learn, opening
+  300 s, body 600 s, max run time 20 min, so one seam at 900 s.
 - schema_version "1.0"; loudness_gain_db and loudness_hash are stored
   (`arcani-render --store-gain`), the hash equal to tools/recipe_hash.py's.
 - when_to_use equals the "When to use" cell of docs/listening-modes.md.
@@ -20,15 +27,17 @@ starter-recipes.md):
 - rationale cites design log entries as `YYYY-MM-DD (x)`. Every entry cited
   is a heading of docs/design-log.md. For every row of the starter's CITES,
   a cited entry holds the value's text, and the named entry is cited where
-  one is named. The loop body comes from an entry this story adds: its
-  heading names S6.3 and its text holds "600 s".
+  one is named. The loop body comes from an entry the starter's own story
+  adds: its heading names that story (S6.3 for Focus, S6.4 for Learn) and
+  its text holds "600 s".
 - Every recipes/*.json but the schema has a row here, and an entry in
   golden/manifest.json with its recipe, both rates, and mode final.
 
 What is measured:
 
 - Compile in final mode at both rates: the validator passes, and the
-  smallest spacing in each ear is the row's (118 Hz for Focus). Must-fail:
+  smallest spacing in each ear is the row's (118 Hz for Focus, 149 Hz for
+  Learn). Must-fail:
   the theta reference silent at the start (rule coupling.theta_silent), its
   carrier 40 Hz too near the gamma layer (rule spacing), and an edited audio
   field under the stored loudness hash.
@@ -85,7 +94,8 @@ HASH_TOOL = REPO_ROOT / "tools" / "recipe_hash.py"
 # be cited, or None). `window_s` holds whole cycles of every rate, so the FFT
 # tools see a periodic signal, and is long enough for the spectrum tool to
 # part the gamma lines (more than 8 over their spacing in Hz: Focus has lines
-# 2 Hz apart).
+# 2 Hz apart, Learn 5.5 Hz apart). Learn needs an even number of seconds for
+# whole 5.5 Hz cycles; 6 s times no fewer theta cycles than Focus's 5 s.
 STARTERS = {
     "focus": {
         "story": "S6.3",
@@ -117,6 +127,42 @@ STARTERS = {
             ("length and max run time", "Focus 45 min", "2026-10-27 (m)"),
             ("ramp-in", "5 min ramp-in", "2026-10-27 (m)"),
             ("end fade", "last 5 min", "2026-11-26 (eee)"),
+            ("loudness target", "-36 LUFS-I", "2026-10-27 (m)"),
+            ("seed", "recipe seed", "2026-10-27 (l)"),
+            ("loop body", "600 s", None),
+        ),
+    },
+    "learn": {
+        "story": "S6.4",
+        "mode_name": "Learn",
+        "recipe": {
+            "length_s": 1200,
+            "loudness_target_lufs": -36,
+            "theta_reference": {"carrier_hz": 450, "rate_hz": 5.5, "am_depth_percent": 75, "shape": "sine"},
+            "gamma_pac": {"carrier_hz": 250, "rate_hz": 40, "am_depth_percent": 100, "carrier_wave": "sine",
+                          "coupling": "smooth_swell", "coupling_phase_deg": 0},
+            "loop": {"mode": "learn", "opening_s": 300, "body_s": 600, "max_run_time_min": 20},
+            "master": {"gain": {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 300, "to": 1},
+                                                        {"start_s": 1080, "duration_s": 120, "to": 0}]}},
+        },
+        "seams_s": (900,),
+        "spacing_hz": 149,
+        "window_s": 6,
+        "windows": (("start", 0), ("ramp-in", 150), ("full level", 300), ("body", 600), ("seam", 900),
+                    ("fade start", 1080), ("fade", 1140), ("end", 1200)),
+        "cites": (
+            ("theta reference carrier", "450 Hz", "2026-10-27 (g)"),
+            ("theta rate", "sine AM at 5.5 Hz", "2026-10-27 (m)"),
+            ("theta depth", "75 percent", "2026-10-29 (s)"),
+            ("gamma carrier", "250 Hz carrier", "2026-10-27 (m)"),
+            ("gamma rate", "40 Hz", "2026-10-27 (a)"),
+            ("gamma depth", "depth 100 percent", "2026-10-27 (m)"),
+            # Entry (d) sets where the swell peaks; the words "smooth swell" are in (m), which refers to (d).
+            ("swell", "smooth swell at 0 degrees (entry (d))", "2026-10-27 (m)"),
+            ("swell peak and coupling phase", "peaks at 0 degrees", "2026-10-27 (d)"),
+            ("length and max run time", "Learn 20 min", "2026-10-27 (m)"),
+            ("ramp-in", "5 min ramp-in", "2026-10-27 (m)"),
+            ("end fade", "2 min instead of 5", "2026-12-22 (rrr)"),
             ("loudness target", "-36 LUFS-I", "2026-10-27 (m)"),
             ("seed", "recipe seed", "2026-10-27 (l)"),
             ("loop body", "600 s", None),
