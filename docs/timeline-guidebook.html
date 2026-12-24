@@ -739,13 +739,13 @@ var EPICS = [
       ["x","Rationale cites the design log; note matches listening-modes.md; listed as awaiting sign-off"],
       ["x","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
-  { id:"6.4", title:"Learn starter", status:"review",
+  { id:"6.4", title:"Learn starter", status:"done",
     plain:"recipes/learn.json: 450 Hz theta reference at 5.5 Hz, 250 Hz gamma PAC at 40 Hz smooth swell, looping to 20 min with a 2 min fade to silence, -36 LUFS-I.",
-    steps:[true,true,true,true,false,false,false], acs:[
+    steps:[true,true,true,true,true,true,true], acs:[
       ["x","Passes the validator in final mode"],
-      [" ","Passes every assertion at both rates; hashes match; matches the reference"],
+      ["x","Passes every assertion at both rates; hashes match; matches the reference"],
       ["x","Rationale and note checked; listed as awaiting sign-off"],
-      [" ","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
+      ["x","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
   { id:"6.5", title:"Relax starter", status:"backlog",
     plain:"recipes/relax.json: 450 Hz theta reference at 6 Hz ramping in over 10 min, 250 Hz gamma PAC at 40 Hz swell at 25 percent ramping in over 2 min, 30 min with a 5 min fade to silence, -36 LUFS-I.",
@@ -781,6 +781,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-24","8548b48","6.4","PR #36 merged (8548b48): Learn renders agree on all four platforms at both rates; fast and full green after re-runs of two long macOS jobs that were cancelled before their first step (no code failure); fast windows-x64 34.0 of 50 min, full windows-x64 40.3 of 55; earbud listen by Audio: passes (a quick check, not a sign-off); Story 6.4 done; next: Story 6.5"],
   ["2026-12-24","b5465f7","6.4","Learn built: recipes/learn.json (stored gain -35.65 dB), listed as pending so CI compares it on four platforms; tests first by a fresh-context QA agent (1d06598, tests only); code review 1 (17 notes, none about the sound) triaged in the spec, fixes in; ctest, full pytest, and the full-length renders pass after the fixes; not pushed; next: PR, CI, and the earbud listen"],
   ["2026-12-24","201a278","6.4","Story 6.4 started: spec approved by Audio (spec-6-4-learn-starter.md): 300 s opening, 600 s body, one seam at 15 min; not pushed; next: failing tests by a fresh-context QA agent"],
   ["2026-12-23","7cb86c0","6.3","PR #35 merged (7cb86c0): Focus identical on all four platforms at both rates; fast and full green after macOS re-runs (no runner free on GitHub, no code failure); fast windows-x64 40.0 of 50 min, full windows-x64 38.2 of 55; 439d122 fixes a test that failed when parallel tests wrote files; earbud listen by Audio: both tones clear, no ear louder, nothing bothersome (a quick check, not a sign-off); Story 6.3 done; next: Story 6.4 (spec drafted, waits for approval)"],

@@ -2,7 +2,7 @@
 title: 'Story 6.4: Learn starter'
 type: 'feature'
 created: '2026-12-23'
-status: 'in-review'
+status: 'done'
 baseline_commit: '61aab754be940ee76bc7234936ca897836a77ac2'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -57,7 +57,7 @@ context:
 - [x] `golden/manifest.json` -- recipe, rates, and mode on the Learn entry
 - [x] `docs/design-log.md`, `starter-recipes.md` -- loop times and stored gain; correct the log's table row "End fade at the cap (Focus, Learn)", which still says 5 min for Learn (2 min since 2026-12-22 (rrr))
 - [x] `ci/wall_time_budget.json` -- only if the Story 6.3 CI run shows a job above 85 percent
-- [ ] Audio: earbud listen, 5:00 to 8:00 at 48 kHz, noted here
+- [x] Audio: earbud listen, 5:00 to 8:00 at 48 kHz, noted here
 
 **Acceptance Criteria:**
 - Given `recipes/learn.json`, when compiled in final mode, then the validator passes with 149 Hz minimum spacing, and the zero-level check passes from the first sample.
@@ -72,6 +72,7 @@ context:
 - **Tests (1d06598, fresh-context QA agent, tests only):** done. Review 1 then made one check in `test_golden_check.py` stricter and reworded a comment in `test_starters.py`. `tests/cpp/test_determinism.cpp` reaches Learn by itself. The new log heading must be `### 2026-12-24 (uuu): ...` and name S6.4, its text must hold "600 s", and the rationale must cite it. Add the recipe and its manifest keys together: the manifest tests fail with only one.
 - **Recipe:** stored gain -35.65 dB, as in the trial, and the same from a 44.1 kHz store; design log 2026-12-24 (uuu). `ci/wall_time_budget.json` is unchanged: no job of the Story 6.3 run is above 85 percent. The recipe list in `recipes/README.md` now names Learn.
 - **Checked on the dev PC:** the full-length stream scan (clicks included), the reference match, and coupling timing, which the trial left out, pass at both rates.
+- **Earbud listen (Audio, reported 2026-12-24; a quick check, not a sign-off):** asked for 5:00 to 8:00 of the 48 kHz render (SHA-256 `40ffa94ffc0613b4...`). Reported: "it passes". No problem to log.
 
 ## Spec Change Log
 
