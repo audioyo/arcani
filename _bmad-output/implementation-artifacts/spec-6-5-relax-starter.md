@@ -2,8 +2,8 @@
 title: 'Story 6.5: Relax starter'
 type: 'feature'
 created: '2026-12-24'
-status: 'in-progress'
-baseline_commit: '66f1330bb6f2aef0e8b2e24c7e0fb56dd48acf42'
+status: 'in-review'
+baseline_commit: '1b3b42e05f79199f1929a1e9365a837c40cd5cac'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
@@ -59,10 +59,10 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/python/test_starters.py`, `tests/cpp/test_determinism.cpp`, `tests/python/test_golden_check.py`, `tests/python/test_golden_render.py` -- failing tests first, tests only
-- [ ] `recipes/relax.json` -- recipe, then `--store-gain`
-- [ ] `golden/manifest.json` -- recipe, rates, and mode on the Relax entry
-- [ ] `docs/design-log.md`, `starter-recipes.md`, `recipes/README.md` -- ramps, stored gain, measured results, CI estimate
+- [x] `tests/python/test_starters.py`, `tests/cpp/test_determinism.cpp`, `tests/python/test_golden_check.py`, `tests/python/test_golden_render.py` -- failing tests first, tests only
+- [x] `recipes/relax.json` -- recipe, then `--store-gain`
+- [x] `golden/manifest.json` -- recipe, rates, and mode on the Relax entry
+- [x] `docs/design-log.md`, `starter-recipes.md`, `recipes/README.md` -- ramps, stored gain, measured results, CI estimate
 - [ ] `ci/wall_time_budget.json` -- full windows-arm64 45 to 50 min only if the PR run shows it above 85 percent (Audio approved 2026-12-24); any other raise needs Audio
 - [ ] Audio: earbud listen, 10:00 to 13:00 at 48 kHz, noted here
 
@@ -77,9 +77,34 @@ context:
 
 ## Implementation Notes
 
+- **Tests (a1d7a35, fresh-context QA agent, tests only):** done and committed; do not change them. The rationale must cite 2026-10-27 (a), (b), (g), (l), (m), 2026-10-29 (r), (s), 2026-11-01 (t), and 2026-12-22 (rrr). The start window is timed twice for every starter, which adds CI time beyond Relax itself.
+- **Verification runs:** a full `uv run pytest` takes about 25 min with 7 workers. Build first, then run independent groups side by side with at most about 8 busy processes in total. Leave the work uncommitted.
+- **Recipe:** stored gain -36.50 dB, as in the trial, and the same from a 44.1 kHz store; design log 2026-12-24 (vvv). `ci/wall_time_budget.json` is unchanged until the PR run is measured.
+- **Earbud listen:** open. The 48 kHz render is `build/relax/relax-48000.wav` (untracked), SHA-256 `129ae628bc5be03a...`; play 10:00 to 13:00.
+
 ## Spec Change Log
 
 ## Review Triage Log
+
+Review 1, 2026-12-24: blind, edge case, and verification gap reviewers; 15 notes, no gap in verification, no fault in the recipe values.
+
+| Finding | Verdict | Evidence and outcome |
+| --- | --- | --- |
+| Layer gain check cannot see a silent theta start | medium | Confirmed: theta zeroed for 1 s gives no problem from `gain_problems` or `match_problems` (both absolute, 1e-5). The engine is right: no zero after frame 0. Patched |
+| Silent theta must-fail lacks Relax's own shape (gamma ramp kept, theta later) | low | The rule's partial overlaps are pinned by the gain compile vectors (theta fades before gamma, theta rises after gamma). A second case adds little. Rejected |
+| Log: gamma leads "for most of" the first 10 min | low | Its gain is higher throughout: theta is 20.4 dB down at 2 min, 6.0 dB at 5 min. Patched |
+| Earbud listen misses the ramps | low | True; the range is Audio's (entry (sss)). Offered to Audio as an extra listen, and entry (vvv) says where the ramps are judged. Patched |
+| Near-silent opening not logged | low | At 10 s gamma gain is -35 dB, theta -63 dB. Follows from (r) and (t). Patched in (vvv) |
+| Rationale cites (rrr) for the master start | low | (rrr) sets the end fade only. Patched: (vvv) cited for the start |
+| C++ layer windows can vanish unnoticed | low | True of `starts.size() >= 2`, but only by deleting the helper calls; the fix adds a guard. Rejected |
+| C++ helper leaves out the binaural layer gain (two reviewers) | low | Confirmed; the comment says every layer. One line. Patched |
+| Python layer gain check reads the left channel only | low | `channel_problems` proves both ears equal without a binaural layer, so Relax is covered. Deferred to Story 6.6 |
+| No starter test pins the loudness window | low | `test_gain_ramps_loudness.py` pins the window start for the same 10 min ramp shape. Rejected |
+| First swell must-fail uses 20 ms, not twice the row | false | The spec sets 20 ms, and the tool's limit is the same row in both runs |
+| Guidebook behind the branch | low | Confirmed; updated with the implementation commit |
+| Gain without `ramps` raises KeyError in two tests | false | No starter has such a gain, and it would fail loudly |
+| Doubled ramp test fails if a layer ramp starts late | false | No starter has one, and it would fail loudly |
+| Tiled cut assumes whole carrier cycles | false | 450 and 250 Hz are whole over 5 and 6 s in all three rows |
 
 ## Design Notes
 
