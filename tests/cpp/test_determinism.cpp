@@ -25,12 +25,12 @@
 //   each exceed both rows.
 //
 // Starter recipes (Story 6.3): every recipes/*.json but the schema, compiled
-// in final mode at each rate. At the start and end of each master gain ramp,
-// its middle, the middle of the first loop body, the first seam, and the
-// session end, one renderer seeks to a 0.25 s window and renders it at every
-// member of row `block-sizes`; the samples are the 4096-frame ones bit for
-// bit. The window times come from the recipe (recipe/recipe.hpp); the engine
-// is reached through the public header only.
+// in final mode at each rate. At the start, middle, and end of each gain ramp
+// (master, theta reference, and gamma PAC layer), the middle of the first loop
+// body, the first seam, and the session end, one renderer seeks to a 0.25 s
+// window and renders it at every member of row `block-sizes`; the samples are
+// the 4096-frame ones bit for bit. The window times come from the recipe
+// (recipe/recipe.hpp); the engine is reached through the public header only.
 
 #include <arcani/arcani.h>
 
@@ -126,13 +126,19 @@ std::vector<std::string> starter_paths() {
 std::set<std::uint64_t> starter_windows(const arcani::recipe::Recipe& r, std::uint32_t rate, std::uint64_t n,
                                         std::uint64_t length) {
   std::vector<double> centers = {static_cast<double>(n) / rate};
-  if (r.master.has_value() && r.master->gain.has_value()) {
-    for (const auto& ramp : r.master->gain->ramps) {
-      for (double share : {0.0, 0.5, 1.0}) {
-        centers.push_back(ramp.start_s + share * ramp.duration_s);
+  // The start, middle, and end of each ramp of a master or layer that has a gain.
+  const auto add_ramps = [&centers](const auto& holder) {
+    if (holder.has_value() && holder->gain.has_value()) {
+      for (const auto& ramp : holder->gain->ramps) {
+        for (double share : {0.0, 0.5, 1.0}) {
+          centers.push_back(ramp.start_s + share * ramp.duration_s);
+        }
       }
     }
-  }
+  };
+  add_ramps(r.master);
+  add_ramps(r.theta_reference);
+  add_ramps(r.gamma_pac);
   if (r.loop.has_value()) {
     centers.push_back(r.loop->opening_s + 0.5 * r.loop->body_s);
     centers.push_back(r.loop->opening_s + r.loop->body_s);

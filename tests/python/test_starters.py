@@ -1,8 +1,8 @@
-"""The v0.1 starter recipes (Story 6.3 Focus, Story 6.4 Learn; Stories 6.5
-and 6.6 add Relax and Sleep), one row of STARTERS each.
+"""The v0.1 starter recipes (Story 6.3 Focus, Story 6.4 Learn, Story 6.5
+Relax; Story 6.6 adds Sleep), one row of STARTERS each.
 
 Contract with recipes/<name>.json (spec-6-3-focus-starter.md,
-spec-6-4-learn-starter.md; starter-recipes.md):
+spec-6-4-learn-starter.md, spec-6-5-relax-starter.md; starter-recipes.md):
 
 - Focus: theta reference, a 450 Hz sine carrier amplitude-modulated by the
   sine envelope at a fixed 6 Hz theta rate, 75 percent depth; gamma PAC
@@ -18,6 +18,13 @@ spec-6-4-learn-starter.md; starter-recipes.md):
   layer; 1200 s; -36 LUFS-I. Master gain only: silence to full over 0 to
   300 s, full to silence over 1080 to 1200 s. Loop mode learn, opening
   300 s, body 600 s, max run time 20 min, so one seam at 900 s.
+- Relax: theta reference, a 450 Hz sine carrier amplitude-modulated by the
+  sine envelope at a fixed 6 Hz theta rate, 75 percent depth; gamma PAC
+  layer, a 250 Hz sine carrier amplitude-modulated at 40 Hz in a smooth
+  swell peaking at coupling phase 0 degrees, 25 percent depth; no binaural
+  layer; 1800 s; -36 LUFS-I. Layer gains: theta reference silence to full
+  over 0 to 600 s, gamma PAC layer silence to full over 0 to 120 s. Master
+  gain: full from the start, full to silence over 1500 to 1800 s. No loop.
 - schema_version "1.0"; loudness_gain_db and loudness_hash are stored
   (`arcani-render --store-gain`), the hash equal to tools/recipe_hash.py's.
 - when_to_use equals the "When to use" cell of docs/listening-modes.md.
@@ -27,9 +34,9 @@ spec-6-4-learn-starter.md; starter-recipes.md):
 - rationale cites design log entries as `YYYY-MM-DD (x)`. Every entry cited
   is a heading of docs/design-log.md. For every row of the starter's CITES,
   a cited entry holds the value's text, and the named entry is cited where
-  one is named. The loop body comes from an entry the starter's own story
-  adds: its heading names that story (S6.3 for Focus, S6.4 for Learn) and
-  its text holds "600 s".
+  one is named. The loop body of a looping starter comes from an entry the
+  starter's own story adds: its heading names that story (S6.3 for Focus,
+  S6.4 for Learn) and its text holds "600 s".
 - Every recipes/*.json but the schema has a row here, and an entry in
   golden/manifest.json with its recipe, both rates, and mode final.
 
@@ -37,8 +44,9 @@ What is measured:
 
 - Compile in final mode at both rates: the validator passes, and the
   smallest spacing in each ear is the row's (118 Hz for Focus, 149 Hz for
-  Learn). Must-fail:
-  the theta reference silent at the start (rule coupling.theta_silent), its
+  Learn, 148 Hz for Relax). Must-fail:
+  the theta reference silent at the start under a gamma layer at full level
+  (rule coupling.theta_silent), its
   carrier 40 Hz too near the gamma layer (rule spacing), and an edited audio
   field under the stored loudness hash.
 - Default tier: a window of a few seconds (window_s) at each place of the
@@ -47,11 +55,16 @@ What is measured:
   coupling timing, carrier and rate accuracy, AM depth (the theta reference
   by its envelope, the gamma layer by its side frequencies against the
   component table, since a burst's edges are too wide-band for the envelope
-  tool), the master gain law
-  and the ramp tool, limiter idle, clicks, both channels identical, and the
-  binaural taps +0.0. Layer taps are before the master gain, so each layer
-  is measured in every window. Must-fail cases are doctored from the body
-  window. Block-size determinism of the same recipes is
+  tool), the gain law and the ramp tool on the master gain and on the gain
+  of each layer the recipe has, limiter idle, clicks, both channels
+  identical, and the binaural taps +0.0. Timing, accuracy, and depth read
+  the layer taps before the layer and master gains, so each layer is
+  measured in every window, whatever its level. The timing tool leaves out
+  the first 0.5 s of its input, so the start window is timed a second time
+  as three copies end to end (it holds whole cycles), which measures the
+  first whole swell or burst too. Must-fail cases are doctored from the
+  body window, and from the start window for the first swells and the layer
+  ramps. Block-size determinism of the same recipes is
   tests/cpp/test_determinism.cpp (one renderer, every row block-sizes call
   size after a seek).
 - `--scan-tier full` (test_full_length_*): the full-length final render at
@@ -167,6 +180,41 @@ STARTERS = {
             ("loudness target", "-36 LUFS-I", "2026-10-27 (m)"),
             ("seed", "recipe seed", "2026-10-27 (l)"),
             ("loop body", "600 s", None),
+        ),
+    },
+    "relax": {
+        "story": "S6.5",
+        "mode_name": "Relax",
+        "recipe": {
+            "length_s": 1800,
+            "loudness_target_lufs": -36,
+            "theta_reference": {"carrier_hz": 450, "rate_hz": 6, "am_depth_percent": 75, "shape": "sine",
+                                "gain": {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 600, "to": 1}]}},
+            "gamma_pac": {"carrier_hz": 250, "rate_hz": 40, "am_depth_percent": 25, "carrier_wave": "sine",
+                          "coupling": "smooth_swell", "coupling_phase_deg": 0,
+                          "gain": {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 120, "to": 1}]}},
+            "master": {"gain": {"initial": 1, "ramps": [{"start_s": 1500, "duration_s": 300, "to": 0}]}},
+        },
+        "seams_s": (),
+        "spacing_hz": 148,
+        "window_s": 5,
+        "windows": (("start", 0), ("gamma ramp", 60), ("gamma full", 120), ("theta ramp", 300), ("full level", 600),
+                    ("body", 1050), ("fade start", 1500), ("fade", 1650), ("end", 1800)),
+        "cites": (
+            ("theta reference carrier", "450 Hz", "2026-10-27 (g)"),
+            ("theta rate", "sine AM at 6 Hz", "2026-10-27 (m)"),
+            ("theta depth", "75 percent", "2026-10-29 (s)"),
+            ("theta ramp", "from silence to full level over the first 10 minutes", "2026-10-29 (r)"),
+            ("gamma carrier", "250 Hz carrier", "2026-10-27 (m)"),
+            ("gamma rate", "40 Hz", "2026-10-27 (a)"),
+            ("gamma depth", "depth 25 percent", "2026-10-27 (m)"),
+            ("swell", "smooth swell at 0 degrees", "2026-10-27 (m)"),
+            ("coupling phase", "0 degrees", "2026-10-27 (b)"),
+            ("gamma ramp", "from silence to full over the first 2 minutes", "2026-11-01 (t)"),
+            ("length", "30 min", "2026-10-27 (m)"),
+            ("end fade", "last 5 min of its 30", "2026-12-22 (rrr)"),
+            ("loudness target", "-36 LUFS-I", "2026-10-27 (m)"),
+            ("seed", "recipe seed", "2026-10-27 (l)"),
         ),
     },
 }
@@ -404,7 +452,9 @@ def test_must_fail_compiles_are_rejected_by_rule(tapdump, tmp_path, name, fs):
     recipe = load(name)
     if "gamma_pac" in recipe:
         # The zero-level check: gamma sounds from the first sample, the theta reference does not.
+        # A gamma layer that is itself silent at 0 s (Relax) would pass, so its own gain goes too.
         silent = copy.deepcopy(recipe)
+        silent["gamma_pac"].pop("gain", None)
         silent["theta_reference"]["gain"] = {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 1, "to": 1}]}
         r, _ = spacing(tapdump, write_recipe(tmp_path / "silent.json", silent), fs, tmp_path / "a")
         assert r.returncode == 1 and "rule=coupling.theta_silent" in r.stderr, r.stderr
@@ -498,38 +548,59 @@ def depth_problems(w, recipe=None):
 
 
 def timing_problems(w, gamma=None):
+    """Every swell or burst of the cut within row coupling-timing. The tool
+    leaves out TRIM_S at each end, so the session's first swells are timed in
+    the start cut played three times over: it holds whole cycles, so the
+    middle copy measures each of them, the first whole one included."""
     g, t = w.recipe.get("gamma_pac"), w.recipe["theta_reference"]
     if g is None:
         return []
-    r = assertion("coupling_timing").check(
-        w.where, w.left("gamma") if gamma is None else gamma, w.left("theta"), w.fs, float(t["rate_hz"]), t["shape"],
-        float(g["coupling_phase_deg"]), coupling=g["coupling"], gamma_rate_hz=float(g["rate_hz"]))
-    return [] if r["result"] == "pass" else [str(r)]
+    gamma, theta = w.left("gamma") if gamma is None else gamma, w.left("theta")
+    runs = [(w.where, gamma, theta)]
+    if w.first == 0:
+        runs.append((f"{w.where}, first swells", np.tile(gamma, 3), np.tile(theta, 3)))
+    results = [assertion("coupling_timing").check(
+        where, gam, the, w.fs, float(t["rate_hz"]), t["shape"], float(g["coupling_phase_deg"]),
+        coupling=g["coupling"], gamma_rate_hz=float(g["rate_hz"])) for where, gam, the in runs]
+    return [str(r) for r in results if r["result"] != "pass"]
 
 
-def gain_problems(w, output=None):
-    """The output over the join times the stored gain is the master schedule's
-    law on every frame, and the ramp tool finds no change shorter than its row."""
+def schedule_problems(w, name, before, after, gain):
+    """after / before is the law of the gain member `gain` on every frame, and
+    the ramp tool finds no change shorter than its row."""
     tool = gc.tool()
-    output = w.eng["output"] if output is None else output
-    linear = gc.stub_chain().linear_gain(float(w.recipe["loudness_gain_db"]))
-    before = gc.channel(w.eng["join"], 0) * linear
-    after = gc.channel(output, 0)
     frames = np.arange(w.first, w.first + w.total, dtype=np.uint64)
-    want = gc.reference_gain().values(w.recipe.get("master", {}).get("gain"), w.fs, frames)
+    want = gc.reference_gain().values(gain, w.fs, frames)
     est = tool.estimate(before, after)
     read = ~np.isnan(est)
     p = []
     if np.count_nonzero(read) < w.total // 2:
-        p.append(f"the gain is read on only {np.count_nonzero(read)} of {w.total} frames")
+        p.append(f"{name} gain is read on only {np.count_nonzero(read)} of {w.total} frames")
     if not np.any(read):
         return p
     worst = float(np.max(np.abs(est[read] - want[read])))
     if not worst < 10.0 ** (table_row("reference-match").value / 20.0):
-        p.append(f"master gain {worst} off its schedule")
-    r = tool.check("master ramps", before, after, w.fs)
+        p.append(f"{name} gain {worst} off its schedule")
+    r = tool.check(f"{name} ramps", before, after, w.fs)
     if r["result"] != "pass":
         p.append(str(r))
+    return p
+
+
+def gain_problems(w, recipe=None, **doctored):
+    """The master gain (the output over the join times the stored gain) and the
+    gain of each layer the recipe has (its after-gain tap over its before-gain
+    tap; 1.0 throughout without a gain member) follow their schedules.
+    `doctored` taps replace the engine's."""
+    recipe = recipe or w.recipe
+    eng = dict(w.eng, **doctored)
+    linear = gc.stub_chain().linear_gain(float(recipe["loudness_gain_db"]))
+    p = schedule_problems(w, "master", gc.channel(eng["join"], 0) * linear, gc.channel(eng["output"], 0),
+                          recipe.get("master", {}).get("gain"))
+    for before, after, layer in gc.LAYER_PAIRS:
+        if layer in recipe:
+            p += schedule_problems(w, layer, gc.channel(eng[before], 0), gc.channel(eng[after], 0),
+                                   recipe[layer].get("gain"))
     return p
 
 
@@ -566,7 +637,14 @@ def test_the_windows_cover_every_place_and_whole_cycles(name):
     if loop is not None:
         seams = tuple(range(loop["opening_s"] + loop["body_s"], length, loop["body_s"]))
         assert seams == row["seams_s"] and places["seam"] in seams
+    else:
+        assert row["seams_s"] == ()
     assert places["end"] == length
+    # The start, middle, and end of every gain ramp, of the master and of each layer.
+    for schedule, gain in gc.schedules(row["recipe"]).items():
+        for ramp in gain["ramps"]:
+            want = {ramp["start_s"] + share * ramp["duration_s"] for share in (0, 0.5, 1)}
+            assert want <= set(places.values()), (schedule, sorted(want), places)
     if "fade start" in places:
         assert places["fade start"] == row["recipe"]["master"]["gain"]["ramps"][-1]["start_s"]
     for layer in ("theta_reference", "gamma_pac"):
@@ -612,12 +690,16 @@ def test_each_window_check_catches_a_doctored_window(tapdump, tmp_path, name, fs
     # Gain: a fade half as long as the shortest allowed, in the middle of the body.
     short = gc.seconds_to_samples(gc.ramp_min_ms() / 2000.0, fs)
     fade = gc.gain_curve(w.total, 1.0, [(w.total // 2, gc.raised_cosine(1.0, 0.5, short), 0.5)])
-    faded = gain_problems(w, eng["output"] * np.repeat(fade, 2))
-    assert any("off its schedule" in p for p in faded) and any("gain-ramp-min" in p for p in faded), faded
+    after_taps = {"master": "output", **{layer: after for _, after, layer in gc.LAYER_PAIRS if layer in w.recipe}}
+    for schedule, tap in after_taps.items():
+        faded = gain_problems(w, **{tap: eng[tap] * np.repeat(fade, 2)})
+        # Only the faded gain is blamed, by its law and by the ramp tool.
+        assert len(faded) == 2, faded
+        assert faded[0].startswith(f"{schedule} gain ") and "off its schedule" in faded[0], faded
+        assert f"{schedule} ramps" in faded[1] and "gain-ramp-min" in faded[1], faded
     # A silent join: no frame can be read, which is a problem returned, not an error raised.
-    w.eng["join"] = np.zeros_like(eng["join"])
-    assert gain_problems(w) == [f"the gain is read on only 0 of {w.total} frames"]
-    w.eng["join"] = eng["join"]
+    assert gain_problems(w, join=np.zeros_like(eng["join"])) == [
+        f"master gain is read on only 0 of {w.total} frames"]
     # Limiter: one sample reduced. Clicks and channels: one left sample moved.
     at = 2 * (w.total // 2)
     reduced = dict(eng, limiter_gain=eng["limiter_gain"].copy())
@@ -633,6 +715,28 @@ def test_each_window_check_catches_a_doctored_window(tapdump, tmp_path, name, fs
     # Reference: a difference of twice the row.
     w.ref = dict(w.ref, output=w.ref["output"] + 2.0 * 10.0 ** (table_row("reference-match").value / 20.0))
     assert match_problems(w) != []
+
+
+@pytest.mark.parametrize("name, fs", NAME_RATES)
+def test_the_start_window_checks_catch_late_first_swells_and_a_wrong_layer_ramp(tapdump, tmp_path, name, fs):
+    w = Window(tapdump, name, fs, "start", tmp_path)
+    assert w.first == 0
+    if "gamma_pac" in w.recipe:
+        # The gamma layer 20 ms late (ten times the row) in the first 0.45 s of the session only: inside the
+        # tool's trim, so only the repeated start cut shows it.
+        late = gc.seconds_to_samples(10.0 * table_row("coupling-timing").value / 1000.0, fs)
+        until = gc.seconds_to_samples(0.45, fs) - w.cut.start
+        gamma = w.left("gamma").copy()
+        gamma[:until] = np.roll(gamma, late)[:until]
+        found = timing_problems(w, gamma)
+        assert len(found) == 1 and "first swells" in found[0], found
+    # Each layer ramp judged against one twice as long.
+    for _, _, layer in gc.LAYER_PAIRS:
+        if "gain" in w.recipe.get(layer, {}):
+            other = copy.deepcopy(w.recipe)
+            other[layer]["gain"]["ramps"][0]["duration_s"] *= 2
+            found = gain_problems(w, other)
+            assert len(found) == 1 and found[0].startswith(f"{layer} gain ") and "off its schedule" in found[0], found
 
 
 # ------------------------------------------------------------ full length (--scan-tier full)
