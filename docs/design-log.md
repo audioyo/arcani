@@ -39,6 +39,7 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Tone zone time-varying rates (stem motion, effect LFOs, gates) | locked ranges required; values open | open | 2026-10-27 (k) |
 | Seed policy | recipe seed for tooling and tests; fresh seed per play in consumer app, stored on device | proposed | 2026-10-27 (l) |
 | Focus loop and level | opening 300 s, body 600 s, master gain only; stored gain -36.37 dB | engineering default | 2026-12-23 (ttt) |
+| Learn loop and level | opening 300 s, body 600 s, master gain only; stored gain -35.65 dB | engineering default | 2026-12-24 (uuu) |
 | v0.1 starter values | gamma PAC 250 Hz carrier, AM at 40 Hz; theta reference 450 Hz carrier; Learn 5.5 Hz; Relax 30 min with a 5 min end fade, depth 25 percent; Focus 5 min and Learn 2 min end fade; Sleep 45 min with 5 min fade, steady 2 Hz delta | provisional | 2026-10-27 (m), (n); 2026-11-26 (eee); 2026-12-22 (rrr) |
 | Looping max run time (v0.1) | Focus 45 min, Learn 20 min; loop.mode picks the row and the session ends at it | engineering default | 2026-10-27 (m), 2026-11-14 (uu) |
 | v0.1 starter loudness target | -36 LUFS-I | engineering default | 2026-10-27 (m) |
@@ -87,11 +88,24 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Stored loudness gain, rounding, linear gain, and loudness hash | `k` = `100 * (target - L)` rounded to the nearest integer, ties away from zero, stored as two-decimal text; linear gain `c^k` by binary exponentiation, `c` the binary64 nearest `10^(1/2000)`, applied in the master chain in final mode only; loudness hash = SHA-256 of the RFC 8785 form of the top-level loudness-relevant members; final compile rule `final.loudness_hash` | proposed | 2026-11-25 (bbb) |
 | True-peak meters and ceiling | BS.1770-5 Annex 2: 4x oversampling with the printed 48-tap filter (4 phases of 12), no attenuation step, on the 24-bit samples as written; two meters (Python, command-line), equal bit for bit; calibrated on Tech 3341 v4.0 cases 15 to 19 (10 ms raised-cosine fades) and closed-form fs/4 sines within +0.2 dB (`true-peak-meter-over`) and -0.4 dB (`true-peak-meter-under`); every final-mode render at or below -1 dBTP (`true-peak`); `--store-gain` refuses a gain above it | proposed | 2026-11-25 (ddd) |
 | Gain schedules and ramp law | per layer (theta reference, gamma PAC, binaural) and master: an initial gain and up to 8 ramps (`gain-ramp-count`), linear 0 to 1 (`layer-gain`); every ramp a raised cosine in linear gain, at least 10 ms (`gain-ramp-min`), aligned by the seconds-to-samples rule, holding its end value exactly; before- and after-gain taps; coupled gamma rejected where the theta gain is 0 (`coupling.theta_silent`) | engineering default | 2026-11-26 (eee) |
-| End fade at the cap (Focus, Learn) | fade to silence over the last 5 min before the max run time, a master ramp ending at the cap | engineering default | 2026-11-26 (eee) |
+| End fade at the cap (Focus, Learn) | fade to silence over the last 5 min (Focus) or the last 2 min (Learn) before the max run time, a master ramp ending at the cap | engineering default | 2026-11-26 (eee); 2026-12-22 (rrr) |
 | Loudness window, non-looping with ramps | the longest stretch with no layer or master ramp active, the earliest on a tie, at least 60 s (`loudness-window-min`); looping ramps stay out of the first body pass (`gain.loop_body`) | engineering default | 2026-11-26 (eee); 2026-11-01 (w), (x) |
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-24 (uuu): Learn starter: loop times, master ramps, stored gain (S6.4)
+
+- **Learn loop (new values):** the Focus shape (entry (ttt)): opening 300 s, the 5 min ramp-in, then a body of 600 s, so one seam at 900 s before the cap at 1200 s. Loop rule 8 allows a body of up to 780 s here. Every oscillator runs through the seam, so the body length changes no sample; it sets only the loudness window and the seam to check.
+- **Master ramps:** the ramp-in and the end fade are both master ramps (0 to 1 over 0 to 300 s, 1 to 0 over 1080 to 1200 s), as in Focus, so the two layers keep their balance at every level. The fade starts 3 min after the first body pass ends.
+- **Stored gain:** `--store-gain` on the dev PC (48 kHz) wrote `loudness_gain_db` -35.65 and loudness hash `9a8574e2...`; the window `[300 s, 900 s)` read -0.354 LUFS-I at unit gain. Store it again only on the dev PC with a reason logged here.
+- **Measured (dev PC, full-length final renders at both rates):** 149 Hz minimum spacing in both ears, whole session -36.51 LUFS-I, true peak -29.6 dBTP, limiter idle. A 44.1 kHz store gives the same stored gain and loudness hash.
+- **CI estimate:** fast windows-x64 measured 40.0 of 50 min in Story 6.3, and Learn adds an estimated 1.5 min (about 83 percent). Full windows-x64 measured 38.2 of 55 min. The PR run is checked against this. Billed minutes stay 0.
+- **Table corrected:** the row "End fade at the cap (Focus, Learn)" still gave Learn 5 min. It is 2 min since entry (rrr); the value is unchanged here.
+- **Unchanged:** no engine formula, sample, hash pin, existing recipe hash, threshold, or CI budget. No study sets a loop body length.
+- **Source:** Story 6.4 spec (`_bmad-output/implementation-artifacts/spec-6-4-learn-starter.md`); entries (m), (rrr), (ttt).
+- **Decided by:** Audio, 2026-12-24 (spec approval).
+- **Status:** engineering default.
 
 ### 2026-12-23 (ttt): Focus starter: loop times, master ramps, describe-the-sound fields, pending renders compared, budgets (S6.3)
 

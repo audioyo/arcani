@@ -70,8 +70,8 @@ root.
 - The real golden/manifest.json lists exactly four pending entries, named
   for Focus, Learn, Relax, and Sleep, against 6-3-focus-starter,
   6-4-learn-starter, 6-5-relax-starter, and 6-6-sleep-starter. Focus lists
-  recipes/focus.json at 44100 and 48000 in mode final (Story 6.3); the other
-  three list no recipe yet.
+  recipes/focus.json (Story 6.3) and Learn recipes/learn.json (Story 6.4),
+  each at 44100 and 48000 in mode final; the other two list no recipe yet.
 
 Every must-fail input is doctored in a temp copy, never in a stored file.
 No threshold is a literal: the tolerance bound is read from
@@ -544,8 +544,9 @@ def test_a_recipe_file_the_pending_entry_does_not_list_fails_naming_both(tmp_pat
 
 STARTERS = {"focus": "6-3-focus-starter", "learn": "6-4-learn-starter", "relax": "6-5-relax-starter",
             "sleep": "6-6-sleep-starter"}
-# The render keys of each starter whose recipe exists (Story 6.3; 6.4 to 6.6 add theirs).
-LISTED_RECIPES = {"focus": {"recipe": "recipes/focus.json", "rates": [44100, 48000], "mode": "final"}}
+# The render keys of each starter whose recipe exists (Stories 6.3 and 6.4; 6.5 and 6.6 add theirs).
+LISTED_RECIPES = {"focus": {"recipe": "recipes/focus.json", "rates": [44100, 48000], "mode": "final"},
+                  "learn": {"recipe": "recipes/learn.json", "rates": [44100, 48000], "mode": "final"}}
 
 
 def test_real_manifest_lists_the_four_starters_pending():
@@ -584,12 +585,21 @@ def test_real_manifest_validates_and_reports_pending(tmp_path):
     passes(r)
     for e in g.read_json(g.GOLDEN / "manifest.json")["entries"]:
         assert g.line_with(r, "pending", e["name"], e["story"]), g.output(r)
-    # Focus is compared, not only listed: without its renders on one platform it fails.
-    assert ("recipes/focus.json", 48000) in listed, listed
-    g.write_json(root / "golden-android-arm64" / "manifest.json", {"platform": "android-arm64", "renders": []})
-    r = compare()
-    fails(r)
-    assert g.line_with(r, "recipes/focus.json", "48000", "android-arm64"), g.output(r)
+    # Each starter is compared, not only listed: without its renders on one platform it fails.
+    for want in LISTED_RECIPES.values():
+        recipe = want["recipe"]
+        assert {(recipe, rate) for rate in want["rates"]} <= set(listed), listed
+        g.write_json(root / "golden-android-arm64" / "manifest.json",
+                     {"platform": "android-arm64", "renders": [x for x in rows if x["recipe"] != recipe]})
+        r = compare()
+        fails(r)
+        for rate in want["rates"]:
+            assert g.line_with(r, recipe, str(rate), "android-arm64"), g.output(r)
+        # Only that starter is blamed: every other listed recipe still agrees at both rates.
+        for other in LISTED_RECIPES.values():
+            if other is not want:
+                for rate in other["rates"]:
+                    assert g.line_with(r, other["recipe"], str(rate), "renders agree"), g.output(r)
 
 
 def test_real_golden_dir_holds_no_records_or_wavs_yet():

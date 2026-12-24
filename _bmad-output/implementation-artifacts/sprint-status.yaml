@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-01-2026 21:26
-last_updated: 12-23-2026 22:55
+last_updated: 12-24-2026 01:41
 project: Arcani
 project_key: NOKEY
 tracking_system: file-system
@@ -86,7 +86,7 @@ development_status:
   6-1-golden-records-and-git-lfs: done
   6-2-listening-checklist: done
   6-3-focus-starter: done
-  6-4-learn-starter: backlog
+  6-4-learn-starter: review
   6-5-relax-starter: backlog
   6-6-sleep-starter: backlog
   6-7-provisional-sign-off-session-and-v0-1-gate-report: backlog
