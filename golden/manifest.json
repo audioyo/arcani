@@ -5,7 +5,8 @@
      "recipe": "recipes/focus.json", "rates": [44100, 48000], "mode": "final"},
     {"name": "learn", "status": "pending", "story": "6-4-learn-starter",
      "recipe": "recipes/learn.json", "rates": [44100, 48000], "mode": "final"},
-    {"name": "relax", "status": "pending", "story": "6-5-relax-starter"},
+    {"name": "relax", "status": "pending", "story": "6-5-relax-starter",
+     "recipe": "recipes/relax.json", "rates": [44100, 48000], "mode": "final"},
     {"name": "sleep", "status": "pending", "story": "6-6-sleep-starter"}
   ]
 }

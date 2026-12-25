@@ -70,8 +70,9 @@ root.
 - The real golden/manifest.json lists exactly four pending entries, named
   for Focus, Learn, Relax, and Sleep, against 6-3-focus-starter,
   6-4-learn-starter, 6-5-relax-starter, and 6-6-sleep-starter. Focus lists
-  recipes/focus.json (Story 6.3) and Learn recipes/learn.json (Story 6.4),
-  each at 44100 and 48000 in mode final; the other two list no recipe yet.
+  recipes/focus.json (Story 6.3), Learn recipes/learn.json (Story 6.4), and
+  Relax recipes/relax.json (Story 6.5), each at 44100 and 48000 in mode
+  final; Sleep lists no recipe yet.
 
 Every must-fail input is doctored in a temp copy, never in a stored file.
 No threshold is a literal: the tolerance bound is read from
@@ -544,9 +545,10 @@ def test_a_recipe_file_the_pending_entry_does_not_list_fails_naming_both(tmp_pat
 
 STARTERS = {"focus": "6-3-focus-starter", "learn": "6-4-learn-starter", "relax": "6-5-relax-starter",
             "sleep": "6-6-sleep-starter"}
-# The render keys of each starter whose recipe exists (Stories 6.3 and 6.4; 6.5 and 6.6 add theirs).
+# The render keys of each starter whose recipe exists (Stories 6.3 to 6.5; 6.6 adds its own).
 LISTED_RECIPES = {"focus": {"recipe": "recipes/focus.json", "rates": [44100, 48000], "mode": "final"},
-                  "learn": {"recipe": "recipes/learn.json", "rates": [44100, 48000], "mode": "final"}}
+                  "learn": {"recipe": "recipes/learn.json", "rates": [44100, 48000], "mode": "final"},
+                  "relax": {"recipe": "recipes/relax.json", "rates": [44100, 48000], "mode": "final"}}
 
 
 def test_real_manifest_lists_the_four_starters_pending():
