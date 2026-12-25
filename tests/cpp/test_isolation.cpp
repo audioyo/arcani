@@ -44,14 +44,25 @@
 // and binaural-cycle-sleep (band mode: the active right ear spans f_C - s to
 // f_C + s, the active left ear its own carrier) at both rates pass both rows;
 // 0.1 % crosstalk added here fails the engine row in band mode.
+//
+// Story 6.6 (Sleep starter): recipes/sleep.json itself in final mode at both
+// rates, each ear muted, over 60 s (one whole beat rate cycle) reached by a
+// seek. Band mode: 100 to 103 Hz with the right ear active, 100 Hz with the
+// left. From 60 s (full level) the join passes the engine row and the output
+// the master row; from 2520 s (inside the end fade) the output passes the
+// master row (the join tap is before the master gain). The limiter gain is 1.0
+// on every frame. Must-fail at 60 s: 0.1 % crosstalk on the join, and
+// crosstalk 1 dB above the master row on the output.
 
 #include <arcani/arcani.h>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "isolation.hpp"
+#include "recipe/recipe.hpp"
 #include "spec_helpers.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -662,6 +673,115 @@ TEST_CASE("isolation must-fail: while the limiter acts the master row fails with
       CHECK(before.pass);
       CHECK_FALSE(master.silent);
       CHECK_FALSE(master.pass);
+    }
+  }
+}
+
+// ------------------------------------------- the Sleep starter (Story 6.6)
+
+namespace {
+
+constexpr std::uint64_t kSleepCycleS = 60;         // one whole beat rate cycle
+constexpr std::uint64_t kSleepFullLevelS = 60;     // the fade-in ends here
+constexpr std::uint64_t kSleepInsideFadeS = 2520;  // the end fade runs from 2400 to 2700 s
+
+// recipes/sleep.json, checked to be the recipe the bands and windows here are for.
+std::string sleep_text() {
+  const std::string text = api::read_file(std::string(ARCANI_RECIPES_DIR) + "/sleep.json");
+  const auto parsed = arcani::recipe::parse(text);
+  REQUIRE(parsed.recipe.has_value());
+  const auto& r = *parsed.recipe;
+  REQUIRE(r.binaural.has_value());
+  REQUIRE(r.binaural->beat_rate_cycle.has_value());
+  const auto& cycle = *r.binaural->beat_rate_cycle;
+  REQUIRE(r.binaural->carrier_left_hz == 100.0);
+  REQUIRE(r.binaural->beat_rate_hz - cycle.swing_hz == 0.0);
+  REQUIRE(r.binaural->beat_rate_hz + cycle.swing_hz == 3.0);
+  REQUIRE(cycle.period_s == static_cast<double>(kSleepCycleS));
+  REQUIRE(r.master.has_value());
+  REQUIRE(r.master->gain.has_value());
+  const auto& ramps = r.master->gain->ramps;
+  REQUIRE(ramps.size() == 2);
+  REQUIRE(ramps[0].start_s + ramps[0].duration_s <= static_cast<double>(kSleepFullLevelS));
+  REQUIRE(ramps[1].start_s >= static_cast<double>(kSleepFullLevelS + kSleepCycleS));
+  REQUIRE(ramps[1].start_s < static_cast<double>(kSleepInsideFadeS));
+  REQUIRE(ramps[1].start_s + ramps[1].duration_s > static_cast<double>(kSleepInsideFadeS + kSleepCycleS));
+  return text;
+}
+
+struct SleepWindow {
+  std::vector<double> join;    // binaural join tap, empty unless asked for
+  std::vector<double> output;  // render output
+  std::size_t limited = 0;     // samples whose limiter gain is not 1.0
+};
+
+// One beat rate cycle from `start_s`. Only the taps read are requested: a full
+// tap set over 60 s is about 0.5 GB.
+SleepWindow sleep_window(arc_renderer* r, std::uint32_t fs, std::uint64_t start_s, bool with_join) {
+  const auto frames = static_cast<std::size_t>(kSleepCycleS * fs);
+  SleepWindow w;
+  std::vector<double> limiter_gain(2 * frames, -7.0);
+  arc_taps t;
+  std::memset(&t, 0, sizeof t);
+  t.limiter_gain = limiter_gain.data();
+  if (with_join) {
+    w.join.assign(2 * frames, -7.0);
+    t.binaural_join = w.join.data();
+  }
+  api::seek(r, start_s * fs);
+  w.output = api::render(r, frames, &t);
+  w.limited = static_cast<std::size_t>(
+      std::count_if(limiter_gain.begin(), limiter_gain.end(), [](double g) { return g != 1.0; }));
+  return w;
+}
+
+}  // namespace
+
+TEST_CASE("isolation: the Sleep starter passes both rows with either ear muted, at full level and in the fade",
+          "[isolation][engine][binaural][band][starters]") {
+  const std::string text = sleep_text();
+  const double master_leak = std::pow(10.0, (-spec::db_row(kMasterRow).value() + 1.0) / 20.0);
+  for (const std::uint32_t fs : {44100u, 48000u}) {
+    for (const arc_mute_ear mute : {ARC_MUTE_LEFT, ARC_MUTE_RIGHT}) {
+      const iso::Channel active = mute == ARC_MUTE_LEFT ? iso::Channel::Right : iso::Channel::Left;
+      const double lo = 100.0;
+      const double hi = active == iso::Channel::Right ? 103.0 : 100.0;
+      INFO("sleep.json at " << fs << ", active " << iso::name(active) << " ear, band " << lo << " to " << hi << " Hz");
+      auto p = api::compile_ok(text, api::options(ARC_MODE_FINAL, fs, mute));
+      auto r = api::renderer(p.get());
+      {
+        INFO("from 60 s, full level");
+        SleepWindow w = sleep_window(r.get(), fs, kSleepFullLevelS, true);
+        CHECK(w.limited == 0);
+        const iso::Verdict engine = iso::judge(band(w.join, active, lo, hi, fs), kEngineRow);
+        const iso::Verdict master = iso::judge(band(w.output, active, lo, hi, fs), kMasterRow);
+        INFO(iso::describe(engine));
+        INFO(iso::describe(master));
+        CHECK(engine.pass);
+        CHECK(master.pass);
+
+        // Must-fail: 0.1 % crosstalk on the join, 1 dB above the master row on the output.
+        iso::add_crosstalk(w.join, active, 0.001);
+        const iso::Verdict leaky_engine = iso::judge(band(w.join, active, lo, hi, fs), kEngineRow);
+        INFO(iso::describe(leaky_engine));
+        CHECK_FALSE(leaky_engine.silent);
+        CHECK_FALSE(leaky_engine.pass);
+        CHECK(std::fabs(leaky_engine.measured_db - -60.0) <= kCalibrationToleranceDb);
+        iso::add_crosstalk(w.output, active, master_leak);
+        const iso::Verdict leaky_master = iso::judge(band(w.output, active, lo, hi, fs), kMasterRow);
+        INFO(iso::describe(leaky_master));
+        CHECK_FALSE(leaky_master.silent);
+        CHECK_FALSE(leaky_master.pass);
+        CHECK(std::fabs(leaky_master.measured_db - (1.0 - leaky_master.threshold_db)) <= kCalibrationToleranceDb);
+      }
+      {
+        INFO("from 2520 s, inside the end fade");
+        const SleepWindow w = sleep_window(r.get(), fs, kSleepInsideFadeS, false);
+        CHECK(w.limited == 0);
+        const iso::Verdict master = iso::judge(band(w.output, active, lo, hi, fs), kMasterRow);
+        INFO(iso::describe(master));
+        CHECK(master.pass);
+      }
     }
   }
 }

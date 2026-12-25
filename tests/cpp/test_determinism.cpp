@@ -25,10 +25,11 @@
 //   each exceed both rows.
 //
 // Starter recipes (Story 6.3): every recipes/*.json but the schema, compiled
-// in final mode at each rate. At the start, middle, and end of each gain ramp
-// (master, theta reference, gamma PAC, and binaural layer), the middle of the
-// first loop body, the first seam, and the session end, one renderer seeks to a
-// 0.25 s window and renders it at every member of row `block-sizes`; the samples are
+// in final mode at each rate. At the session start, the start, middle, and end
+// of each gain ramp (master, theta reference, gamma PAC, and binaural layer),
+// the quarter points of the first beat rate cycle, the middle of the first loop
+// body, the first seam, and the session end, one renderer seeks to a 0.25 s
+// window and renders it at every member of row `block-sizes`; the samples are
 // the 4096-frame ones bit for bit. The window times come from the recipe
 // (recipe/recipe.hpp); the engine is reached through the public header only.
 
@@ -125,7 +126,7 @@ std::vector<std::string> starter_paths() {
 // inside the session of n frames.
 std::set<std::uint64_t> starter_windows(const arcani::recipe::Recipe& r, std::uint32_t rate, std::uint64_t n,
                                         std::uint64_t length) {
-  std::vector<double> centers = {static_cast<double>(n) / rate};
+  std::vector<double> centers = {0.0, static_cast<double>(n) / rate};
   // The start, middle, and end of each ramp of a master or layer that has a gain.
   const auto add_ramps = [&centers](const auto& holder) {
     if (holder.has_value() && holder->gain.has_value()) {
@@ -140,6 +141,11 @@ std::set<std::uint64_t> starter_windows(const arcani::recipe::Recipe& r, std::ui
   add_ramps(r.theta_reference);
   add_ramps(r.gamma_pac);
   add_ramps(r.binaural);
+  if (r.binaural.has_value() && r.binaural->beat_rate_cycle.has_value()) {
+    for (double share : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+      centers.push_back(share * r.binaural->beat_rate_cycle->period_s);
+    }
+  }
   if (r.loop.has_value()) {
     centers.push_back(r.loop->opening_s + 0.5 * r.loop->body_s);
     centers.push_back(r.loop->opening_s + r.loop->body_s);
