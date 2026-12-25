@@ -2,7 +2,7 @@
 title: 'Story 6.5: Relax starter'
 type: 'feature'
 created: '2026-12-24'
-status: 'in-review'
+status: 'done'
 baseline_commit: '1b3b42e05f79199f1929a1e9365a837c40cd5cac'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -63,8 +63,8 @@ context:
 - [x] `recipes/relax.json` -- recipe, then `--store-gain`
 - [x] `golden/manifest.json` -- recipe, rates, and mode on the Relax entry
 - [x] `docs/design-log.md`, `starter-recipes.md`, `recipes/README.md` -- ramps, stored gain, measured results, CI estimate
-- [ ] `ci/wall_time_budget.json` -- full windows-arm64 45 to 50 min only if the PR run shows it above 85 percent (Audio approved 2026-12-24); any other raise needs Audio
-- [ ] Audio: earbud listen, 10:00 to 13:00 at 48 kHz, noted here
+- [x] `ci/wall_time_budget.json` -- full windows-arm64 45 to 50 min only if the PR run shows it above 85 percent (Audio approved 2026-12-24); any other raise needs Audio
+- [x] Audio: earbud listen, 10:00 to 13:00 at 48 kHz, noted here
 
 **Acceptance Criteria:**
 - Given `recipes/relax.json`, when compiled in final mode, then the validator passes with 148 Hz minimum spacing in each ear, and the zero-level check passes from the first sample.
@@ -79,8 +79,9 @@ context:
 
 - **Tests (a1d7a35, fresh-context QA agent, tests only):** done and committed; do not change them. The rationale must cite 2026-10-27 (a), (b), (g), (l), (m), 2026-10-29 (r), (s), 2026-11-01 (t), and 2026-12-22 (rrr). The start window is timed twice for every starter, which adds CI time beyond Relax itself.
 - **Verification runs:** a full `uv run pytest` takes about 25 min with 7 workers. Build first, then run independent groups side by side with at most about 8 busy processes in total. Leave the work uncommitted.
-- **Recipe:** stored gain -36.50 dB, as in the trial, and the same from a 44.1 kHz store; design log 2026-12-24 (vvv). `ci/wall_time_budget.json` is unchanged until the PR run is measured.
-- **Earbud listen:** open. The 48 kHz render is `build/relax/relax-48000.wav` (untracked), SHA-256 `129ae628bc5be03a...`; play 10:00 to 13:00.
+- **Recipe:** stored gain -36.50 dB, as in the trial, and the same from a 44.1 kHz store; design log 2026-12-24 (vvv). `ci/wall_time_budget.json` is unchanged: no job of the PR run is above 85 percent.
+- **CI (PR #37):** fast and full green after re-runs of macOS jobs cancelled before their first step. Relax agrees on all four platforms at both rates, pending sign-off. Full windows-arm64 took 36.3 of 45 min (81 percent), so the approved raise to 50 min was not used.
+- **Earbud listen (Audio, reported 2026-12-25; a quick check, not a sign-off):** played 0:00 to 6:00 and 10:00 to 15:00 of the 48 kHz render (SHA-256 `129ae628bc5be03a...`), more than the 10:00 to 13:00 asked for. Reported: passes, all clear, no issues. No problem to log. The last 5 min, the fade, were not part of this listen.
 
 ## Spec Change Log
 
