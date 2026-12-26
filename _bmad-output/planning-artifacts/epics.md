@@ -1224,7 +1224,7 @@ So that the only starter with a binaural layer is ready to hear and sign.
 **And** the render is listed in the golden manifest as awaiting sign-off
 
 **Given** the 48 kHz Sleep render
-**When** Audio plays minutes 0:00 to 3:00, at full level, on earbuds before the story closes
+**When** Audio plays minutes 0:00 to 3:00, the 60 s fade-in and then full level (design log 2026-12-25 (www)), on earbuds before the story closes
 **Then** what was heard is noted in the story's spec, as a quick check and never a sign-off (Audio, 2026-12-22; design log 2026-12-23 (sss))
 **And** a problem heard is logged in the design log and fixed or given an owner before the story closes
 

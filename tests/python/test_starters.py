@@ -63,7 +63,9 @@ What is measured:
   row's windows, both rates, engine
   (`arcani-tapdump --window --final`) and Python reference: reference match,
   coupling timing, carrier and rate accuracy (each ear of the binaural layer
-  by its phase against its schedule), AM depth (the theta reference
+  by the rate and continuity of its phase against its schedule; a constant
+  offset and the first and last 0.5 s of the window are covered by the
+  reference match), AM depth (the theta reference
   by its envelope, the gamma layer by its side frequencies against the
   component table, since a burst's edges are too wide-band for the envelope
   tool), the gain law and the ramp tool on the master gain and on the gain
@@ -590,7 +592,9 @@ def match_problems(w):
 
 def frequency_problems(w, recipe=None, binaural=None):
     """Carriers and rates of the modulated layers, and each ear of the binaural
-    layer by its phase against its schedule in absolute session time.
+    layer by the rate and continuity of its phase against its schedule in
+    absolute session time. A constant offset and the first and last 0.5 s of the
+    window are covered by the reference match.
     `binaural` replaces the engine's tap."""
     fr = assertion("frequency")
     recipe = recipe or w.recipe

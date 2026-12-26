@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "engine_version": "0.0.1",
+  "seed": 42,
+  "author": "Arcani",
+  "date": "2026-12-25",
+  "rationale": "Sleep, the fourth v0.1 starter and the only one with a binaural layer. All values are provisional. Theta reference: a 450 Hz sine carrier (engineering default, design log 2026-10-27 (g)), amplitude-modulated by the sine envelope at a steady 2 Hz (2026-10-27 (n)), 75 percent AM depth (2026-10-29 (s)). No gamma PAC layer. Binaural layer: a 100 Hz pure sine in the left ear and a pure sine at 100 Hz plus the binaural beat rate in the right ear (2026-10-27 (n)); the beat rate cycles over 0 to 3 Hz every 60 s (2026-10-27 (n)), sinusoidally from 0 Hz rising, which is center 1.5 Hz, swing 1.5 Hz, and start phase 270 degrees (2026-11-12 (pp)). Master gain: silence to full over the first 60 s (2026-12-25 (www)), full to silence over the last 5 min (2026-10-27 (m)). Length 45 min, no loop (2026-10-27 (m)). Loudness target -36 LUFS-I (2026-10-27 (m)). The seed changes nothing in this recipe, which draws no random value (2026-10-27 (l)).",
+  "when_to_use": "Pre-sleep, in bed",
+  "evidence_strength": "Weak, preliminary",
+  "length_s": 2700,
+  "loudness_target_lufs": -36,
+  "loudness_gain_db": -36.23,
+  "loudness_hash": "5e519c3fa3fd2a18579b154a42cfcc8bf9568931aef75e738236098ec6200ba0",
+  "theta_reference": {
+    "carrier_hz": 450,
+    "rate_hz": 2,
+    "am_depth_percent": 75,
+    "shape": "sine"
+  },
+  "binaural": {
+    "carrier_left_hz": 100,
+    "beat_rate_hz": 1.5,
+    "beat_rate_cycle": {
+      "swing_hz": 1.5,
+      "period_s": 60,
+      "start_phase_deg": 270
+    }
+  },
+  "master": {
+    "gain": {
+      "initial": 0,
+      "ramps": [
+        {
+          "start_s": 0,
+          "duration_s": 60,
+          "to": 1
+        },
+        {
+          "start_s": 2400,
+          "duration_s": 300,
+          "to": 0
+        }
+      ]
+    }
+  }
+}

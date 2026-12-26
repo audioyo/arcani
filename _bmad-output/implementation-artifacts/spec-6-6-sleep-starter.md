@@ -2,7 +2,7 @@
 title: 'Story 6.6: Sleep starter'
 type: 'feature'
 created: '2026-12-25'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: 'b5f8f653cfd6b772b578c9fedc92d518e5126717'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -62,10 +62,10 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/python/test_starters.py`, `tests/cpp/test_isolation.cpp`, `tests/cpp/test_determinism.cpp`, `tests/python/test_golden_check.py`, `tests/python/test_golden_render.py` -- failing tests first, tests only
-- [ ] `recipes/sleep.json` -- recipe, then `--store-gain`
-- [ ] `golden/manifest.json` -- recipe, rates, and mode on the Sleep entry
-- [ ] `docs/design-log.md`, `starter-recipes.md`, `recipes/README.md` -- fade-in, end fade, stored gain, measured results, CI estimate
+- [x] `tests/python/test_starters.py`, `tests/cpp/test_isolation.cpp`, `tests/cpp/test_determinism.cpp`, `tests/python/test_golden_check.py`, `tests/python/test_golden_render.py` -- failing tests first, tests only
+- [x] `recipes/sleep.json` -- recipe, then `--store-gain`
+- [x] `golden/manifest.json` -- recipe, rates, and mode on the Sleep entry
+- [x] `docs/design-log.md`, `starter-recipes.md`, `recipes/README.md` -- fade-in, end fade, stored gain, measured results, CI estimate
 - [ ] `ci/wall_time_budget.json` -- only under the CI rule above. A raise also needs the job's timeout in `.github/workflows/` at twice the new budget (`test_wall_time.py`)
 - [ ] `deferred-work.md`, `sprint-status.yaml`, `epic-6-context.md`, `docs/timeline-guidebook.html` -- records per section; close the both-ears item, and Epic 4 retro item 2 once Sleep's full-length renders pass
 - [ ] Audio: earbud listen, 0:00 to 3:00 at 48 kHz, noted here
@@ -81,9 +81,35 @@ context:
 
 ## Implementation Notes
 
+- **Tests (6e9c75a, fresh-context QA agent, tests only):** done and committed; do not change them. The (www) heading must contain "S6.6" and its text must hold "from silence to full over the first 60 s". The rationale must cite 2026-10-27 (g), (l), (m), (n), 2026-10-29 (s), 2026-11-12 (pp), and 2026-12-25 (www).
+- **CI time:** the new isolation case takes about 35 s on the dev PC and runs in every job that runs ctest; reading both ears adds about 14 percent to the window tests of all four starters. Both come on top of the CI estimate below, so say so in (www).
+- **Verification runs:** a full `uv run pytest` takes about 25 min with 7 workers. Build first, then run independent groups side by side with at most about 8 busy processes in total. Leave the work uncommitted. The records task (`sprint-status.yaml`, `epic-6-context.md`, the guidebook), the CI budget, and Audio's listen are the orchestrator's; close only the both-ears row in `deferred-work.md`.
+
+- **Recipe:** stored gain -36.23 dB, as in the trial, and byte-identical from a 44.1 kHz store; design log 2026-12-25 (www). The full-length 48 kHz render has SHA-256 `6eb80c8ad8601af7...`.
+
 ## Spec Change Log
 
 ## Review Triage Log
+
+Review 1, 2026-12-25: blind, edge case, and verification gap reviewers; no gap in verification, no fault in the recipe values.
+
+| Finding | Verdict | Evidence and outcome |
+| --- | --- | --- |
+| Edge: binaural frequency check skips the first and last 0.5 s | low | True of `check_phase`, but the per-ear reference match reads those frames. Rejected |
+| Edge and blind: a constant phase offset passes the frequency check, and the docstring says otherwise | low | True; the reference match catches it. Docstrings patched |
+| Edge and blind: `sleep_text()` checks ramp times, not levels | low | True. Three REQUIREs added |
+| Edge: beat top test needs a window of that name for a later starter | false | It would raise KeyError, a loud failure; no such starter exists |
+| Edge: the engine row is not measured in the fade | false | By design: the join tap is before the master gain; spec and test comment say so |
+| Blind: guidebook lacks the failing-tests commit | low | True. Added with the implementation commit |
+| Blind and verification: the listen range is no longer all at full level | low | True. Range kept, wording patched in epics, epic context, guidebook, and (www) |
+| Blind: stale "v0.1 starter values" row | low | True. Patched |
+| Blind: CI estimate does not add up | low | True: the base is 36.3 to 37.4 min. Patched |
+| Blind: other CI jobs have no figure | medium | True: fast linux-x64 (26.9 of 35 min) may near 85 percent and has no approval. Patched, raised with Audio |
+| Blind: source of -233 dB unclear | low | Re-measured on the final recipe with the committed test: all 12 passing readings about -233 dB. Wording patched |
+| Blind: isolation not measured during the fade-in | low | True, but both ears share one master gain per frame, and the end fade window tests that. Rejected |
+| Blind: closed both-ears row omits timing | low | True. Patched |
+| Blind: no mid-session block-size window for Sleep | false | The windows at 2400, 2550, and 2700 s already test large sample indices, at beat bottom and top |
+| Blind: balance of the two layers not stated | low | True: both at layer gain 1.0. Added to (www) |
 
 ## Design Notes
 

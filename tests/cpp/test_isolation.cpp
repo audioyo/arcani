@@ -702,6 +702,9 @@ std::string sleep_text() {
   REQUIRE(r.master->gain.has_value());
   const auto& ramps = r.master->gain->ramps;
   REQUIRE(ramps.size() == 2);
+  REQUIRE(r.master->gain->initial == 0.0);
+  REQUIRE(ramps[0].to == 1.0);
+  REQUIRE(ramps[1].to == 0.0);
   REQUIRE(ramps[0].start_s + ramps[0].duration_s <= static_cast<double>(kSleepFullLevelS));
   REQUIRE(ramps[1].start_s >= static_cast<double>(kSleepFullLevelS + kSleepCycleS));
   REQUIRE(ramps[1].start_s < static_cast<double>(kSleepInsideFadeS));
