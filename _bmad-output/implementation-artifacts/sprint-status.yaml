@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-01-2026 21:26
-last_updated: 12-25-2026 16:17
+last_updated: 12-25-2026 18:07
 project: Arcani
 project_key: NOKEY
 tracking_system: file-system
@@ -88,7 +88,7 @@ development_status:
   6-3-focus-starter: done
   6-4-learn-starter: done
   6-5-relax-starter: done
-  6-6-sleep-starter: in-progress
+  6-6-sleep-starter: review
   6-7-provisional-sign-off-session-and-v0-1-gate-report: backlog
   epic-6-retrospective: optional
 action_items:
@@ -105,7 +105,7 @@ action_items:
     action: "Render every starter in final mode with its stored gain and assert limiter_idle
       and true_peak; reconcile the Story 4.5 AC to name Epic 6"
     owner: "PM (epics.md) and Dev (Epic 6)"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-12-02.md"
   - id: "epic-4-retro-item-3-extract-one-block-render-helper-in-cli-m"
     epic: 4

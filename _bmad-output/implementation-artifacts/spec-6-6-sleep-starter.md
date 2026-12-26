@@ -67,7 +67,7 @@ context:
 - [x] `golden/manifest.json` -- recipe, rates, and mode on the Sleep entry
 - [x] `docs/design-log.md`, `starter-recipes.md`, `recipes/README.md` -- fade-in, end fade, stored gain, measured results, CI estimate
 - [ ] `ci/wall_time_budget.json` -- only under the CI rule above. A raise also needs the job's timeout in `.github/workflows/` at twice the new budget (`test_wall_time.py`)
-- [ ] `deferred-work.md`, `sprint-status.yaml`, `epic-6-context.md`, `docs/timeline-guidebook.html` -- records per section; close the both-ears item, and Epic 4 retro item 2 once Sleep's full-length renders pass
+- [x] `deferred-work.md`, `sprint-status.yaml`, `epic-6-context.md`, `docs/timeline-guidebook.html` -- records per section; close the both-ears item, and Epic 4 retro item 2 once Sleep's full-length renders pass
 - [ ] Audio: earbud listen, 0:00 to 3:00 at 48 kHz, noted here
 
 **Acceptance Criteria:**
@@ -85,6 +85,7 @@ context:
 - **CI time:** the new isolation case takes about 35 s on the dev PC and runs in every job that runs ctest; reading both ears adds about 14 percent to the window tests of all four starters. Both come on top of the CI estimate below, so say so in (www).
 - **Verification runs:** a full `uv run pytest` takes about 25 min with 7 workers. Build first, then run independent groups side by side with at most about 8 busy processes in total. Leave the work uncommitted. The records task (`sprint-status.yaml`, `epic-6-context.md`, the guidebook), the CI budget, and Audio's listen are the orchestrator's; close only the both-ears row in `deferred-work.md`.
 
+- **Local verification after the review fixes, 2026-12-25:** ctest 4 of 4; pytest 5391 passed, 362 skipped; full-length starter renders 8 passed; wording check clean.
 - **Recipe:** stored gain -36.23 dB, as in the trial, and byte-identical from a 44.1 kHz store; design log 2026-12-25 (www). The full-length 48 kHz render has SHA-256 `6eb80c8ad8601af7...`.
 
 ## Spec Change Log
