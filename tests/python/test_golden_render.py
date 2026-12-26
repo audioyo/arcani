@@ -235,7 +235,7 @@ def test_render_mode_on_the_real_manifest_renders_exactly_the_listed_recipes(ren
     """The entries of golden/manifest.json that list a recipe are rendered at
     each of their rates, and the others not at all."""
     want = g.manifest_recipes(g.GOLDEN)
-    for recipe in ("recipes/focus.json", "recipes/learn.json", "recipes/relax.json"):
+    for recipe in ("recipes/focus.json", "recipes/learn.json", "recipes/relax.json", "recipes/sleep.json"):
         assert [x for x in want if x[0] == recipe] == [(recipe, 44100), (recipe, 48000)], want
     out = tmp_path / "out"
     r = run_render(render, g.GOLDEN, "windows-x64", out, repo_root=g.short_root(tmp_path / "root", g.GOLDEN))

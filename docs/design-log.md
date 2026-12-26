@@ -41,7 +41,8 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | Focus loop and level | opening 300 s, body 600 s, master gain only; stored gain -36.37 dB | engineering default | 2026-12-23 (ttt) |
 | Learn loop and level | opening 300 s, body 600 s, master gain only; stored gain -35.65 dB | engineering default | 2026-12-24 (uuu) |
 | Relax ramps and level | layer gains from silence to full from 0 s: theta reference over 600 s, gamma PAC over 120 s; master at full from the start, to silence over 1500 to 1800 s; no loop; stored gain -36.50 dB | engineering default | 2026-12-24 (vvv) |
-| v0.1 starter values | gamma PAC 250 Hz carrier, AM at 40 Hz; theta reference 450 Hz carrier; Learn 5.5 Hz; Relax 30 min with a 5 min end fade, depth 25 percent; Focus 5 min and Learn 2 min end fade; Sleep 45 min with 5 min fade, steady 2 Hz delta | provisional | 2026-10-27 (m), (n); 2026-11-26 (eee); 2026-12-22 (rrr) |
+| Sleep ramps and level | master gain only: from silence to full over 0 to 60 s, to silence over 2400 to 2700 s; no layer gains; no loop; stored gain -36.23 dB | engineering default | 2026-12-25 (www) |
+| v0.1 starter values | gamma PAC 250 Hz carrier, AM at 40 Hz; theta reference 450 Hz carrier; Learn 5.5 Hz; Relax 30 min with a 5 min end fade, depth 25 percent; Focus 5 min and Learn 2 min end fade; Sleep 45 min with 60 s fade-in and 5 min fade, steady 2 Hz delta | provisional | 2026-10-27 (m), (n); 2026-11-26 (eee); 2026-12-22 (rrr); 2026-12-25 (www) |
 | Looping max run time (v0.1) | Focus 45 min, Learn 20 min; loop.mode picks the row and the session ends at it | engineering default | 2026-10-27 (m), 2026-11-14 (uu) |
 | v0.1 starter loudness target | -36 LUFS-I | engineering default | 2026-10-27 (m) |
 | Reference renderer sine | ideal sine; engine approximation error at most -120 dBFS against it | engineering default | 2026-10-28 (o) |
@@ -94,6 +95,24 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 | All other test thresholds | see `tests/tables/thresholds.tsv` and project plan, Test thresholds (provisional) | provisional | project plan |
 
 ## Entries
+
+### 2026-12-25 (www): Sleep starter: 60 s fade-in, one end fade, stored gain (S6.6)
+
+- **Fade-in (new value):** the master gain rises from silence to full over the first 60 s. Earlier entries gave Sleep no fade-in, so it would have started at full level. Audio asked for "a much shorter fade in, around 1 minute" than the 5 min ramp-in of Focus and Learn. No study sets it.
+- **Effect at the start:** the gain is -23.5 dB at 10 s and -6.0 dB at 30 s. The fade-in ends with the first beat rate cycle (0 to 3 to 0 Hz), so that whole cycle is heard below full level, and the second starts at full level.
+- **End fade:** one master ramp from full to silence over 2400 to 2700 s (entry (m), the last 5 min). The final sample is exactly zero in both ears.
+- **No layer gains, no loop:** both ramps are master ramps, so the theta reference and the binaural layer keep their balance at every level. Both layers run at layer gain 1.0, an engineering default that no study sets, to be judged by ear. The session plays once and has no seam.
+- **Loudness window:** the longest stretch with no ramp is now `[60 s, 2400 s)`, 1 to 40 min. Entry (x) gave 0 to 40 min for Sleep, before it had a fade-in; its rule is unchanged.
+- **Stored gain:** `--store-gain` on the dev PC (48 kHz) wrote `loudness_gain_db` -36.23 and loudness hash `5e519c3f...`; the window read 0.228 LUFS-I at unit gain. A 44.1 kHz store writes the same bytes. Store it again only on the dev PC with a reason logged here.
+- **Measured (dev PC, full-length final renders at both rates):** minimum spacing 348 Hz in the left ear and 345 Hz in the right, window -36.00 LUFS-I, whole session -36.16 LUFS-I, true peak -30.2 dBTP, limiter idle.
+- **Isolation (dev PC):** about -233 dB, from the committed isolation test on `recipes/sleep.json`, not from the full-length renders: 60 s windows from 60 s and 2520 s, both rates, each ear muted; join and output at full level, output only inside the end fade.
+- **Tests extended:** Sleep is the only starter whose ears differ, so the starter tests now read both ears of every starter for the reference match, gain, and clicks. Sleep adds each ear's binaural phase against its schedule, and a muted-ear isolation case on `recipes/sleep.json` itself, at full level and inside the end fade. No threshold changes.
+- **CI estimate:** full windows-arm64 last measured 36.3 to 37.4 of 45 min, and Sleep's windows and renders add an estimated 2 to 3 min (85 to 90 percent). On top of that, the isolation case takes about 35 s on the dev PC and runs in every job that runs ctest, and reading both ears adds about 14 percent to the window tests of all four starters. Last measured for the other jobs: fast windows-x64 34 to 40 of 50 min, and 45.3 on the main run after the Story 6.5 merge (runner variance, same code); fast linux-x64 26.9 of 35; full windows-x64 31.2 to 40.3 of 55; full macos-arm64 28.4 to 30.2 of 40; `scan-full-windows-x64` 11.4 to 13.6 of 20. Fast windows-x64 may pass 85 percent. Fast linux-x64 may also come near 85 percent and is not covered by Audio's approval. The budgets of full windows-arm64 and fast windows-x64 each go up by 5 min only if the PR run shows that job above 85 percent (approved by Audio, 2026-12-25); any other raise needs Audio. Billed minutes stay 0.
+- **Earbud listen:** the range of entry (sss), 0:00 to 3:00, is kept. It now holds the 60 s fade-in and then 2 min at full level.
+- **Unchanged:** no engine formula, sample, hash pin, existing recipe hash, or threshold.
+- **Source:** Story 6.6 spec (`_bmad-output/implementation-artifacts/spec-6-6-sleep-starter.md`); entries (m), (n), (pp), (sss), (x).
+- **Decided by:** Audio, 2026-12-25 (fade-in, CI rule, and spec approval).
+- **Status:** engineering default.
 
 ### 2026-12-24 (vvv): Relax starter: layer ramps, one master fade, stored gain (S6.5)
 

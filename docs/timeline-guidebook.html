@@ -276,8 +276,8 @@
    ===================================================================== */
 
 var LAST_UPDATED = "2026-12-25";
-var CURRENT = "6.5";   // story id being worked on
-var NEXT    = "6.6";   // story id that comes next
+var CURRENT = "6.6";   // story id being worked on
+var NEXT    = "6.7";   // story id that comes next
 
 // Workflow step names, used by every story unless it lists its own "stepNames".
 var STEP_NAMES = [
@@ -756,14 +756,14 @@ var EPICS = [
       ["x","Rationale and note checked; listed as awaiting sign-off"],
       ["x","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
-  { id:"6.6", title:"Sleep starter", status:"backlog",
-    plain:"recipes/sleep.json: 450 Hz theta reference at 2 Hz, binaural at 100 Hz with beat cycling 0 to 3 Hz every 60 s, 45 min with a 5 min fade to silence, -36 LUFS-I.",
-    steps:S7(), acs:[
-      [" ","Passes the validator, including spacing between the binaural pair and the theta reference"],
+  { id:"6.6", title:"Sleep starter", status:"review",
+    plain:"recipes/sleep.json: 450 Hz theta reference at 2 Hz, binaural at 100 Hz with beat cycling 0 to 3 Hz every 60 s, 45 min with a 60 s fade-in and a 5 min fade to silence, -36 LUFS-I.",
+    steps:[true,true,true,true,false,false,false], acs:[
+      ["x","Passes the validator, including spacing between the binaural pair and the theta reference"],
       [" ","Passes every assertion at both rates; hashes match; matches the reference"],
-      [" ","Isolation passes across the whole beat cycle; final sample exactly zero; no longer than 45 min"],
-      [" ","Rationale and note checked; listed as awaiting sign-off"],
-      [" ","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
+      ["x","Isolation passes across the whole beat cycle; final sample exactly zero; no longer than 45 min"],
+      ["x","Rationale and note checked; listed as awaiting sign-off"],
+      [" ","Quick earbud listen by Audio, 0:00 to 3:00 (60 s fade-in, then full level), noted in the spec; not a sign-off"]
     ] },
   { id:"6.7", title:"Provisional sign-off session and v0.1 gate report", status:"backlog",
     plain:"Audio listens to every starter render against the checklist, signs the approved ones, and one report says whether v0.1 is done.",
@@ -781,6 +781,9 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-25","2645f18","6.6","Sleep built: recipes/sleep.json (stored gain -36.23 dB, 60 s fade-in), listed as pending so CI compares it on four platforms; code review 1 triaged in the spec, fixes in, none about the sound; ctest, full pytest, and the full-length renders pass after the fixes; Epic 4 retro item 2 closed; not pushed; next: PR, CI, and the earbud listen"],
+  ["2026-12-25","6e9c75a","6.6","Failing tests committed by a fresh-context QA agent, tests only: 39 pytest cases and 1 C++ case red; every starter now checked in both ears"],
+  ["2026-12-25","d90a183","6.6","Story 6.6 started: spec approved by Audio (spec-6-6-sleep-starter.md) after three fresh-context spec reviews; Audio chose a 60 s fade-in; starter checks extended to both ears, muted-ear isolation on the recipe itself; Audio also approved 5 min more for full windows-arm64 and fast windows-x64 if the PR run is above 85 percent; not pushed; next: failing tests by a fresh-context QA agent"],
   ["2026-12-25","5b83fe0","6.5","PR #37 merged (5b83fe0): Relax renders agree on all four platforms at both rates; fast and full green after re-runs of macOS jobs that were cancelled before their first step (no code failure); fast windows-x64 35.3 of 50 min, full windows-x64 31.3 of 55, full windows-arm64 36.3 of 45 (81 percent, so its budget stays); earbud listen by Audio, 0:00 to 6:00 and 10:00 to 15:00: all clear, no issues (a quick check, not a sign-off); Story 6.5 done; next: Story 6.6"],
   ["2026-12-24","b8ade85","6.5","Relax built: recipes/relax.json (stored gain -36.50 dB), listed as pending so CI compares it on four platforms; tests first by a fresh-context QA agent (a1d7a35, tests only), which now also measure layer ramps and the first swells of a session; code review 1 (15 notes, none against the recipe values) triaged in the spec, fixes in; ctest, full pytest, and the full-length renders pass after the fixes; not pushed; next: PR, CI, and the earbud listen"],
   ["2026-12-24","f46fad9","6.5","Story 6.5 started: spec approved by Audio (spec-6-5-relax-starter.md) after a fresh-context spec review; no loop, theta reference ramps in over 10 min and gamma PAC over 2 min, last 5 min a master fade; Audio also approved full windows-arm64 45 to 50 min if the PR run is above 85 percent; not pushed; next: failing tests by a fresh-context QA agent"],
