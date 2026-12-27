@@ -2,7 +2,7 @@
 title: 'Story 6.6: Sleep starter'
 type: 'feature'
 created: '2026-12-25'
-status: 'in-review'
+status: 'done'
 baseline_commit: 'b5f8f653cfd6b772b578c9fedc92d518e5126717'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -66,9 +66,9 @@ context:
 - [x] `recipes/sleep.json` -- recipe, then `--store-gain`
 - [x] `golden/manifest.json` -- recipe, rates, and mode on the Sleep entry
 - [x] `docs/design-log.md`, `starter-recipes.md`, `recipes/README.md` -- fade-in, end fade, stored gain, measured results, CI estimate
-- [ ] `ci/wall_time_budget.json` -- only under the CI rule above. A raise also needs the job's timeout in `.github/workflows/` at twice the new budget (`test_wall_time.py`)
+- [x] `ci/wall_time_budget.json` -- only under the CI rule above. A raise also needs the job's timeout in `.github/workflows/` at twice the new budget (`test_wall_time.py`)
 - [x] `deferred-work.md`, `sprint-status.yaml`, `epic-6-context.md`, `docs/timeline-guidebook.html` -- records per section; close the both-ears item, and Epic 4 retro item 2 once Sleep's full-length renders pass
-- [ ] Audio: earbud listen, 0:00 to 3:00 at 48 kHz, noted here
+- [x] Audio: earbud listen, 0:00 to 3:00 at 48 kHz, noted here
 
 **Acceptance Criteria:**
 - Given `recipes/sleep.json`, when compiled in final mode, then the validator passes with minimum spacing 348 Hz left and 345 Hz right.
@@ -86,6 +86,8 @@ context:
 - **Verification runs:** a full `uv run pytest` takes about 25 min with 7 workers. Build first, then run independent groups side by side with at most about 8 busy processes in total. Leave the work uncommitted. The records task (`sprint-status.yaml`, `epic-6-context.md`, the guidebook), the CI budget, and Audio's listen are the orchestrator's; close only the both-ears row in `deferred-work.md`.
 
 - **Local verification after the review fixes, 2026-12-25:** ctest 4 of 4; pytest 5391 passed, 362 skipped; full-length starter renders 8 passed; wording check clean.
+- **Earbud listen (Audio, reported 2026-12-26; a quick check, not a sign-off):** asked to play 0:00 to 3:00 of the 48 kHz render (SHA-256 `6eb80c8ad8601af7...`) on earbuds. Reported: "It feels so right. I hear both. Good levels. No clicks or errors." So the 60 s fade-in, the audibility of both layers, and their balance pass by ear. No problem to log. The rest of the session and the end fade were not part of this listen.
+- **CI (PR #38, commit 4f666ec):** fast run 51884448675 green; full run 51884453733 green on attempt 2, after a re-run of the macos-arm64 job, which had got no runner. The Sleep renders agree on all four platforms at both rates. Full windows-arm64 took 39.0 of 45 min (87 percent), so its budget is now 50 min (c95bd43).
 - **Recipe:** stored gain -36.23 dB, as in the trial, and byte-identical from a 44.1 kHz store; design log 2026-12-25 (www). The full-length 48 kHz render has SHA-256 `6eb80c8ad8601af7...`.
 
 ## Spec Change Log
