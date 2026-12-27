@@ -275,7 +275,7 @@
    Update after every completed section plus commit and/or push.
    ===================================================================== */
 
-var LAST_UPDATED = "2026-12-25";
+var LAST_UPDATED = "2026-12-26";
 var CURRENT = "6.6";   // story id being worked on
 var NEXT    = "6.7";   // story id that comes next
 
@@ -756,9 +756,9 @@ var EPICS = [
       ["x","Rationale and note checked; listed as awaiting sign-off"],
       ["x","Quick earbud listen by Audio, 3 minutes at full level, noted in the spec; not a sign-off"]
     ] },
-  { id:"6.6", title:"Sleep starter", status:"review",
+  { id:"6.6", title:"Sleep starter", status:"done",
     plain:"recipes/sleep.json: 450 Hz theta reference at 2 Hz, binaural at 100 Hz with beat cycling 0 to 3 Hz every 60 s, 45 min with a 60 s fade-in and a 5 min fade to silence, -36 LUFS-I.",
-    steps:[true,true,true,true,true,false,false], acs:[
+    steps:[true,true,true,true,true,true,true], acs:[
       ["x","Passes the validator, including spacing between the binaural pair and the theta reference"],
       ["x","Passes every assertion at both rates; hashes match; matches the reference"],
       ["x","Isolation passes across the whole beat cycle; final sample exactly zero; no longer than 45 min"],
@@ -781,6 +781,7 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-26","8b98929","6.6","PR #38 merged (8b98929): Sleep renders agree on all four platforms at both rates; fast and full green on 549024c after a re-run of three macOS jobs that got no runner (no code failure); full windows-arm64 38.1 of 50 min (76 percent), full macos-arm64 33.1 of 40 (83 percent), fast windows-x64 34.3 of 50, fast linux-x64 28.5 of 35 (81 percent); all four starters are built and pending sign-off; next: Story 6.7, the sign-off session"],
   ["2026-12-26","c95bd43","6.6","PR #38 open and green on 4f666ec (full run on attempt 2: macos-arm64 got no runner at first): Sleep renders agree on all four platforms at both rates; full windows-arm64 39.0 of 45 min (87 percent), so its budget goes to 50 min as approved; earbud listen by Audio: fade-in feels right, both layers audible at good levels, no clicks (a quick check, not a sign-off); next: CI on this push, then merge"],
   ["2026-12-25","2645f18","6.6","Sleep built: recipes/sleep.json (stored gain -36.23 dB, 60 s fade-in), listed as pending so CI compares it on four platforms; code review 1 triaged in the spec, fixes in, none about the sound; ctest, full pytest, and the full-length renders pass after the fixes; Epic 4 retro item 2 closed; not pushed; next: PR, CI, and the earbud listen"],
   ["2026-12-25","6e9c75a","6.6","Failing tests committed by a fresh-context QA agent, tests only: 39 pytest cases and 1 C++ case red; every starter now checked in both ears"],
