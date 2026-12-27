@@ -1,8 +1,9 @@
 """The v0.1 starter recipes (Story 6.3 Focus, Story 6.4 Learn, Story 6.5
-Relax; Story 6.6 adds Sleep), one row of STARTERS each.
+Relax, Story 6.6 Sleep), one row of STARTERS each.
 
 Contract with recipes/<name>.json (spec-6-3-focus-starter.md,
-spec-6-4-learn-starter.md, spec-6-5-relax-starter.md; starter-recipes.md):
+spec-6-4-learn-starter.md, spec-6-5-relax-starter.md,
+spec-6-6-sleep-starter.md; starter-recipes.md):
 
 - Focus: theta reference, a 450 Hz sine carrier amplitude-modulated by the
   sine envelope at a fixed 6 Hz theta rate, 75 percent depth; gamma PAC
@@ -25,6 +26,13 @@ spec-6-4-learn-starter.md, spec-6-5-relax-starter.md; starter-recipes.md):
   layer; 1800 s; -36 LUFS-I. Layer gains: theta reference silence to full
   over 0 to 600 s, gamma PAC layer silence to full over 0 to 120 s. Master
   gain: full from the start, full to silence over 1500 to 1800 s. No loop.
+- Sleep: theta reference, a 450 Hz sine carrier amplitude-modulated by the
+  sine envelope at a fixed 2 Hz theta rate, 75 percent depth; no gamma PAC
+  layer; binaural layer, two pure sines, 100 Hz in the left ear and 100 Hz
+  plus the beat rate in the right, the beat rate cycling sinusoidally over 0
+  to 3 Hz every 60 s from 0 Hz rising (center 1.5 Hz, swing 1.5 Hz, start
+  phase 270 degrees); 2700 s; -36 LUFS-I. Master gain only: silence to full
+  over 0 to 60 s, full to silence over 2400 to 2700 s. No loop.
 - schema_version "1.0"; loudness_gain_db and loudness_hash are stored
   (`arcani-render --store-gain`), the hash equal to tools/recipe_hash.py's.
 - when_to_use equals the "When to use" cell of docs/listening-modes.md.
@@ -44,32 +52,43 @@ What is measured:
 
 - Compile in final mode at both rates: the validator passes, and the
   smallest spacing in each ear is the row's (118 Hz for Focus, 149 Hz for
-  Learn, 148 Hz for Relax). Must-fail:
-  the theta reference silent at the start under a gamma layer at full level
-  (rule coupling.theta_silent), its
-  carrier 40 Hz too near the gamma layer (rule spacing), and an edited audio
-  field under the stored loudness hash.
+  Learn, 148 Hz for Relax, 348 Hz left and 345 Hz right for Sleep).
+  Must-fail: with a gamma layer, the theta reference silent at the start
+  under gamma at full level (rule coupling.theta_silent), and its carrier
+  40 Hz from the gamma carrier (rule spacing); with a binaural layer, its
+  carrier 35 Hz from the top of the right ear's band (rule spacing, naming
+  the binaural carrier); and an edited audio field under the stored loudness
+  hash.
 - Default tier: a window of a few seconds (window_s) at each place of the
   row's windows, both rates, engine
   (`arcani-tapdump --window --final`) and Python reference: reference match,
-  coupling timing, carrier and rate accuracy, AM depth (the theta reference
+  coupling timing, carrier and rate accuracy (each ear of the binaural layer
+  by the rate and continuity of its phase against its schedule; a constant
+  offset and the first and last 0.5 s of the window are covered by the
+  reference match), AM depth (the theta reference
   by its envelope, the gamma layer by its side frequencies against the
   component table, since a burst's edges are too wide-band for the envelope
   tool), the gain law and the ramp tool on the master gain and on the gain
-  of each layer the recipe has, limiter idle, clicks, both channels
-  identical, and the binaural taps +0.0. Timing, accuracy, and depth read
+  of each layer the recipe has, limiter idle, and clicks. Reference match,
+  gain, and clicks read both ears of every starter, and each problem names
+  its ear. Without a binaural layer both channels are identical in every tap
+  and the binaural taps are +0.0. With one, both ears are identical in the
+  theta reference taps and the stereo bus, the ears differ in the binaural
+  taps, and the gamma taps are +0.0. Timing, accuracy, and depth read
   the layer taps before the layer and master gains, so each layer is
   measured in every window, whatever its level. The timing tool leaves out
   the first 0.5 s of its input, so the start window is timed a second time
   as three copies end to end (it holds whole cycles), which measures the
   first whole swell or burst too. Must-fail cases are doctored from the
-  body window, and from the start window for the first swells and the layer
-  ramps. Block-size determinism of the same recipes is
+  body window, from the start window for the first swells, the layer ramps,
+  and swapped binaural ears, and from the beat top window for the beat rate
+  swing. Block-size determinism of the same recipes is
   tests/cpp/test_determinism.cpp (one renderer, every row block-sizes call
   size after a seek).
 - `--scan-tier full` (test_full_length_*): the full-length final render at
   each rate with loudness on: exit 0, every report assertion passes, frames
-  and seams, and the final sample exactly zero in both channels. The CI job
+  and seams, a sounding middle and an exactly zero final sample in both
+  channels. The CI job
   scan-full-windows-x64 runs `-k test_full_length`.
 
 No threshold is written here as a literal. The
@@ -109,7 +128,7 @@ HASH_TOOL = REPO_ROOT / "tools" / "recipe_hash.py"
 # part the gamma lines (more than 8 over their spacing in Hz: Focus has lines
 # 2 Hz apart, Learn 5.5 Hz apart). Learn needs an even number of seconds for
 # whole 5.5 Hz cycles: 6 s holds 33 theta cycles (Focus's 5 s holds 30), and
-# 4 s would hold 22.
+# 4 s would hold 22. `spacing_hz` is (left ear, right ear).
 STARTERS = {
     "focus": {
         "story": "S6.3",
@@ -125,7 +144,7 @@ STARTERS = {
                                                         {"start_s": 2400, "duration_s": 300, "to": 0}]}},
         },
         "seams_s": (900, 1500, 2100),
-        "spacing_hz": 118,
+        "spacing_hz": (118, 118),
         "window_s": 5,
         "windows": (("start", 0), ("ramp-in", 150), ("full level", 300), ("body", 600), ("seam", 900),
                     ("fade start", 2400), ("fade", 2550), ("end", 2700)),
@@ -160,7 +179,7 @@ STARTERS = {
                                                         {"start_s": 1080, "duration_s": 120, "to": 0}]}},
         },
         "seams_s": (900,),
-        "spacing_hz": 149,
+        "spacing_hz": (149, 149),
         "window_s": 6,
         "windows": (("start", 0), ("ramp-in", 150), ("full level", 300), ("body", 600), ("seam", 900),
                     ("fade start", 1080), ("fade", 1140), ("end", 1200)),
@@ -196,7 +215,7 @@ STARTERS = {
             "master": {"gain": {"initial": 1, "ramps": [{"start_s": 1500, "duration_s": 300, "to": 0}]}},
         },
         "seams_s": (),
-        "spacing_hz": 148,
+        "spacing_hz": (148, 148),
         "window_s": 5,
         "windows": (("start", 0), ("gamma ramp", 60), ("gamma full", 120), ("theta ramp", 300), ("full level", 600),
                     ("body", 1050), ("fade start", 1500), ("fade", 1650), ("end", 1800)),
@@ -217,6 +236,41 @@ STARTERS = {
             ("seed", "recipe seed", "2026-10-27 (l)"),
         ),
     },
+    "sleep": {
+        "story": "S6.6",
+        "mode_name": "Sleep",
+        "recipe": {
+            "length_s": 2700,
+            "loudness_target_lufs": -36,
+            "theta_reference": {"carrier_hz": 450, "rate_hz": 2, "am_depth_percent": 75, "shape": "sine"},
+            "binaural": {"carrier_left_hz": 100, "beat_rate_hz": 1.5,
+                         "beat_rate_cycle": {"swing_hz": 1.5, "period_s": 60, "start_phase_deg": 270}},
+            "master": {"gain": {"initial": 0, "ramps": [{"start_s": 0, "duration_s": 60, "to": 1},
+                                                        {"start_s": 2400, "duration_s": 300, "to": 0}]}},
+        },
+        "seams_s": (),
+        "spacing_hz": (348, 345),
+        "window_s": 5,
+        # Beat top is also the middle of the fade-in, and full level the end of the first beat rate cycle.
+        # The body window is where the beat rate changes fastest.
+        "windows": (("start", 0), ("beat rising", 15), ("beat top", 30), ("beat falling", 45), ("full level", 60),
+                    ("body", 1215), ("fade start", 2400), ("fade", 2550), ("end", 2700)),
+        "cites": (
+            ("theta reference carrier", "450 Hz", "2026-10-27 (g)"),
+            ("theta rate", "steady 2 Hz delta rate", "2026-10-27 (n)"),
+            ("theta depth", "75 percent", "2026-10-29 (s)"),
+            ("left carrier", "100 Hz left carrier", "2026-10-27 (n)"),
+            ("beat rate cycle", "cycles over 0 to 3 Hz every 60 s", "2026-10-27 (n)"),
+            ("beat rate start phase", "start phase 270 degrees", "2026-11-12 (pp)"),
+            ("length", "45 min", "2026-10-27 (m)"),
+            ("end fade", "the last 5 min a fade to silence", "2026-10-27 (m)"),
+            ("loudness target", "-36 LUFS-I", "2026-10-27 (m)"),
+            ("seed", "recipe seed", "2026-10-27 (l)"),
+            ("fade-in", "from silence to full over the first 60 s", "2026-12-25 (www)"),
+            # The same entry again: its heading names this story.
+            ("fade-in, added by this story", "from silence to full over the first 60 s", None),
+        ),
+    },
 }
 # Places every looping starter is measured at (the acceptance criteria).
 PLACES = {"ramp-in", "body", "seam", "fade", "end"}
@@ -227,6 +281,8 @@ SAMPLE_RATES = gc.sample_rates()
 CITE = re.compile(r"\b(\d{4}-\d{2}-\d{2} \([a-z]+\))")
 
 NAMES = [pytest.param(n, id=n) for n in STARTERS]
+BEAT_CYCLE_RATES = [pytest.param(n, fs, id=f"{n}-{fs}") for n in STARTERS for fs in SAMPLE_RATES
+                    if "beat_rate_cycle" in STARTERS[n]["recipe"].get("binaural", {})]
 NAME_RATES = [pytest.param(n, fs, id=f"{n}-{fs}") for n in STARTERS for fs in SAMPLE_RATES]
 WINDOW_CASES = [pytest.param(n, fs, place, id=f"{n}-{fs}-{place}")
                 for n in STARTERS for fs in SAMPLE_RATES for place, _ in STARTERS[n]["windows"]]
@@ -312,9 +368,14 @@ def test_every_recipe_has_a_row_here():
 def test_the_signal_values_are_the_spec_values(name):
     recipe, want = load(name), STARTERS[name]["recipe"]
     assert value_problems(recipe, want) == []
-    # Must-fail: one changed value, one missing member, one added layer.
+    # Must-fail: one changed value, one missing member, one added layer (the one the starter does not have).
+    layers = {"binaural": {"carrier_left_hz": 100, "beat_rate_hz": 2},
+              "gamma_pac": {"carrier_hz": 250, "rate_hz": 40, "am_depth_percent": 25, "carrier_wave": "sine",
+                            "coupling": "smooth_swell", "coupling_phase_deg": 0}}
+    added = {k: v for k, v in layers.items() if k not in want}
+    assert len(added) == 1, added
     for change in (lambda r: r["theta_reference"].update(carrier_hz=451), lambda r: r.pop("master"),
-                   lambda r: r.update(binaural={"carrier_left_hz": 100, "beat_rate_hz": 2})):
+                   lambda r: r.update(added)):
         doctored = copy.deepcopy(recipe)
         change(doctored)
         assert value_problems(doctored, want) != []
@@ -441,10 +502,11 @@ def spacing(tapdump, path, fs, out_dir, *extra):
 def test_the_validator_passes_in_final_mode_with_the_expected_spacing(tapdump, tmp_path, name, fs):
     r, found = spacing(tapdump, recipe_path(name), fs, tmp_path, "--final")
     assert r.returncode == 0, r.stdout + r.stderr
-    want = STARTERS[name]["spacing_hz"]
-    assert want >= sp.rule_hz()
+    want = dict(zip(common.EARS, STARTERS[name]["spacing_hz"], strict=True))
+    assert set(found) == set(want)
     for ear, distance in found.items():
-        assert abs(distance - want) <= sp.frequency_error(), (ear, distance, want)
+        assert want[ear] >= sp.rule_hz()
+        assert abs(distance - want[ear]) <= sp.frequency_error(), (ear, distance, want[ear])
 
 
 @pytest.mark.parametrize("name, fs", NAME_RATES)
@@ -462,6 +524,13 @@ def test_must_fail_compiles_are_rejected_by_rule(tapdump, tmp_path, name, fs):
         near["theta_reference"]["carrier_hz"] = recipe["gamma_pac"]["carrier_hz"] + 40
         r, _ = spacing(tapdump, write_recipe(tmp_path / "near.json", near), fs, tmp_path / "b")
         assert r.returncode == 1 and "rule=spacing" in r.stderr, r.stderr
+    if "binaural" in recipe:
+        # The lower theta side frequency 35 Hz above the highest frequency of the right ear.
+        b, near = recipe["binaural"], copy.deepcopy(recipe)
+        top = b["carrier_left_hz"] + b["beat_rate_hz"] + b.get("beat_rate_cycle", {}).get("swing_hz", 0)
+        near["theta_reference"]["carrier_hz"] = top + 35 + recipe["theta_reference"]["rate_hz"]
+        r, _ = spacing(tapdump, write_recipe(tmp_path / "near-binaural.json", near), fs, tmp_path / "d")
+        assert r.returncode == 1 and "rule=spacing" in r.stderr and "binaural" in r.stderr, r.stderr
     # Final mode refuses a stored gain measured on other audio.
     stale = copy.deepcopy(recipe)
     stale["theta_reference"]["am_depth_percent"] = 50
@@ -503,23 +572,30 @@ class Window:
 
 
 def match_problems(w):
-    """Every tap within row reference-match, and the match assertion where both are above the silent floor."""
+    """Each ear of every tap within row reference-match, and the match assertion where both sides are above the silent
+    floor."""
     mod = gc.reference_match()
     threshold, floor = table_row("reference-match").value, table_row("reference-match-min-level").value
     p = []
     for key in gc.TAP_KEYS:
-        d = mod.difference_dbfs(w.eng[key], w.ref[key])
-        if not d < threshold:
-            p.append(f"{key}: {d} dBFS from the reference")
-        e, r = gc.channel(w.eng[key], 0), gc.channel(w.ref[key], 0)
-        if mod.level_dbfs(e) >= floor and mod.level_dbfs(r) >= floor:
-            a = mod.match(key, e, r)
-            if a["result"] != "pass":
-                p.append(str(a))
+        for c, ear in enumerate(common.EARS):
+            e, r = gc.channel(w.eng[key], c), gc.channel(w.ref[key], c)
+            d = mod.difference_dbfs(e, r)
+            if not d < threshold:
+                p.append(f"{key} {ear}: {d} dBFS from the reference")
+            if mod.level_dbfs(e) >= floor and mod.level_dbfs(r) >= floor:
+                a = mod.match(f"{key} {ear}", e, r)
+                if a["result"] != "pass":
+                    p.append(str(a))
     return p
 
 
-def frequency_problems(w, recipe=None):
+def frequency_problems(w, recipe=None, binaural=None):
+    """Carriers and rates of the modulated layers, and each ear of the binaural
+    layer by the rate and continuity of its phase against its schedule in
+    absolute session time. A constant offset and the first and last 0.5 s of the
+    window are covered by the reference match.
+    `binaural` replaces the engine's tap."""
     fr = assertion("frequency")
     recipe = recipe or w.recipe
     t, g = recipe["theta_reference"], recipe.get("gamma_pac")
@@ -530,6 +606,14 @@ def frequency_problems(w, recipe=None):
         floor = table_row("gamma-rate").min
         results += [fr.check("gamma carrier", fr.carrier_hz(w.left("gamma"), w.fs), float(g["carrier_hz"])),
                     fr.check("gamma rate", fr.rate_hz(w.left("gamma"), w.fs, min_hz=floor), float(g["rate_hz"]))]
+    b = recipe.get("binaural")
+    if b is not None:
+        tap = w.eng["binaural"] if binaural is None else binaural
+        at = np.arange(w.first, w.first + w.total, dtype=np.float64) / w.fs
+        left = float(b["carrier_left_hz"]) * at
+        cycles = (left, left + fr.curve_phase(at, b["beat_rate_hz"], b.get("beat_rate_cycle")))
+        results += [fr.check_phase(f"binaural {ear}", gc.channel(tap, c), w.fs, cycles[c])
+                    for c, ear in enumerate(common.EARS)]
     return [str(r) for r in results if r["result"] != "pass"]
 
 
@@ -592,19 +676,21 @@ def schedule_problems(w, name, before, after, gain):
 
 
 def gain_problems(w, recipe=None, **doctored):
-    """The master gain (the output over the join times the stored gain) and the
-    gain of each layer the recipe has (its after-gain tap over its before-gain
-    tap; 1.0 throughout without a gain member) follow their schedules.
+    """In each ear, the master gain (the output over the join times the stored
+    gain) and the gain of each layer the recipe has (its after-gain tap over its
+    before-gain tap; 1.0 throughout without a gain member) follow their schedules.
     `doctored` taps replace the engine's."""
     recipe = recipe or w.recipe
     eng = dict(w.eng, **doctored)
     linear = gc.stub_chain().linear_gain(float(recipe["loudness_gain_db"]))
-    p = schedule_problems(w, "master", gc.channel(eng["join"], 0) * linear, gc.channel(eng["output"], 0),
-                          recipe.get("master", {}).get("gain"))
-    for before, after, layer in gc.LAYER_PAIRS:
-        if layer in recipe:
-            p += schedule_problems(w, layer, gc.channel(eng[before], 0), gc.channel(eng[after], 0),
-                                   recipe[layer].get("gain"))
+    p = []
+    for c, ear in enumerate(common.EARS):
+        p += schedule_problems(w, f"master {ear}", gc.channel(eng["join"], c) * linear, gc.channel(eng["output"], c),
+                               recipe.get("master", {}).get("gain"))
+        for before, after, layer in gc.LAYER_PAIRS:
+            if layer in recipe:
+                p += schedule_problems(w, f"{layer} {ear}", gc.channel(eng[before], c), gc.channel(eng[after], c),
+                                       recipe[layer].get("gain"))
     return p
 
 
@@ -613,22 +699,40 @@ def limiter_problems(eng):
     return [] if r["result"] == "pass" else [str(r)]
 
 
-def channel_problems(eng):
-    """No binaural layer: left and right hold the same bits in every tap, and the binaural taps are +0.0."""
-    p = [f"{key}: left and right differ" for key in gc.TAP_KEYS
-         if not np.array_equal(gc.channel(eng[key], 0).view(np.uint64), gc.channel(eng[key], 1).view(np.uint64))]
-    for key in ("binaural", "binaural_gained"):
-        if not gc.reference_match().all_positive_zero(eng[key]):
-            p.append(f"{key} is not +0.0")
+def channel_problems(eng, recipe):
+    """No binaural layer: left and right hold the same bits in every tap, and the
+    binaural taps are +0.0. With one (Sleep, which has no gamma PAC layer): the
+    same bits in the theta reference taps and the stereo bus, different ears in
+    the binaural taps, and the gamma taps +0.0."""
+    def equal(key):
+        return np.array_equal(gc.channel(eng[key], 0).view(np.uint64), gc.channel(eng[key], 1).view(np.uint64))
+
+    if "binaural" not in recipe:
+        same, different, silent = gc.TAP_KEYS, (), ("binaural", "binaural_gained")
+    else:
+        assert "gamma_pac" not in recipe, "no starter runs gamma and binaural together"
+        same, different = ("theta", "theta_gained", "bus"), ("binaural", "binaural_gained")
+        silent = ("gamma", "gamma_gained")
+    p = [f"{key}: left and right differ" for key in same if not equal(key)]
+    p += [f"{key}: left and right are equal" for key in different if equal(key)]
+    p += [f"{key} is not +0.0" for key in silent if not gc.reference_match().all_positive_zero(eng[key])]
     return p
+
+
+def assert_ears_blamed(problems, name, ears):
+    """One problem for each of `ears`, in ear order, each naming `name` and its ear, and no other problem."""
+    assert len(problems) == len(ears), problems
+    for ear, problem in zip(ears, problems, strict=True):
+        assert f"'{name} {ear}'" in problem, problems
 
 
 def click_problems(eng, fs):
     p = []
-    for key in ("theta_gained", "gamma_gained", "output"):
-        r = gc.clicks().check(key, gc.channel(eng[key], 0), fs)
-        if r["result"] != "pass":
-            p.append(str(r))
+    for key in ("theta_gained", "gamma_gained", "binaural_gained", "output"):
+        for c, ear in enumerate(common.EARS):
+            r = gc.clicks().check(f"{key} {ear}", gc.channel(eng[key], c), fs)
+            if r["result"] != "pass":
+                p.append(str(r))
     return p
 
 
@@ -649,6 +753,11 @@ def test_the_windows_cover_every_place_and_whole_cycles(name):
         for ramp in gain["ramps"]:
             want = {ramp["start_s"] + share * ramp["duration_s"] for share in (0, 0.5, 1)}
             assert want <= set(places.values()), (schedule, sorted(want), places)
+    # The quarter points of the first beat rate cycle: bottom, rising, top, falling, bottom.
+    cycle = row["recipe"].get("binaural", {}).get("beat_rate_cycle")
+    if cycle is not None:
+        want = {share * cycle["period_s"] for share in (0, 0.25, 0.5, 0.75, 1)}
+        assert want <= set(places.values()), (sorted(want), places)
     if "fade start" in places:
         assert places["fade start"] == row["recipe"]["master"]["gain"]["ramps"][-1]["start_s"]
     for layer in ("theta_reference", "gamma_pac"):
@@ -662,9 +771,7 @@ def test_the_window_passes_every_signal_check(tapdump, tmp_path, name, fs, place
     w = Window(tapdump, name, fs, place, tmp_path)
     assert w.cut.start >= 0 and w.cut.stop <= w.total
     problems = (match_problems(w) + timing_problems(w) + frequency_problems(w) + depth_problems(w) + gain_problems(w)
-                + limiter_problems(w.eng) + click_problems(w.eng, fs))
-    if "binaural" not in w.recipe:
-        problems += channel_problems(w.eng)
+                + limiter_problems(w.eng) + click_problems(w.eng, fs) + channel_problems(w.eng, w.recipe))
     assert problems == [], w.where
     if place == "end":
         assert w.first + w.total == w.end
@@ -691,38 +798,80 @@ def test_each_window_check_catches_a_doctored_window(tapdump, tmp_path, name, fs
             other[layer][key] += step
             check = depth_problems if key == "am_depth_percent" else frequency_problems
             assert check(w, other) != [], (layer, key)
+    # Binaural layer: the left carrier moves both ears, the beat rate and its start phase the right ear only.
+    if "binaural" in w.recipe:
+        step = 2.0 * table_row("frequency-accuracy").value
+        cases = [(("carrier_left_hz",), step, common.EARS), (("beat_rate_hz",), step, ("right",))]
+        if "beat_rate_cycle" in w.recipe["binaural"]:
+            cases.append((("beat_rate_cycle", "start_phase_deg"), 2, ("right",)))
+        for keys, change, ears in cases:
+            other = copy.deepcopy(w.recipe)
+            holder = other["binaural"]
+            for key in keys[:-1]:
+                holder = holder[key]
+            holder[keys[-1]] += change
+            assert_ears_blamed(frequency_problems(w, other), "binaural", ears)
     # Gain: a fade half as long as the shortest allowed, in the middle of the body.
     short = gc.seconds_to_samples(gc.ramp_min_ms() / 2000.0, fs)
     fade = gc.gain_curve(w.total, 1.0, [(w.total // 2, gc.raised_cosine(1.0, 0.5, short), 0.5)])
     after_taps = {"master": "output", **{layer: after for _, after, layer in gc.LAYER_PAIRS if layer in w.recipe}}
     for schedule, tap in after_taps.items():
-        faded = gain_problems(w, **{tap: eng[tap] * np.repeat(fade, 2)})
-        # Only the faded gain is blamed, by its law and by the ramp tool.
-        assert len(faded) == 2, faded
-        assert faded[0].startswith(f"{schedule} gain ") and "off its schedule" in faded[0], faded
-        assert f"{schedule} ramps" in faded[1] and "gain-ramp-min" in faded[1], faded
+        for ears in (common.EARS, ("right",)):
+            doctored = eng[tap].copy()
+            for ear in ears:
+                doctored[common.EARS.index(ear)::2] *= fade
+            faded = gain_problems(w, **{tap: doctored})
+            # Only the faded gain is blamed, in the faded ears only, by its law and by the ramp tool.
+            assert len(faded) == 2 * len(ears), faded
+            for ear, law, ramps in zip(ears, faded[::2], faded[1::2], strict=True):
+                assert law.startswith(f"{schedule} {ear} gain ") and "off its schedule" in law, faded
+                assert f"{schedule} {ear} ramps" in ramps and "gain-ramp-min" in ramps, faded
     # A silent join: no frame can be read, which is a problem returned, not an error raised.
     assert gain_problems(w, join=np.zeros_like(eng["join"])) == [
-        f"master gain is read on only 0 of {w.total} frames"]
-    # Limiter: one sample reduced. Clicks and channels: one left sample moved.
+        f"master {ear} gain is read on only 0 of {w.total} frames" for ear in common.EARS]
+    # Limiter: one sample reduced. Clicks: one sample of one ear moved. Channels: one left bit.
     at = 2 * (w.total // 2)
     reduced = dict(eng, limiter_gain=eng["limiter_gain"].copy())
     reduced["limiter_gain"][at:at + 2] = 0.5
     assert limiter_problems(reduced) != []
-    moved = dict(eng, output=eng["output"].copy())
-    moved["output"][at] += 0.1
-    assert click_problems(moved, fs) != []
+    for tap, ear in (("output", "left"), ("output", "right"), ("binaural_gained", "right")):
+        moved = dict(eng, **{tap: eng[tap].copy()})
+        moved[tap][at + common.EARS.index(ear)] += 0.1
+        assert_ears_blamed(click_problems(moved, fs), tap, (ear,))
     if "binaural" not in w.recipe:
         bit = dict(eng, output=eng["output"].copy())
         bit["output"][at] = np.nextafter(bit["output"][at], 2.0)
-        assert channel_problems(bit) == ["output: left and right differ"]
-    # Reference: a difference of twice the row.
-    w.ref = dict(w.ref, output=w.ref["output"] + 2.0 * 10.0 ** (table_row("reference-match").value / 20.0))
-    assert match_problems(w) != []
+        assert channel_problems(bit, w.recipe) == ["output: left and right differ"]
+    else:
+        # One right-ear bit in theta, one gamma sample not +0.0, the right binaural ear copied from the left.
+        for key in ("theta", "theta_gained", "bus"):
+            bit = dict(eng, **{key: eng[key].copy()})
+            bit[key][at + 1] = np.nextafter(bit[key][at + 1], 2.0)
+            assert channel_problems(bit, w.recipe) == [f"{key}: left and right differ"]
+        for key in ("gamma", "gamma_gained"):
+            sounding = dict(eng, **{key: eng[key].copy()})
+            sounding[key][at + 1] = np.nextafter(0.0, 1.0)
+            assert channel_problems(sounding, w.recipe) == [f"{key} is not +0.0"]
+        for key in ("binaural", "binaural_gained"):
+            copied = dict(eng, **{key: np.repeat(gc.channel(eng[key], 0), 2)})
+            assert channel_problems(copied, w.recipe) == [f"{key}: left and right are equal"]
+    # Reference: a difference of twice the row in both ears, then in the right ear only.
+    ref, off = w.ref, 2.0 * 10.0 ** (table_row("reference-match").value / 20.0)
+    for ears in (common.EARS, ("right",)):
+        moved = ref["output"].copy()
+        for ear in ears:
+            moved[common.EARS.index(ear)::2] += off
+        w.ref = dict(ref, output=moved)
+        found = match_problems(w)
+        # Each ear by the difference and by the match assertion.
+        assert len(found) == 2 * len(ears), found
+        for ear, *pair in zip(ears, found[::2], found[1::2], strict=True):
+            assert all(f"output {ear}" in x for x in pair), found
 
 
 @pytest.mark.parametrize("name, fs", NAME_RATES)
-def test_the_start_window_checks_catch_late_first_swells_and_a_wrong_layer_ramp(tapdump, tmp_path, name, fs):
+def test_the_start_window_checks_catch_late_first_swells_a_wrong_layer_ramp_and_swapped_ears(
+        tapdump, tmp_path, name, fs):
     w = Window(tapdump, name, fs, "start", tmp_path)
     assert w.first == 0
     if "gamma_pac" in w.recipe:
@@ -740,11 +889,28 @@ def test_the_start_window_checks_catch_late_first_swells_and_a_wrong_layer_ramp(
             zeroed = w.eng[after].copy()
             zeroed[:2 * fs] = 0.0
             found = gain_problems(w, **{after: zeroed})
-            assert any(p.startswith(f"{layer} gain is exactly 0 on ") for p in found), found
+            for ear in common.EARS:
+                assert any(p.startswith(f"{layer} {ear} gain is exactly 0 on ") for p in found), found
             other = copy.deepcopy(w.recipe)
             other[layer]["gain"]["ramps"][0]["duration_s"] *= 2
             found = gain_problems(w, other)
-            assert len(found) == 1 and found[0].startswith(f"{layer} gain ") and "off its schedule" in found[0], found
+            assert len(found) == len(common.EARS), found
+            for ear, problem in zip(common.EARS, found, strict=True):
+                assert problem.startswith(f"{layer} {ear} gain ") and "off its schedule" in problem, found
+    if "binaural" in w.recipe:
+        # The ears swapped, where the beat rate is smallest (Sleep: at most 0.20 Hz in this window).
+        swapped = w.eng["binaural"].reshape(-1, 2)[:, ::-1].reshape(-1)
+        assert_ears_blamed(frequency_problems(w, binaural=swapped), "binaural", common.EARS)
+
+
+@pytest.mark.parametrize("name, fs", BEAT_CYCLE_RATES)
+def test_the_beat_top_window_catches_a_wrong_swing(tapdump, tmp_path, name, fs):
+    """A swing error is largest at the top of the cycle, and below the row where the beat rate crosses its center."""
+    w = Window(tapdump, name, fs, "beat top", tmp_path)
+    assert frequency_problems(w) == []
+    other = copy.deepcopy(w.recipe)
+    other["binaural"]["beat_rate_cycle"]["swing_hz"] += 2.0 * table_row("frequency-accuracy").value
+    assert_ears_blamed(frequency_problems(w, other), "binaural", ("right",))
 
 
 # ------------------------------------------------------------ full length (--scan-tier full)
@@ -788,7 +954,8 @@ def test_full_length_final_render_passes_every_assertion_and_ends_at_zero(reques
         _, frames, rate = common.wav_layout(wav)
         assert (frames, rate) == (report["frames"], fs)
         assert list(common.read_frames(wav, frames - 1, 1)) == [0, 0], "the final sample is not zero"
-        # Not a silent file: the middle of the session sounds.
-        assert np.any(common.read_frames(wav, frames // 2, fs // 10) != 0)
+        # Not a silent file: the middle of the session sounds in both ears.
+        middle = common.read_frames(wav, frames // 2, fs // 10).reshape(-1, 2)
+        assert np.all(np.any(middle != 0, axis=0))
     finally:
         gc.unlink(wav)
