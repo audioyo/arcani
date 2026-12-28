@@ -103,6 +103,7 @@ FIXTURE_8H = DRIFT["fixture_8h"]
 STEP = 0.01  # the calibrated step of tests/python/test_click_tool.py
 STARTERS = ("starter-focus-layers.json", "starter-learn-layers.json", "starter-relax-layers.json",
             "starter-sleep-layers.json")
+REAL_STARTERS = ("focus.json", "learn.json", "relax.json", "sleep.json")  # recipes/, required by name (Story 6.7)
 ON_OFF_FIXTURES = ("theta-smoothed-on-off-1hz.json", "theta-smoothed-on-off-6hz.json",
                    "theta-cycle-smoothed-on-off.json", "swell-smoothed-on-off-180deg-100pct.json")
 FADE_FIXTURE = "gain-master-fade.json"
@@ -975,7 +976,7 @@ def test_fast_sweep_every_compile_accepted_recipe_passes_the_scan(request, tapdu
     path = RECIPES / rel
     n = compile_frames(tapdump, path, fs, tmp_path / "compile")
     if n is None:
-        assert path.name not in STARTERS + ON_OFF_FIXTURES + (FADE_FIXTURE, FIXTURE_8H), (rel, fs)
+        assert not must_compile(rel) and path.name != FIXTURE_8H, (rel, fs)
         return
     frames = min(n, seconds_to_samples(float(scan_constants()["fast_s"]), fs))
     if frames == 0:
@@ -1366,6 +1367,20 @@ def test_scan_stream_over_the_long_run_tool_as_in_the_continuous_jobs(longrun, f
 # ------------------------------------------------------------ the full sweep
 
 
+def must_compile(rel):
+    """Recipes the sweeps may never skip as compile-rejected: the real starters, and the fixtures named here."""
+    return rel in REAL_STARTERS or Path(rel).name in STARTERS + ON_OFF_FIXTURES + (FADE_FIXTURE,)
+
+
+def test_the_full_sweep_names_every_real_starter_and_may_not_skip_one():
+    for rel in REAL_STARTERS:
+        assert must_compile(rel), rel
+        assert {(rel, fs) for fs in SAMPLE_RATES} <= set(FULL_PARAMS), rel
+    rejected = [rel for rel, _ in FULL_PARAMS if not must_compile(rel)]
+    assert rejected, "every recipe is required"
+    assert not must_compile("fixtures/invalid/focus.json")
+
+
 FULL_PARAMS = [(rel, fs) for rel, fs in RECIPE_PARAMS if Path(rel).name != FIXTURE_8H]
 
 
@@ -1376,7 +1391,7 @@ def test_full_sweep_every_recipe_at_full_length_passes_the_stream_scan(request, 
     path = RECIPES / rel
     n = compile_frames(tapdump, path, fs, tmp_path / "compile")
     if n is None:
-        assert path.name not in STARTERS + ON_OFF_FIXTURES + (FADE_FIXTURE,), (rel, fs)
+        assert not must_compile(rel), (rel, fs)
         return
     s = scan().StreamScanner(path.name, fs, n, recipe=load(path))
     try:

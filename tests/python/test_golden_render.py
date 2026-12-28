@@ -35,7 +35,10 @@ size. A fresh render of the fixture at each rate on this platform hashes to
 its record (pinned like ci/hash_expected.json). End to end: render mode on
 `golden` and the self-test directory, copied as all four platforms, then
 compare with `--golden-dir golden --golden-dir tests/data/golden-selftest`
-passes and reports every pending starter. A starter is 20 to 45 min long, so these
+passes and reports every starter that is still pending. The signed starters'
+records are pinned to the short renders in a copy, and the whole run is
+repeated with all four signed (Story 6.7), so it holds before and after the
+sign-off session. A starter is 20 to 45 min long, so these
 tests render the real manifest against a repo root where each starter's path
 holds the 1 s self-test fixture (golden_common.short_root).
 
@@ -114,8 +117,8 @@ def test_selftest_record_fields(rate):
     assert path.is_file(), f"missing {path}"
     rec = g.read_json(path)
     # The self-test records are pins, not a listening sign-off, so they carry no
-    # listening_result (Story 6.2: nothing migrates; the check exempts this one
-    # directory, by exact path, and fails any other record without it).
+    # listening key (Stories 6.2 and 6.7: nothing migrates; the check exempts this one
+    # directory, by exact path, and fails any other record without them).
     assert tuple(sorted(rec)) == tuple(sorted(g.REQUIRED_RECORD_KEYS)), sorted(rec)
     assert rec["recipe"] == SELF_RECIPE and rec["rate"] == rate, rec
     assert rec["stage"] in ("provisional", "full"), rec
@@ -331,44 +334,54 @@ def test_render_mode_copies_wavs_for_tolerance_pairs(render, tmp_path):
 # ------------------------------------------------------------ end to end
 
 
-def test_end_to_end_selftest_on_four_platforms_with_the_real_golden_dir(render, tmp_path):
+@pytest.mark.parametrize("all_signed", [False, True], ids=["as-it-is", "all-signed"])
+def test_end_to_end_selftest_on_four_platforms_with_the_real_golden_dir(render, tmp_path, all_signed):
     out = tmp_path / "out"
     repo = g.short_root(tmp_path / "root", g.GOLDEN, g.SELFTEST)
     r = run_render(render, g.GOLDEN, "windows-x64", out, "--golden-dir", g.SELFTEST, repo_root=repo)
     assert r.returncode == 0, g.output(r)
+    # The real manifest, its signed entries' records pinned to these short renders; then all four signed.
+    pins = {(x["recipe"], x["rate"]): (x["sha256"], x["determinism_key"])
+            for x in g.read_json(out / "manifest.json")["renders"]}
+    golden = g.signed_copy(repo, pins, sign_all=all_signed)
     rendered = [(x["recipe"], x["rate"]) for x in g.read_json(out / "manifest.json")["renders"]]
     assert rendered == g.manifest_recipes(g.GOLDEN) + g.manifest_recipes(g.SELFTEST), rendered
     root = tmp_path / "artifacts"
     g.copy_artifact_for_platforms(out, root)
     sprint = g.sprint_copy(tmp_path / "s.yaml")
-    r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", g.SELFTEST, "--strict-pointers",
+    r = g.check(["compare", root, "--golden-dir", golden, "--golden-dir", g.SELFTEST, "--strict-pointers",
                  "--repo-root", repo, "--sprint-status", sprint, "--design-log", g.DESIGN_LOG,
                  "--tolerance", g.TOLERANCE])
     assert r.returncode == 0, g.output(r)
-    for e in g.read_json(g.GOLDEN / "manifest.json")["entries"]:
+    for e in g.read_json(golden / "manifest.json")["entries"]:
         if e.get("status") == "pending":
             assert g.line_with(r, "pending", e["name"]), g.output(r)
+        else:
+            for rate in e["rates"]:
+                assert g.line_with(r, e["recipe"], str(rate), "macos-arm64 signed"), g.output(r)
     # A doctored compare of the same artifacts fails: one changed render byte,
     # a missing record (doctored copy of the self-test dir), a late pending.
     data = g.read_json(root / "golden-macos-arm64" / "manifest.json")
     row = next(x for x in data["renders"] if x["recipe"] == SELF_RECIPE)
     row["sha256"] = g.fake_sha(SELF_STEM, row["rate"], "changed")
     g.write_json(root / "golden-macos-arm64" / "manifest.json", data)
-    r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", g.SELFTEST,
+    r = g.check(["compare", root, "--golden-dir", golden, "--golden-dir", g.SELFTEST,
                  "--repo-root", repo, "--sprint-status", sprint, "--design-log", g.DESIGN_LOG])
     assert r.returncode == 1, g.output(r)
     assert g.line_with(r, "macos-arm64"), g.output(r)
     g.copy_artifact_for_platforms(out, root)
     late = g.sprint_copy(tmp_path / "late.yaml", "done")
-    r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", g.SELFTEST,
+    r = g.check(["compare", root, "--golden-dir", golden, "--golden-dir", g.SELFTEST,
                  "--repo-root", repo, "--sprint-status", late, "--design-log", g.DESIGN_LOG])
-    assert r.returncode == 1, g.output(r)
+    waiting = [e["name"] for e in g.read_json(golden / "manifest.json")["entries"] if "status" in e]
+    assert r.returncode == (1 if waiting else 0), g.output(r)
+    assert all(g.line_with(r, "pending late", name) for name in waiting), g.output(r)
     copy = tmp_path / "selftest-copy"
     shutil.copytree(g.SELFTEST, copy)
     (copy / "records" / f"{SELF_STEM}-44100.json").unlink()
-    r = g.check(["compare", root, "--golden-dir", g.GOLDEN, "--golden-dir", copy,
+    r = g.check(["compare", root, "--golden-dir", golden, "--golden-dir", copy,
                  "--repo-root", repo, "--sprint-status", sprint, "--design-log", g.DESIGN_LOG])
     assert r.returncode == 1, g.output(r)
-    # The copy is not exempt from listening_result (Story 6.2), so its 48 kHz record
+    # The copy is not exempt from the listening keys (Stories 6.2 and 6.7), so its 48 kHz record
     # may fail too; the missing 44.1 kHz record must have its own line.
     assert g.line_with(r, "missing", "no record", f"{SELF_STEM}-44100.json"), g.output(r)

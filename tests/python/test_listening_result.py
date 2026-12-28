@@ -3,14 +3,17 @@
 
 The structure is pinned in listening_common: field lines `- <field>:` for
 recipe, rate, listener, date, equipment, coverage, verdict, proposed
-changes, and one answers table row per checklist item. The test reads the
+changes, and `wav sha256` (Story 6.7), and one answers table row per
+checklist item. The test reads the
 companion's Result file table and checks its fields are FIELDS plus
 `answers`.
 
 Contract with `docs/listening-results/TEMPLATE.md`: every field line once,
 every item row once, a table header with Answer, Note, and Time; with only
 recipe and rate filled in and saved as `<stem>-<rate>.md` it passes the
-checker; it passes the wording check (no listed term, no em dash).
+checker; its coverage example is a JSON list of ranges and it asks whether
+RX was used (Story 6.7); it passes the wording check (no listed term, no em
+dash).
 
 Contract with `tools/check_listening_result.py FILE [FILE ...] [--recipe
 PATH --rate 44100|48000]` (standard library only):
@@ -125,6 +128,23 @@ def test_blank_file_from_the_template_passes(tmp_path, rate):
     passes(lc.check_result(path, "--recipe", RECIPE, "--rate", rate))
 
 
+def json_ranges(text):
+    """Every `[[a, b], ...]` in a text that parses as a list of ranges."""
+    return [m.group(0) for m in re.finditer(r"\[\[[\d., \[\]]+\]\]", text)
+            if all(len(x) == 2 and x[0] < x[1] for x in json.loads(m.group(0)))]
+
+
+@pytest.mark.parametrize("path", [lc.TEMPLATE, lc.CHECKLIST, lc.COMPANION], ids=lambda p: p.name)
+def test_the_coverage_example_is_json_ranges(path):
+    # The sign-off tool parses the field, so the example must be the form it reads.
+    assert json_ranges(path.read_text(encoding="utf-8")), path
+
+
+def test_template_asks_whether_rx_was_used():
+    # RX is needed only for a suspected click, and the equipment field says so (Story 6.7).
+    assert re.search(r"\bRX\b", lc.template_text())
+
+
 def test_template_has_no_em_dash():
     assert chr(0x2014) not in lc.template_text()
 
@@ -235,12 +255,18 @@ def test_checker_accepts_a_given_recipe_with_backslashes(tmp_path):
 
 
 def test_checker_passes_filled_answers(tmp_path):
-    text = lc.result_text(RECIPE, 48000, values={"listener": "Audio", "date": "2026-12-22",
-                                                 "equipment": "headphones, earbuds, Reaper",
-                                                 "coverage": "full", "verdict": "approve",
-                                                 "proposed changes": "nothing needs changing"})
-    text = text.replace("| Loudness | | | |", "| Loudness | no | level steady | 12:30 |")
+    text = lc.result_text(RECIPE, 48000, answers={"Loudness": ("no", "level steady")})
+    assert "| Loudness | no | level steady | |" in text
     passes(lc.check_result(write(tmp_path, text)))
+
+
+@pytest.mark.parametrize("change", [{"blank": True}, {"answers": {"Loudness": ""}}, {"values": {"verdict": ""}},
+                                    {"values": {"coverage": "[[0, 1200]]"}}, {"values": {"verdict": "REJECT"}},
+                                    {"answers": {"Loudness": "yes"}}],
+                         ids=["blank", "one-item", "no-verdict", "partly-heard", "reject", "yes-without-a-note"])
+def test_checker_passes_a_half_filled_file(tmp_path, change):
+    # Structure only, so a file passes at any point of a session; completeness is the sign-off tool's (Story 6.7).
+    passes(lc.check_result(write(tmp_path, lc.result_text(RECIPE, 48000, **change))))
 
 
 def test_checker_passes_several_whole_files(tmp_path):
@@ -377,6 +403,7 @@ def test_signal_spec_golden_records_names_the_listening_result_field():
     assert m, "no Golden records section"
     body = m.group(1)
     assert re.search(r"^\| `listening_result` \|", body, re.M), "no listening_result row in the record table"
+    assert re.search(r"^\| `listening_result_sha256` \|", body, re.M), "no listening_result_sha256 row (Story 6.7)"
     assert "docs/listening-results/<stem>-<rate>.md" in body
     signoff = re.search(r"\*\*Sign-off tool\.\*\*(.*?)(?=\n\*\*|\Z)", body, flags=re.S)
     assert signoff and "listening_result" in signoff.group(1), "the Sign-off tool paragraph does not name listening_result"

@@ -50,6 +50,9 @@ inline const char* const kBeat6 = "stub-chain-1s-beat-6.json";
 inline const char* const kNoGain = "stub-chain-1s-no-gain.json";
 inline const char* const kNoLayers = "stub-chain-1s-no-layers.json";
 
+// The v0.1 starters, by file name in recipes/, sorted (Story 6.7: the v0.1 gate needs each by name).
+inline const char* const kStarterRecipes[] = {"focus.json", "learn.json", "relax.json", "sleep.json"};
+
 inline arc_compile_options options(arc_mode mode, std::uint32_t fs,
                                    arc_mute_ear mute = ARC_MUTE_NONE) {
   arc_compile_options o;

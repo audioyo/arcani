@@ -168,6 +168,26 @@ Golden records):
   a render step writing under golden/, and a render, compare, or unchanged
   command without either golden directory are each caught.
 
+Gate evidence (Story 6.7), in full.yml and tests/cpp/CMakeLists.txt:
+
+- windows-x64 uploads artifact `evidence-windows-x64` with exactly
+  catch2.xml and pytest.xml at its top level; scan-full-windows-x64 uploads
+  `evidence-scan-full-windows-x64` with sweep.xml (the test_render_scan.py
+  run) and starters.xml (the test_starters.py run). Each pytest run writes
+  its file with `--junitxml`. The Catch2 file comes from the ctest entry
+  arcani_tests, which runs with the reporters `console` and
+  `junit::out=<absolute path>` (it starts with a CMake directory variable).
+- hash-compare uploads `evidence-golden`, only the four golden manifests,
+  each as golden-<platform>/manifest.json.
+- Every evidence upload has an `if:` with `!cancelled()`, so a failed test
+  leaves its evidence, and no `retention-days` (the default), while the
+  `golden-*` uploads stay at 1 day (above).
+- An upload keeps the paths below the deepest folder its `path` entries
+  share, so the entries are one folder, or files of one folder.
+- Must-fails, on synthetic jobs: no upload, a skipped upload, a retention
+  set, a missing or misnamed file, files of two folders, two runs writing
+  one file, and golden WAVs in the evidence are each caught.
+
 YAML 1.1 parses the `on:` key as Python True; both spellings are handled.
 """
 
@@ -1219,3 +1239,212 @@ def test_golden_checks_catch_doctored_workflows():
     assert golden_render_problems(job(ok, {k: v for k, v in upload.items() if k != "if"}), "macos-arm64")
     assert golden_render_problems(job(ok, check=None), "macos-arm64")
     assert golden_render_problems(job(ok, check={**unchanged, "if": "success()"}), "macos-arm64")
+
+
+# ------------------------------------------------ gate evidence (Story 6.7)
+
+TESTS_CMAKE = REPO_ROOT / "tests" / "cpp" / "CMakeLists.txt"
+# {job: (artifact, {file: the test file whose pytest run writes it, or None for every test})}
+PYTEST_EVIDENCE = {
+    "windows-x64": ("evidence-windows-x64", {"pytest.xml": None}),
+    SCAN_JOB: ("evidence-scan-full-windows-x64", {"sweep.xml": "test_render_scan.py", "starters.xml": "test_starters.py"}),
+}
+GOLDEN_ARTIFACTS = "golden-artifacts"
+
+
+def slashes(text):
+    return text.replace("\\", "/")
+
+
+def evidence_upload(job, artifact):
+    """(problems, path entries) of the upload step of an evidence artifact."""
+    found = [s for s in job.get("steps", []) if str(s.get("uses", "")).startswith("actions/upload-artifact@")
+             and (s.get("with") or {}).get("name") == artifact]
+    if len(found) != 1:
+        return [f"{len(found)} uploads of {artifact}"], []
+    p = []
+    if "!cancelled()" not in str(found[0].get("if", "")):
+        p.append(f"{artifact} upload is skipped after a failed step (if: {found[0].get('if')!r})")
+    if "retention-days" in found[0]["with"]:
+        p.append(f"{artifact} sets retention-days {found[0]['with']['retention-days']!r}")
+    entries = [slashes(x.strip()).rstrip("/") for x in str(found[0]["with"].get("path", "")).splitlines() if x.strip()]
+    return p, entries
+
+
+def evidence_folder(artifact, entries, files):
+    """(problems, folder) of the one folder whose files the artifact holds at its top level."""
+    if len(entries) == 1 and not entries[0].endswith(".xml"):
+        return [], entries[0]
+    folders = {e.rpartition("/")[0] for e in entries}
+    if len(folders) != 1 or {e.rpartition("/")[2] for e in entries} != set(files):
+        return [f"{artifact} uploads {entries}, not one folder with {sorted(files)}"], None
+    return [], folders.pop()
+
+
+def junit_outputs(job):
+    """{path: pytest command} of every pytest run with --junitxml, and the runs without one."""
+    out, without = {}, []
+    for text in (slashes(joined(r)) for r in runs(job)):
+        for line in text.splitlines():
+            if not re.search(r"\bpytest\b", line):
+                continue
+            m = re.search(r"--junit-?xml[ =]+['\"]?([^\s'\"]+)", line)
+            if m is None:
+                without.append(line)
+            elif m[1] in out:
+                without.append(f"{m[1]} is written twice: {line}")
+            else:
+                out[m[1]] = line
+    return out, without
+
+
+def catch2_output(cmake_text):
+    """(problems, path) of the arcani_tests ctest entry's JUnit file."""
+    m = re.search(r"add_test\(\s*NAME\s+arcani_tests\s+COMMAND\s+arcani_tests\b(.*?)\)", cmake_text, re.S)
+    if m is None:
+        return ["no ctest entry arcani_tests that runs arcani_tests"], None
+    reporters = re.findall(r"(?:--reporter|-r)[\s=]+\"?([^\s\"]+)", m[1])
+    p = [] if "console" in reporters else [f"no console reporter: {reporters}"]
+    paths = [x.removeprefix("junit::out=") for x in reporters if x.startswith("junit::out=")]
+    if len(paths) != 1:
+        return p + [f"{len(paths)} junit::out= reporters: {reporters}"], None
+    if not re.match(r"\$\{(CMAKE_SOURCE_DIR|CMAKE_BINARY_DIR|PROJECT_SOURCE_DIR|PROJECT_BINARY_DIR|"
+                    r"CMAKE_CURRENT_BINARY_DIR)\}/", paths[0]):
+        p.append(f"junit::out={paths[0]} is not an absolute path")
+    if not paths[0].endswith("/catch2.xml"):
+        p.append(f"junit::out={paths[0]} is not catch2.xml")
+    return p, paths[0]
+
+
+CMAKE_DIRS = {"${CMAKE_SOURCE_DIR}/": "", "${PROJECT_SOURCE_DIR}/": "",
+              "${CMAKE_BINARY_DIR}/": "build/windows-clang-cl/", "${PROJECT_BINARY_DIR}/": "build/windows-clang-cl/",
+              "${CMAKE_CURRENT_BINARY_DIR}/": "build/windows-clang-cl/tests/cpp/"}
+
+
+def catch2_problems(job, folder, cmake_text):
+    """The ctest JUnit file is in the uploaded folder, or a step copies it there."""
+    p, path = catch2_output(cmake_text)
+    if path is None or folder is None:
+        return p
+    for prefix, place in CMAKE_DIRS.items():
+        path = path.replace(prefix, place)
+    copied = [t for t in (slashes(joined(r)) for r in runs(job)) if path in t and folder in t.replace(path, "")
+              and re.search(r"\b(cp|copy|Copy-Item)\b", t)]
+    if path != f"{folder}/catch2.xml" and not copied:
+        p.append(f"{path} is not in the uploaded folder {folder}, and no step copies it there")
+    return p
+
+
+def pytest_evidence_problems(job, job_id, cmake_text=None):
+    artifact, files = PYTEST_EVIDENCE[job_id]
+    names = set(files) | ({"catch2.xml"} if cmake_text is not None else set())
+    p, entries = evidence_upload(job, artifact)
+    if not entries:
+        return p
+    found, folder = evidence_folder(artifact, entries, names)
+    p += found
+    outputs, without = junit_outputs(job)
+    p += [f"no evidence file: {line}" for line in without]
+    if folder is not None:
+        for name, module in files.items():
+            line = outputs.pop(f"{folder}/{name}", None)
+            if line is None:
+                p.append(f"no pytest run writes {folder}/{name}")
+            elif module is not None and f"tests/python/{module}" not in line:
+                p.append(f"{name} is not the {module} run: {line}")
+        p += [f"{path} is not evidence of {artifact}" for path in outputs]
+        if cmake_text is not None:
+            p += catch2_problems(job, folder, cmake_text)
+    return p
+
+
+def golden_evidence_problems(job):
+    p, entries = evidence_upload(job, "evidence-golden")
+    wide = {f"{GOLDEN_ARTIFACTS}/*/manifest.json", f"{GOLDEN_ARTIFACTS}/**/manifest.json",
+            f"{GOLDEN_ARTIFACTS}/golden-*/manifest.json"}
+    each = {f"{GOLDEN_ARTIFACTS}/golden-{x}/manifest.json" for x in PROBE_JOBS}
+    if entries and not (len(entries) == 1 and entries[0] in wide) and set(entries) != each:
+        p.append(f"evidence-golden uploads {entries}, not the four golden manifests")
+    steps = job.get("steps", [])
+    at = [i for i, s in enumerate(steps) if (s.get("with") or {}).get("name") == "evidence-golden"]
+    fetch = [i for i, s in enumerate(steps) if (s.get("with") or {}).get("pattern") == "golden-*"
+             and (s.get("with") or {}).get("path") == GOLDEN_ARTIFACTS]
+    if at and (not fetch or at[0] < fetch[0]):
+        p.append("evidence-golden is uploaded before the golden manifests are fetched")
+    return p
+
+
+def test_ctest_writes_the_catch2_junit_file_to_an_absolute_path():
+    assert catch2_output(TESTS_CMAKE.read_text(encoding="utf-8"))[0] == []
+
+
+def test_windows_x64_uploads_the_catch2_and_pytest_evidence():
+    job = load("full.yml")["jobs"]["windows-x64"]
+    assert pytest_evidence_problems(job, "windows-x64", TESTS_CMAKE.read_text(encoding="utf-8")) == []
+
+
+def test_scan_job_uploads_the_sweep_and_starters_evidence():
+    assert pytest_evidence_problems(load("full.yml")["jobs"][SCAN_JOB], SCAN_JOB) == []
+
+
+def test_hash_compare_uploads_the_four_golden_manifests_as_evidence():
+    assert golden_evidence_problems(load("full.yml")["jobs"]["hash-compare"]) == []
+
+
+def evidence_step(name, path, **change):
+    step = {"uses": "actions/upload-artifact@" + "0" * 40, "if": "${{ !cancelled() }}",
+            "with": {"name": name, "path": path}}
+    step.update(change)
+    return step
+
+
+def test_evidence_checks_catch_doctored_jobs():
+    cmake = ('add_test(NAME arcani_tests COMMAND arcani_tests --reporter console\n'
+             '  --reporter "junit::out=${CMAKE_SOURCE_DIR}/build/evidence/catch2.xml")\n')
+    tests = {"run": "uv run --locked pytest -n auto --junitxml=build/evidence/pytest.xml"}
+    name = "evidence-windows-x64"
+
+    def x64(*steps, text=cmake):
+        return pytest_evidence_problems({"steps": list(steps)}, "windows-x64", text)
+
+    assert x64(tests, evidence_step(name, "build/evidence")) == []
+    assert x64(tests, evidence_step(name, "build/evidence/catch2.xml\nbuild/evidence/pytest.xml\n")) == []
+    copied = cmake.replace("${CMAKE_SOURCE_DIR}/build/evidence", "${CMAKE_BINARY_DIR}")
+    copy = {"run": "Copy-Item build/windows-clang-cl/catch2.xml build/evidence"}
+    assert x64(copy, tests, evidence_step(name, "build/evidence"), text=copied) == []
+    # Must fail: no upload, one skipped after a failure, a set retention, a file short, files of two folders.
+    assert x64(tests)
+    assert x64(tests, evidence_step(name, "build/evidence", **{"if": "success()"}))
+    assert x64(tests, evidence_step(name, "build/evidence",
+                                    **{"with": {"name": name, "path": "build/evidence", "retention-days": 1}}))
+    assert x64(tests, evidence_step(name, "build/evidence/pytest.xml"))
+    assert x64(tests, evidence_step(name, "build/evidence/pytest.xml\nbuild/other/catch2.xml"))
+    # No --junitxml, another file name, and a Catch2 file nothing puts in the folder.
+    assert x64({"run": "uv run --locked pytest -n auto"}, evidence_step(name, "build/evidence"))
+    assert x64({"run": tests["run"].replace("pytest.xml", "results.xml")}, evidence_step(name, "build/evidence"))
+    assert x64(tests, evidence_step(name, "build/evidence"), text=copied)
+    # The ctest entry: no JUnit reporter, no console reporter, a relative path.
+    for old, new in (('--reporter "junit::out=${CMAKE_SOURCE_DIR}/build/evidence/catch2.xml"', ""),
+                     ("--reporter console", ""), ("${CMAKE_SOURCE_DIR}/", "")):
+        assert old in cmake and x64(tests, evidence_step(name, "build/evidence"), text=cmake.replace(old, new)), old
+
+    scan = "evidence-scan-full-windows-x64"
+    sweep = {"run": "uv run --locked pytest tests/python/test_render_scan.py --scan-tier full --junitxml build/e/sweep.xml"}
+    starters = {"run": "uv run --locked pytest tests/python/test_starters.py --scan-tier full --junitxml build/e/starters.xml"}
+    assert pytest_evidence_problems({"steps": [sweep, starters, evidence_step(scan, "build/e/")]}, SCAN_JOB) == []
+    swapped = [{"run": s["run"].replace(a, b)} for s, a, b in ((sweep, "sweep.xml", "starters.xml"),
+                                                               (starters, "starters.xml", "sweep.xml"))]
+    twice = [sweep, {"run": starters["run"].replace("starters.xml", "sweep.xml")}]
+    for steps in (swapped, twice, [sweep]):
+        assert pytest_evidence_problems({"steps": [*steps, evidence_step(scan, "build/e")]}, SCAN_JOB), steps
+
+    fetch = {"uses": "actions/download-artifact@" + "0" * 40, "with": {"pattern": "golden-*", "path": GOLDEN_ARTIFACTS}}
+    good = evidence_step("evidence-golden", "golden-artifacts/*/manifest.json")
+    each = "\n".join(f"golden-artifacts/golden-{x}/manifest.json" for x in PROBE_JOBS)
+    assert golden_evidence_problems({"steps": [fetch, good]}) == []
+    assert golden_evidence_problems({"steps": [fetch, evidence_step("evidence-golden", each)]}) == []
+    assert golden_evidence_problems({"steps": [fetch]})
+    assert golden_evidence_problems({"steps": [good, fetch]})
+    assert golden_evidence_problems({"steps": [fetch, evidence_step("evidence-golden", GOLDEN_ARTIFACTS)]}), "WAVs too"
+    assert golden_evidence_problems({"steps": [fetch, evidence_step("evidence-golden", each.split("\n")[0])]})
+    assert golden_evidence_problems({"steps": [fetch, evidence_step("evidence-golden", each, **{"if": "success()"})]})

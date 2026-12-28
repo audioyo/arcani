@@ -1,7 +1,8 @@
 """Shared harness of the Story 6.1 golden record tests (not a test file).
 
 docs/signal-spec.md, Golden records, is the contract (with Story 6.2's
-`listening_result` record field, SPEC-6-2 CAP-5). Everything here builds
+`listening_result` record field, SPEC-6-2 CAP-5, and Story 6.7's
+`listening_result_sha256`, the hash of that file). Everything here builds
 synthetic inputs in a temp directory: golden directories (manifest, records,
 48 kHz LFS pointers), artifact trees `ROOT/golden-<platform>/manifest.json`
 as `tools/golden_check.py render` writes them, small 24-bit stereo PCM WAVs,
@@ -30,6 +31,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import listening_common as lc
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CHECK = REPO_ROOT / "tools" / "golden_check.py"
 SIGNOFF = REPO_ROOT / "tools" / "golden_signoff.py"
@@ -50,13 +53,15 @@ OTHER_RECIPE = "recipes/fixtures/valid/stub-chain-1s-beat-0.json"
 OTHER_STEM = "stub-chain-1s-beat-0"
 MMM_CITE = "2026-12-15 (mmm)"
 # Record keys in the sign-off tool's order (Story 6.2 places listening_result
-# after coverage). The golden check requires all of them, except that the
-# records in tests/data/golden-selftest/ of the checkout the tool lives in (the
-# 6.1 pins, no listening sign-off) may lack listening_result (Audio,
-# 2026-12-22). REQUIRED_RECORD_KEYS are the keys required there too.
+# after coverage, Story 6.7 listening_result_sha256 right after it). The golden
+# check requires all of them, except that the records in
+# tests/data/golden-selftest/ of the checkout the tool lives in (the 6.1 pins,
+# no listening sign-off) may lack both listening keys (Audio, 2026-12-22).
+# REQUIRED_RECORD_KEYS are the keys required there too.
 RECORD_KEYS = ("recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "listening_result",
-               "determinism_key", "audio", "commit")
-REQUIRED_RECORD_KEYS = tuple(k for k in RECORD_KEYS if k != "listening_result")
+               "listening_result_sha256", "determinism_key", "audio", "commit")
+LISTENING_KEYS = ("listening_result", "listening_result_sha256")
+REQUIRED_RECORD_KEYS = tuple(k for k in RECORD_KEYS if k not in LISTENING_KEYS)
 DRAFT_KEYS = ("stage", "signer", "date", "coverage", "listening_result")
 RESULTS_REL = "docs/listening-results"
 POINTER_VERSION = "version https://git-lfs.github.com/spec/v1"
@@ -109,15 +114,27 @@ def result_rel(recipe, rate):
     return f"{RESULTS_REL}/{stem_of(recipe)}-{rate}.md"
 
 
+def lf_sha256(path):
+    """The SHA-256 of a text file with its line endings read as LF (Story 6.7)."""
+    return sha256_bytes(Path(path).read_bytes().replace(b"\r\n", b"\n"))
+
+
+def listened(recipe, rate, sha, coverage="full"):
+    """The complete result file text that belongs to `record(recipe, rate, sha, coverage=coverage)`."""
+    return lc.result_text(recipe, rate, values={"wav sha256": sha, "coverage": lc.coverage_text(coverage)})
+
+
 def record(recipe, rate, sha, stage="provisional", coverage="full", listening_result=True):
-    """A record as the sign-off tool writes it; listening_result=False gives
-    the 6.1 form without the link (the self-test pins)."""
+    """A record as the sign-off tool writes it, bound to the result file text of `listened`;
+    listening_result=False gives the 6.1 form without either listening key (the self-test pins)."""
     data = {"recipe": recipe, "rate": rate, "stage": stage, "signer": "Audio", "date": "2026-12-15",
             "sha256": sha, "coverage": coverage, "listening_result": result_rel(recipe, rate),
+            "listening_result_sha256": sha256_bytes(listened(recipe, rate, sha, coverage).encode("utf-8")),
             "determinism_key": det_key(stem_of(recipe), rate),
             "audio": "lfs" if rate == 48000 else "local-backup", "commit": COMMIT}
     if not listening_result:
-        del data["listening_result"]
+        for key in LISTENING_KEYS:
+            del data[key]
     return data
 
 
@@ -241,6 +258,10 @@ class Tree:
     sha(stem, rate) gives the record hash; every platform renders it with
     exit 0 and the record's determinism key, and a 48 kHz entry gets a
     strict LF pointer with that oid.
+
+    repo is the tree's own repo root (Story 6.7), the default --repo-root of
+    compare: the recipes, and one complete result file per signed render,
+    which its record holds the hash of.
     """
 
     def __init__(self, tmp, signed=(("selftest-entry", SELF_RECIPE, [44100, 48000]),), pending=(),
@@ -248,6 +269,7 @@ class Tree:
         self.tmp = Path(tmp)
         self.golden = self.tmp / golden_name
         self.root = self.tmp / "artifacts"
+        self.repo = self.tmp / "tree-root"
         self.signed = [(n, r, list(rates)) for n, r, rates in signed]
         self.pending = list(pending)
         self.sha = sha or (lambda stem, rate: fake_sha(stem, rate))
@@ -279,13 +301,22 @@ class Tree:
             out.append(entry)
         return out
 
+    def result_path(self, stem, rate):
+        return self.repo / RESULTS_REL / f"{stem}-{rate}.md"
+
     def write(self):
+        listed = [e[1] for e in self.signed] + [e[2] for e in self.pending if len(e) > 2]
+        for recipe in {SELF_RECIPE, OTHER_RECIPE, *listed}:
+            if (REPO_ROOT / recipe).is_file():  # a test may list a recipe that only its own repo root holds
+                (self.repo / recipe).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO_ROOT / recipe, self.repo / recipe)
         write_json(self.manifest_path(), {"source": "Story 6.1 harness", "entries": self.entries()})
         (self.golden / "records").mkdir(parents=True, exist_ok=True)
         for _, recipe, rates in self.signed:
             stem = stem_of(recipe)
             for rate in rates:
                 write_json(self.record_path(stem, rate), record(recipe, rate, self.sha(stem, rate), self.stage))
+                lc.write_result(self.repo, recipe, rate, text=listened(recipe, rate, self.sha(stem, rate)))
                 if rate == 48000:
                     self.write_pointer(stem, self.sha(stem, rate))
         for platform in PLATFORMS:
@@ -334,8 +365,8 @@ class Tree:
         write_json(self.manifest_path(), data)
 
     # running
-    def compare_args(self, *extra, golden_dirs=None, sprint=None, tolerance=None, repo_root=REPO_ROOT):
-        args = ["compare", self.root, "--repo-root", repo_root, "--tolerance", tolerance or self.tolerance,
+    def compare_args(self, *extra, golden_dirs=None, sprint=None, tolerance=None, repo_root=None):
+        args = ["compare", self.root, "--repo-root", repo_root or self.repo, "--tolerance", tolerance or self.tolerance,
                 "--design-log", DESIGN_LOG, "--sprint-status", sprint or self.sprint]
         for d in golden_dirs or [self.golden]:
             args += ["--golden-dir", d]
@@ -375,3 +406,47 @@ def copy_artifact_for_platforms(out_dir, root, platforms=PLATFORMS):
         data = read_json(dest / "manifest.json")
         data["platform"] = platform
         write_json(dest / "manifest.json", data)
+
+
+# ------------------------------------------------------------ a golden directory once signed (Story 6.7)
+
+
+def signed_copy(root, renders, source=GOLDEN, sign_all=True):
+    """A copy of a golden directory as it will be after the sign-off session, under a repo root of its own.
+
+    `renders` maps (recipe, rate) to (WAV hash or bytes, determinism key). ROOT/golden gets the manifest with
+    every entry signed (sign_all) or as it is, and for each signed entry a record, its result file under ROOT, and
+    at 48 kHz the real WAV when bytes are given (as on the dev PC), or a pointer with the hash. The recipes the
+    manifest lists are copied unless ROOT already holds them. Returns ROOT/golden."""
+    root, golden = Path(root), Path(root) / "golden"
+    data = read_json(Path(source) / "manifest.json")
+    if sign_all:
+        data["entries"] = [{k: e[k] for k in ("name", "recipe", "rates", "mode")} for e in data["entries"]]
+    write_json(golden / "manifest.json", data)
+    for entry in data["entries"]:
+        recipe = entry["recipe"]
+        if not (root / recipe).exists():
+            (root / recipe).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / recipe, root / recipe)
+        if "status" in entry:
+            continue
+        for rate in entry["rates"]:
+            wav, key = renders[(recipe, rate)]
+            sha = wav if isinstance(wav, str) else sha256_bytes(wav)
+            write_json(golden / "records" / f"{stem_of(recipe)}-{rate}.json",
+                       {**record(recipe, rate, sha), "determinism_key": key})
+            lc.write_result(root, recipe, rate, text=listened(recipe, rate, sha))
+            if rate == 48000:
+                path = golden / "wav" / f"{stem_of(recipe)}-48000.wav"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(pointer_text(sha, 288044).encode("ascii") if isinstance(wav, str) else wav)
+    return golden
+
+
+def fake_renders(golden_dir=GOLDEN, wavs=True):
+    """{(recipe, rate): (small WAV bytes or a hash, determinism key)} for every render a manifest lists."""
+    out = {}
+    for i, (recipe, rate) in enumerate(manifest_recipes(golden_dir)):
+        data = wav_bytes([s + i for s in base_samples()], rate=rate)
+        out[(recipe, rate)] = (data if wavs else sha256_bytes(data), det_key(stem_of(recipe), rate))
+    return out

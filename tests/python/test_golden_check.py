@@ -44,17 +44,21 @@ root.
   in another golden directory of the run fails naming the entry. A record
   matching no signed entry and rate, or a WAV matching no 48 kHz signed
   entry, is an orphan and fails naming the file.
-- Record: the eleven keys recipe, rate, stage, signer, date, sha256,
-  coverage, listening_result, determinism_key, audio, commit, each within
-  its rule. `listening_result` (Story 6.2, SPEC-6-2 CAP-5) is validated by
-  form only: it is exactly `docs/listening-results/<stem>-<rate>.md` for the
-  record's own recipe and rate (repo-relative, `/` separators); the file
-  need not exist in CI. A record without it fails, naming the record and
-  `listening_result` (Audio, 2026-12-22). The only exemption is the
-  directory `tests/data/golden-selftest/` of the checkout the tool lives in
-  (the 6.1 pins), matched by exact path: `--repo-root` does not move it, a
-  copy elsewhere is not exempt, and a link that is present there is still
-  checked for form. Any violation fails naming the record file.
+- Record: the twelve keys recipe, rate, stage, signer, date, sha256,
+  coverage, listening_result, listening_result_sha256, determinism_key,
+  audio, commit, each within its rule. `listening_result` (Story 6.2,
+  SPEC-6-2 CAP-5) is exactly `docs/listening-results/<stem>-<rate>.md` for
+  the record's own recipe and rate (repo-relative, `/` separators).
+  `listening_result_sha256` (Story 6.7) is the SHA-256, 64 lowercase hex, of
+  that file under the repo root with its line endings read as LF: compare
+  fails, naming the result file, when the file is missing or its text has
+  another hash. A record without either key fails, naming the record and the
+  key (Audio, 2026-12-22). The only exemption is the directory
+  `tests/data/golden-selftest/` of the checkout the tool lives in (the 6.1
+  pins), matched by exact path: `--repo-root` does not move it, a copy
+  elsewhere is not exempt, and a key that is present there is still checked;
+  the file is read only when the hash key is present. Any violation fails
+  naming the record file.
 - Strict LFS pointer (three lines, LF or CRLF): with `--strict-pointers`, or
   `CI` or `GITHUB_ACTIONS` set and not empty, anything else in `wav/` fails
   naming the file; without either, a file starting with `RIFF` is hashed.
@@ -67,12 +71,15 @@ root.
   pointer of at most that many bytes; an empty or missing `wav/` passes.
 - `unchanged`: `git status --porcelain --untracked-files=all` on each golden
   directory prints nothing (exit 0), else exit 1; exit 2 on a git error.
-- The real golden/manifest.json lists exactly four pending entries, named
-  for Focus, Learn, Relax, and Sleep, against 6-3-focus-starter,
-  6-4-learn-starter, 6-5-relax-starter, and 6-6-sleep-starter. Focus lists
-  recipes/focus.json (Story 6.3), Learn recipes/learn.json (Story 6.4),
-  Relax recipes/relax.json (Story 6.5), and Sleep recipes/sleep.json (Story
-  6.6), each at 44100 and 48000 in mode final.
+- The real golden/manifest.json lists exactly four entries, Focus, Learn,
+  Relax, and Sleep, each with its own recipe at 44100 and 48000 in mode
+  final, and each either pending (against 6-3-focus-starter,
+  6-4-learn-starter, 6-5-relax-starter, or 6-6-sleep-starter) or signed.
+  golden/records and golden/wav hold exactly the files of the signed
+  entries. Every test of the real golden directory holds before, during, and
+  after the sign-off session, on the dev PC too, where golden/wav holds real
+  WAVs; each is proved here on a doctored copy with all four signed (Story
+  6.7).
 
 Every must-fail input is doctored in a temp copy, never in a stored file.
 No threshold is a literal: the tolerance bound is read from
@@ -90,6 +97,7 @@ import golden_common as g
 from golden_common import OTHER_RECIPE, OTHER_STEM, PLATFORMS, SELF_RECIPE, SELF_STEM, Tree
 
 ENTRY = "selftest-entry"
+RESULT48 = g.result_rel(SELF_RECIPE, 48000)
 REC48 = f"{SELF_STEM}-48000.json"
 REC44 = f"{SELF_STEM}-44100.json"
 WAV48 = f"{SELF_STEM}-48000.wav"
@@ -552,63 +560,134 @@ LISTED_RECIPES = {"focus": {"recipe": "recipes/focus.json", "rates": [44100, 480
                   "sleep": {"recipe": "recipes/sleep.json", "rates": [44100, 48000], "mode": "final"}}
 
 
-def test_real_manifest_lists_the_four_starters_pending():
+def manifest_problems(data):
+    """Problems of golden/manifest.json, whose four entries are each pending or signed."""
+    p = [] if set(data) == {"source", "entries"} else [f"keys {sorted(data)}"]
+    if not (isinstance(data.get("source"), str) and data["source"].strip()):
+        p.append("no source")
+    names = [e.get("name") for e in data["entries"]]
+    if sorted(names) != sorted(STARTERS):
+        p.append(f"entries {names}")
+    for e in data["entries"]:
+        name = e.get("name")
+        listed = {"name": name, **LISTED_RECIPES.get(name, {})}
+        if e not in (listed, {**listed, "status": "pending", "story": STARTERS.get(name)}):
+            p.append(f"{name}: neither the pending nor the signed entry: {e}")
+    return p
+
+
+def test_real_manifest_lists_the_four_starters_pending_or_signed(tmp_path):
     path = g.GOLDEN / "manifest.json"
     assert path.is_file(), f"missing {path}"
-    data = g.read_json(path)
-    assert set(data) == {"source", "entries"}, sorted(data)
-    assert isinstance(data["source"], str) and data["source"].strip()
-    entries = data["entries"]
-    assert len(entries) == 4, entries
-    found = {}
-    for e in entries:
-        listed = LISTED_RECIPES.get(e["name"], {})
-        assert set(e) == {"name", "status", "story"} | set(listed) and e["status"] == "pending", e
-        assert {k: e[k] for k in listed} == listed, e
-        word = [w for w in STARTERS if w in e["name"].lower()]
-        assert len(word) == 1, e
-        found[word[0]] = e["story"]
-    assert found == STARTERS, found
+    assert manifest_problems(g.read_json(path)) == []
+    signed = g.read_json(g.signed_copy(tmp_path, g.fake_renders()) / "manifest.json")
+    assert not [e for e in signed["entries"] if "status" in e]
+    assert manifest_problems(signed) == []
+    # Must fail: one starter gone, one twice, a lost rate, another recipe, a half-pending entry.
+    first, *rest = signed["entries"]
+    for entries in (rest, [first, first, *rest], [{**first, "rates": [48000]}, *rest],
+                    [{**first, "recipe": "recipes/sleep.json"}, *rest], [{**first, "status": "pending"}, *rest]):
+        assert manifest_problems({**signed, "entries": entries}) != [], entries
 
 
-def test_real_manifest_validates_and_reports_pending(tmp_path):
-    # Against the real repo root, so the manifest's recipes are the real files.
+def compare_rows(golden_dir):
+    """What every platform renders: a signed render as its record pins it, a pending one with a made-up hash."""
+    rows = []
+    for entry in g.read_json(golden_dir / "manifest.json")["entries"]:
+        for rate in entry["rates"]:
+            stem = g.stem_of(entry["recipe"])
+            pinned = {"sha256": g.fake_sha(stem, rate), "determinism_key": g.det_key(stem, rate)}
+            if "status" not in entry:
+                pinned = g.read_json(golden_dir / "records" / f"{stem}-{rate}.json")
+            rows.append({"recipe": entry["recipe"], "rate": rate, "exit_code": 0, "sha256": pinned["sha256"],
+                         "determinism_key": pinned["determinism_key"]})
+    return rows
+
+
+def pointer_twin(golden_dir, out):
+    """A copy of a golden directory whose WAVs are pointers with their record's hash, so that the runs after the
+    first do not hash 2.3 GiB again."""
+    out.mkdir(parents=True)
+    shutil.copyfile(golden_dir / "manifest.json", out / "manifest.json")
+    if (golden_dir / "records").is_dir():
+        shutil.copytree(golden_dir / "records", out / "records")
+    for path in (golden_dir / "wav").glob("*.wav"):
+        sha = g.read_json(golden_dir / "records" / f"{path.stem}.json")["sha256"]
+        (out / "wav").mkdir(exist_ok=True)
+        (out / "wav" / path.name).write_bytes(g.pointer_text(sha, 288044).encode("ascii"))
+    return out
+
+
+@pytest.mark.parametrize("which", ["real", "signed"])
+def test_real_manifest_validates_and_reports_each_entry(tmp_path, which):
+    # The real directory against the real repo root, and the same once all four are signed.
+    if which == "real":
+        golden, repo = g.GOLDEN, g.REPO_ROOT
+    else:
+        repo = tmp_path / "signed-root"
+        golden = g.signed_copy(repo, g.fake_renders())
+        assert (golden / "wav" / "focus-48000.wav").read_bytes()[:4] == b"RIFF"
     root = tmp_path / "artifacts"
-    listed = g.manifest_recipes(g.GOLDEN)
-    rows = [{"recipe": recipe, "rate": rate, "exit_code": 0, "sha256": g.fake_sha(g.stem_of(recipe), rate),
-             "determinism_key": g.det_key(g.stem_of(recipe), rate)} for recipe, rate in listed]
+    rows = compare_rows(golden)
     for p in PLATFORMS:
         g.write_json(root / f"golden-{p}" / "manifest.json", {"platform": p, "renders": rows})
 
-    def compare():
-        return g.check(["compare", root, "--golden-dir", g.GOLDEN, "--sprint-status",
+    def compare(directory):
+        return g.check(["compare", root, "--golden-dir", directory, "--repo-root", repo, "--sprint-status",
                         g.sprint_copy(tmp_path / "s.yaml"), "--design-log", g.DESIGN_LOG])
 
-    r = compare()
+    r = compare(golden)
     passes(r)
-    for e in g.read_json(g.GOLDEN / "manifest.json")["entries"]:
-        assert g.line_with(r, "pending", e["name"], e["story"]), g.output(r)
+    for e in g.read_json(golden / "manifest.json")["entries"]:
+        if "status" in e:
+            assert g.line_with(r, "pending", e["name"], e["story"]), g.output(r)
+        else:
+            for rate in e["rates"]:
+                assert g.line_with(r, e["recipe"], str(rate), "signed", "provisional"), g.output(r)
+    assert which == "real" or "pending" not in g.output(r), g.output(r)
     # Each starter is compared, not only listed: without its renders on one platform it fails.
+    twin = pointer_twin(golden, tmp_path / "twin")
     for want in LISTED_RECIPES.values():
         recipe = want["recipe"]
-        assert {(recipe, rate) for rate in want["rates"]} <= set(listed), listed
+        assert {(recipe, rate) for rate in want["rates"]} <= {(x["recipe"], x["rate"]) for x in rows}, rows
         g.write_json(root / "golden-android-arm64" / "manifest.json",
                      {"platform": "android-arm64", "renders": [x for x in rows if x["recipe"] != recipe]})
-        r = compare()
+        r = compare(twin)
         fails(r)
         for rate in want["rates"]:
-            assert g.line_with(r, recipe, str(rate), "android-arm64"), g.output(r)
-        # Only that starter is blamed: every other listed recipe still agrees at both rates.
+            assert g.line_with(r, recipe, str(rate), "render failed", "android-arm64"), g.output(r)
+        # Only that starter is blamed: every other one still agrees at both rates.
         for other in LISTED_RECIPES.values():
             if other is not want:
                 for rate in other["rates"]:
-                    assert g.line_with(r, other["recipe"], str(rate), "renders agree"), g.output(r)
+                    assert (g.line_with(r, other["recipe"], str(rate), "renders agree")
+                            or g.line_with(r, other["recipe"], str(rate), "android-arm64 signed")), g.output(r)
 
 
-def test_real_golden_dir_holds_no_records_or_wavs_yet():
-    """Story 6.1 adds no real sign-off and no real golden WAV."""
-    assert sorted((g.GOLDEN / "records").glob("*.json")) == []
-    assert sorted((g.GOLDEN / "wav").glob("*.wav")) == []
+def stored_problems(golden_dir):
+    """Records and WAVs that are not exactly those of the signed entries."""
+    signed = [e for e in g.read_json(golden_dir / "manifest.json")["entries"] if "status" not in e]
+    want = {f"records/{g.stem_of(e['recipe'])}-{rate}.json" for e in signed for rate in e["rates"]}
+    want |= {f"wav/{g.stem_of(e['recipe'])}-48000.wav" for e in signed if 48000 in e["rates"]}
+    found = {f"{sub}/{p.name}" for sub in ("records", "wav") if (golden_dir / sub).is_dir()
+             for p in (golden_dir / sub).iterdir()}
+    return sorted(want ^ found)
+
+
+def test_real_golden_dir_holds_exactly_the_records_and_wavs_of_signed_entries(tmp_path):
+    assert stored_problems(g.GOLDEN) == []
+    golden = g.signed_copy(tmp_path, g.fake_renders())
+    assert len(list((golden / "records").iterdir())) == 8 and len(list((golden / "wav").iterdir())) == 4
+    assert stored_problems(golden) == []
+    # Must fail: a lost record, a stored 44.1 kHz WAV, and a record of an entry that is still pending.
+    (golden / "records" / "learn-44100.json").unlink()
+    (golden / "wav" / "learn-44100.wav").write_bytes(b"RIFF")
+    assert stored_problems(golden) == ["records/learn-44100.json", "wav/learn-44100.wav"]
+    pending = g.signed_copy(tmp_path / "pending", g.fake_renders())
+    data = g.read_json(pending / "manifest.json")
+    data["entries"][0].update(status="pending", story=STARTERS["focus"])
+    g.write_json(pending / "manifest.json", data)
+    assert stored_problems(pending) == ["records/focus-44100.json", "records/focus-48000.json", "wav/focus-48000.wav"]
 
 
 # ------------------------------------------------------------ manifest must-fails
@@ -777,23 +856,61 @@ def test_record_with_listening_result_passes(tmp_path, rate):
     passes(t.compare())
 
 
-def test_listening_result_is_checked_by_form_only(tmp_path):
-    # The linked file does not exist under the repo root: the check reads no result file.
-    for rate in g.RATES:
-        assert not (g.REPO_ROOT / g.result_rel(SELF_RECIPE, rate)).exists()
-    passes(Tree(tmp_path).compare())
+def test_record_whose_result_file_is_missing_fails_naming_it(tmp_path):
+    # Story 6.7 reverses the 6.2 form-only check: the linked file is read under the repo root.
+    t = Tree(tmp_path)
+    passes(t.compare())
+    t.result_path(SELF_STEM, 48000).unlink()
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, RESULT48), g.output(r)
+    assert not g.line_with(r, g.result_rel(SELF_RECIPE, 44100)), g.output(r)
 
 
 @pytest.mark.parametrize("rate", g.RATES)
-def test_record_without_listening_result_fails(tmp_path, rate):
+def test_record_whose_result_file_was_changed_fails_naming_it(tmp_path, rate):
     t = Tree(tmp_path)
-    t.edit_record(SELF_STEM, rate, lambda d: d.pop("listening_result"))
+    path = t.result_path(SELF_STEM, rate)
+    text = path.read_text(encoding="utf-8")
+    assert text.count("nothing needs changing") == 1
+    path.write_text(text.replace("nothing needs changing", "nothing needs a change"), encoding="utf-8", newline="\n")
     r = t.compare()
     fails(r)
-    assert g.line_with(r, f"{SELF_STEM}-{rate}.json", "listening_result"), g.output(r)
-    # The other rate's record keeps its link and is not named, so the missing link is the only cause.
+    assert g.line_with(r, g.result_rel(SELF_RECIPE, rate)), g.output(r)
+    other = next(x for x in g.RATES if x != rate)
+    assert not g.line_with(r, g.result_rel(SELF_RECIPE, other)), g.output(r)
+
+
+def test_result_file_hash_reads_line_endings_as_lf(tmp_path):
+    t = Tree(tmp_path)
+    for rate in g.RATES:
+        path = t.result_path(SELF_STEM, rate)
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        assert b"\r\n" in path.read_bytes()
+    passes(t.compare())
+
+
+@pytest.mark.parametrize("key", g.LISTENING_KEYS)
+@pytest.mark.parametrize("rate", g.RATES)
+def test_record_without_a_listening_key_fails(tmp_path, rate, key):
+    t = Tree(tmp_path)
+    t.edit_record(SELF_STEM, rate, lambda d: d.pop(key))
+    r = t.compare()
+    fails(r)
+    assert [x for x in g.line_with(r, f"{SELF_STEM}-{rate}.json") if re.search(rf"\b{key}\b", x)], g.output(r)
+    # The other rate's record keeps both keys and is not named, so the missing key is the only cause.
     other = REC44 if rate == 48000 else REC48
     assert not g.line_with(r, other), g.output(r)
+
+
+@pytest.mark.parametrize("value", [None, 7, "", "a" * 63, "g" * 64, "upper"], ids=repr)
+def test_record_bad_listening_result_hash_fails(tmp_path, value):
+    t = Tree(tmp_path)
+    t.edit_record(SELF_STEM, 48000, lambda d: d.update(
+        listening_result_sha256=d["listening_result_sha256"].upper() if value == "upper" else value))
+    r = t.compare()
+    fails(r)
+    assert g.line_with(r, REC48, "listening_result_sha256"), g.output(r)
 
 
 SELFTEST_REL = g.SELFTEST.relative_to(g.REPO_ROOT)
@@ -806,7 +923,7 @@ def compare_selftest(tmp_path, golden_dir, repo_root=g.REPO_ROOT, tool=g.CHECK):
     renders = []
     for rate in g.RATES:
         rec = g.read_json(g.SELFTEST / "records" / f"{SELF_STEM}-{rate}.json")
-        assert "listening_result" not in rec, rec
+        assert not set(g.LISTENING_KEYS) & set(rec), rec
         renders.append({"recipe": SELF_RECIPE, "rate": rate, "exit_code": 0, "sha256": rec["sha256"],
                         "determinism_key": rec["determinism_key"]})
     for p in PLATFORMS:
@@ -829,7 +946,8 @@ def other_root(tmp_path):
 def fails_without_link(r):
     fails(r)
     for rec in (REC44, REC48):
-        assert g.line_with(r, rec, "listening_result"), g.output(r)
+        for key in g.LISTENING_KEYS:
+            assert [x for x in g.line_with(r, rec) if re.search(rf"\b{key}\b", x)], g.output(r)
 
 
 @pytest.mark.parametrize("golden_dir", [g.SELFTEST, SELFTEST_REL], ids=["absolute", "relative"])
@@ -863,6 +981,17 @@ def test_selftest_exemption_is_of_the_checkout_the_tool_lives_in(tmp_path):
     fails(r)
     assert g.line_with(r, REC44, "listening_result"), g.output(r)
     assert not g.line_with(r, REC48), g.output(r)
+    # The hash key alone makes the check read the file: missing and changed fail, the right text passes.
+    text = g.listened(SELF_RECIPE, 44100, rec["sha256"])
+    linked = {**rec, "listening_result": g.result_rel(SELF_RECIPE, 44100),
+              "listening_result_sha256": g.sha256_bytes(text.encode("utf-8"))}
+    g.write_json(path, linked)
+    for written, ok in ((None, False), (text + "changed\n", False), (text, True)):
+        if written is not None:
+            g.lc.write_result(root, SELF_RECIPE, 44100, text=written)
+        r = compare_selftest(tmp_path, root / SELFTEST_REL, repo_root=root, tool=tool)
+        assert r.returncode == (0 if ok else 1), g.output(r)
+        assert ok or g.line_with(r, g.result_rel(SELF_RECIPE, 44100)), g.output(r)
 
 
 BAD_RESULT_44K = [
@@ -1195,11 +1324,6 @@ def test_pointers_mode_passes_an_empty_or_missing_wav_dir(tmp_path):
     passes(g.check(["pointers", "--golden-dir", d]))
 
 
-def test_pointers_mode_passes_the_real_golden_dirs():
-    passes(g.check(["pointers"]))
-    passes(g.check(["pointers", "--golden-dir", g.GOLDEN, "--golden-dir", g.SELFTEST]))
-
-
 # ------------------------------------------------------------ unchanged mode
 
 
@@ -1210,6 +1334,45 @@ def git(repo, *args):
     r = subprocess.run([GIT, *args], cwd=repo, capture_output=True, text=True, timeout=120, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     return r
+
+
+def indexed_wavs(root, golden_dir, out):
+    """A golden directory holding golden_dir's WAVs as git stores them, which is what CI checks out: a pointer
+    where the LFS filter ran, whatever the working tree holds (a real WAV on the dev PC)."""
+    (out / "wav").mkdir(parents=True)
+    rel = golden_dir.relative_to(root).as_posix()
+    for path in git(root, "ls-files", "--", f"{rel}/wav").stdout.splitlines():
+        r = subprocess.run([GIT, "cat-file", "blob", f":{path}"], cwd=root, capture_output=True, timeout=120)
+        assert r.returncode == 0, r.stderr
+        (out / "wav" / path.rsplit("/", 1)[1]).write_bytes(r.stdout)
+    return out
+
+
+@pytest.mark.skipif(GIT is None, reason="git is not on PATH")
+def test_pointers_mode_passes_the_real_golden_dirs_as_git_stores_them(tmp_path):
+    found = [indexed_wavs(g.REPO_ROOT, d, tmp_path / d.name) for d in (g.GOLDEN, g.SELFTEST)]
+    assert list((found[1] / "wav").iterdir()), "the self-test pointer is not tracked"
+    passes(g.check(["pointers", "--golden-dir", found[0], "--golden-dir", found[1]]))
+
+
+@pytest.mark.skipif(GIT is None, reason="git is not on PATH")
+def test_pointers_mode_on_a_signed_golden_dir_reads_what_git_stores(tmp_path):
+    # Once signed, the dev PC working tree holds real WAVs and git holds pointers.
+    renders = g.fake_renders()
+    root = tmp_path / "root"
+    golden = g.signed_copy(root, {k: (g.sha256_bytes(w), key) for k, (w, key) in renders.items()})
+    git(root, "init", "-q")
+    git(root, "add", "-A")
+    g.signed_copy(root, renders)
+    fails(g.check(["pointers", "--golden-dir", golden]))
+    stored = indexed_wavs(root, golden, tmp_path / "stored")
+    assert len(list((stored / "wav").iterdir())) == 4
+    passes(g.check(["pointers", "--golden-dir", stored]))
+    # Must fail: a WAV that was committed without the LFS filter.
+    git(root, "add", "-A")
+    r = g.check(["pointers", "--golden-dir", indexed_wavs(root, golden, tmp_path / "plain")])
+    fails(r)
+    assert g.line_with(r, "focus-48000.wav"), g.output(r)
 
 
 @pytest.fixture

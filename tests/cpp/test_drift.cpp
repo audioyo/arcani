@@ -13,7 +13,8 @@
 // recipe drift is the largest of them and must be strictly below row
 // drift-8h. Measuring e(f) in binary64 adds a few units in the last place of
 // f (Core, Frequency error); the exact Fraction twin is
-// tests/python/test_drift_analytic.py.
+// tests/python/test_drift_analytic.py. The four starters are required by name
+// at both rates, one section each named like focus.json@44100 (Story 6.7).
 //
 // The integer increments are cross-checked against the drift vectors
 // (tests/data/signal_spec_vectors.json, key drift), read at run time with the
@@ -52,8 +53,8 @@ namespace {
 namespace fsys = std::filesystem;
 
 const char* const kDriftFixture = "drift-8h-all-layers.json";
-const char* const kStarters[] = {"starter-focus-layers.json", "starter-learn-layers.json",
-                                 "starter-relax-layers.json", "starter-sleep-layers.json"};
+const char* const kLayerFixtures[] = {"starter-focus-layers.json", "starter-learn-layers.json",
+                                      "starter-relax-layers.json", "starter-sleep-layers.json"};
 
 struct Signal {
   std::string name;
@@ -267,7 +268,7 @@ TEST_CASE("drift: every compile-accepted recipe is under row drift-8h at both ra
     }
   }
   for (const std::uint32_t fs : rates) {
-    for (const char* name : kStarters) {
+    for (const char* name : kLayerFixtures) {
       INFO(name << " at " << fs);
       CHECK(std::find(accepted.begin(), accepted.end(), std::string(name) + "@" + std::to_string(fs)) !=
             accepted.end());
@@ -275,6 +276,21 @@ TEST_CASE("drift: every compile-accepted recipe is under row drift-8h at both ra
     INFO(kDriftFixture << " at " << fs);
     CHECK(std::find(accepted.begin(), accepted.end(), std::string(kDriftFixture) + "@" + std::to_string(fs)) !=
           accepted.end());
+  }
+  // The four starters by name (Story 6.7): one that is missing or does not compile fails, never a skip.
+  for (const char* name : arcani::test::api::kStarterRecipes) {
+    for (const std::uint32_t fs : rates) {
+      DYNAMIC_SECTION(name << "@" << fs) {
+        const std::string text = arcani::test::api::read_file(std::string(ARCANI_RECIPES_DIR) + "/" + name);
+        REQUIRE(compiles(text, fs));
+        const std::vector<Signal> s = signals(parse_or_fail(text, name), fs);
+        REQUIRE_FALSE(s.empty());
+        const double drift = recipe_drift(s);
+        INFO("drift " << drift << " s, row drift-8h " << bound << " s");
+        CHECK(std::isfinite(drift));
+        CHECK(drift < bound);
+      }
+    }
   }
 }
 
