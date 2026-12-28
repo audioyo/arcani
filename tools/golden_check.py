@@ -16,8 +16,11 @@ A golden directory holds manifest.json, records/<stem>-<rate>.json, and
 wav/<stem>-48000.wav (a Git LFS pointer in CI). Lookup is by recipe and
 rate; the record holds the determinism key at sign-off, so a re-key with
 unchanged bytes is "carried over". Every record links its listening result
-file (listening_result, Story 6.2), checked by form only; the one exemption is
-tests/data/golden-selftest/ of this checkout, by exact path.
+file (listening_result, Story 6.2) and holds that file's SHA-256, line endings
+read as LF (listening_result_sha256, Story 6.7): compare fails when the file
+under the repo root is missing or changed. The one exemption is
+tests/data/golden-selftest/ of this checkout, by exact path, whose records may
+lack both keys.
 
 - render: in each platform job, renders every rate of every signed entry, and
   of every pending entry that lists a recipe (Story 6.3),
@@ -77,11 +80,12 @@ SIGNED_KEYS = {"name", "recipe", "rates", "mode"}
 PENDING_KEYS = {"name", "status", "story"}
 RENDER_KEYS = {"recipe", "rates", "mode"}  # a pending entry has all of them or none (Story 6.3)
 HASH_CHUNK_BYTES = 1 << 20
-RECORD_KEYS = {"recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "listening_result",
-               "determinism_key", "audio", "commit"}
+LISTENING_KEYS = {"listening_result", "listening_result_sha256"}
+RECORD_KEYS = {"recipe", "rate", "stage", "signer", "date", "sha256", "coverage", "determinism_key", "audio",
+               "commit"} | LISTENING_KEYS
 RESULTS_DIR = "docs/listening-results"
 # The Story 6.1 self-test records are pins, not a listening sign-off: the only
-# ones that may lack listening_result (Audio, 2026-12-22). It is the directory
+# ones that may lack the listening keys (Audio, 2026-12-22). It is the directory
 # of this checkout, whatever --repo-root says; a copy elsewhere is not exempt.
 NO_LINK_DIR = REPO_ROOT / "tests" / "data" / "golden-selftest"
 KEY_KEYS = {"recipe_hash", "asset_hashes", "engine_version", "sample_rate"}
@@ -115,6 +119,11 @@ def component(stem, rate):
 def result_path(recipe, rate):
     """The repo-relative listening result file of a render."""
     return f"{RESULTS_DIR}/{stem_of(recipe)}-{rate}.md"
+
+
+def lf_sha256(data):
+    """SHA-256 of a text file's bytes with its line endings read as LF, so a checkout with CRLF hashes the same."""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def is_rate(value):
@@ -169,6 +178,21 @@ def link_problems(link, recipe, rate):
     return [] if link == want else [f"listening_result must be {want!r}, found {link!r}"]
 
 
+def result_file_problems(repo_root, record):
+    """Problems of the result file a valid record holds the hash of: missing, or changed since sign-off."""
+    want = record.get("listening_result_sha256")
+    if want is None:
+        return []
+    rel = result_path(record["recipe"], record["rate"])
+    try:
+        found = lf_sha256((repo_root / rel).read_bytes())
+    except OSError as exc:
+        return [f"listening result {rel} cannot be read: {exc.strerror or exc}"]
+    if found != want:
+        return [f"listening result {rel} changed after sign-off: sha256 {found}, the record has {want}"]
+    return []
+
+
 def determinism_key_problems(key, rate):
     if not isinstance(key, dict) or set(key) != KEY_KEYS:
         return [f"determinism_key must have exactly {', '.join(sorted(KEY_KEYS))}, found {key!r}"]
@@ -186,11 +210,11 @@ def determinism_key_problems(key, rate):
 
 def record_problems(record, recipe=None, rate=None, link_required=True):
     """Schema problems of one record; recipe and rate, when given, must match.
-    link_required=False accepts a record without listening_result; one that is there is still checked."""
+    link_required=False accepts a record without the listening keys; one that is there is still checked."""
     if not isinstance(record, dict):
         return ["record is not a JSON object"]
     problems = []
-    required = RECORD_KEYS if link_required else RECORD_KEYS - {"listening_result"}
+    required = RECORD_KEYS if link_required else RECORD_KEYS - LISTENING_KEYS
     missing = sorted(required - set(record))
     extra = sorted(set(record) - RECORD_KEYS)
     if missing:
@@ -212,8 +236,9 @@ def record_problems(record, recipe=None, rate=None, link_required=True):
     elif rec_rate is not None and "listening_result" in record:
         problems += link_problems(record["listening_result"], record["recipe"], rec_rate)
     problems += draft_problems(record, rec_rate)
-    if not isinstance(record["sha256"], str) or not HEX64.fullmatch(record["sha256"]):
-        problems.append(f"sha256 must be 64 lowercase hex digits, found {record['sha256']!r}")
+    for key in ("sha256", "listening_result_sha256"):
+        if key in record and (not isinstance(record[key], str) or not HEX64.fullmatch(record[key])):
+            problems.append(f"{key} must be 64 lowercase hex digits, found {record[key]!r}")
     if rec_rate is not None:
         problems += determinism_key_problems(record["determinism_key"], rec_rate)
         if record["audio"] != audio_for(rec_rate):
@@ -643,6 +668,7 @@ def compare_signed(entry, rate, args, platforms, renders, bound, tolerance, stri
     if bad:
         problems.extend(f"record {record_path}: {line}" for line in bad)
         return
+    problems.extend(f"record {record_path}: {line}" for line in result_file_problems(args.repo_root, record))
     want = record["sha256"]
     if rate == LFS_RATE:
         wav = entry.wav_path(rate)

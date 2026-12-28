@@ -169,6 +169,26 @@ def test_new_result_refuses_a_wav_that_cannot_be_read(repo):
     assert not (repo / RESULT48).exists()
 
 
+@pytest.mark.parametrize("var", ["CI", "GITHUB_ACTIONS"])
+def test_new_result_is_refused_under_ci_and_status_is_not(repo, var):
+    env = g.clean_env(**{var: "true"})
+    r = g.signoff(["--new-result", "--recipe", FOCUS, "--rate", 48000, "--heard", repo / "build" / "focus-48000.wav",
+                   "--repo-root", repo], cwd=repo, env=env)
+    assert r.returncode == 1 and var in g.output(r), g.output(r)
+    assert not (repo / RESULT48).exists()
+    r = g.signoff(["--status", "--repo-root", repo], cwd=repo, env=env)
+    assert r.returncode == 0 and len(parse_status(r.stdout)) == 8, g.output(r)
+
+
+@pytest.mark.parametrize("extra", [["--new-result", "--recipe", FOCUS, "--rate", "48000", "--heard", "x.wav"],
+                                   ["--recipe", FOCUS], ["--record", "draft.json"]],
+                         ids=["new-result", "recipe", "record"])
+def test_status_with_another_modes_option_is_a_usage_error(repo, extra):
+    r = g.signoff(["--status", *extra, "--repo-root", repo], cwd=repo)
+    assert r.returncode == 2 and "--status" in g.output(r), g.output(r)
+    assert not (repo / RESULT48).exists()
+
+
 @pytest.mark.parametrize("option", ["--recipe", "--rate", "--heard"])
 def test_new_result_and_signoff_without_a_required_option_are_usage_errors(repo, option):
     r = new_result(repo, drop=option)
