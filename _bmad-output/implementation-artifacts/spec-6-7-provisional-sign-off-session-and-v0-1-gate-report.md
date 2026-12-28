@@ -113,7 +113,7 @@ Usage errors exit 2. Words (`approve`, `yes`, `no`, `full`) ignore case and oute
 - [x] `tools/gate_report.py` -- report and verdict
 - [x] `docs/listening-results/TEMPLATE.md`, `docs/listening-checklist.md`, `docs/signal-spec.md`, `docs/project-plan.md` line 307, `spec-6-2-listening-checklist/` (SPEC and companion), `docs/design-log.md` -- match the tools and Audio's decisions; coverage example as JSON ranges
 - [x] `ARCHITECTURE-SPINE.md` -- AD-20 title, with a design log line and memlog entry
-- [ ] `deferred-work.md`, `sprint-status.yaml`, guidebook -- close the three 6.7 rows and the AD-20 row
+- [x] `deferred-work.md`, `sprint-status.yaml`, guidebook -- close the three 6.7 rows and the AD-20 row
 
 **Part 2, session:**
 - [ ] eight renders with reports at `build/<stem>-<rate>.wav`, hashes equal to CI, result files made with `--new-result`
@@ -138,6 +138,7 @@ Usage errors exit 2. Words (`approve`, `yes`, `no`, `full`) ignore case and oute
 - S0.5: read only the first verdict table of the review file; a later table repeats four of the decisions.
 - `--status` with `--new-result` is a usage error. `--new-result` is refused under CI like a sign-off; `--status` is not. Test both.
 - Catch2 does not create the folder of `junit::out=`, so configure must create it.
+- Part 1 is built and reviewed (5df01e0 to d7964ab); the spec stays `in-progress` until Part 2 is done. Gate test setup: 160 to 100 worker-seconds on the dev PC.
 - The guidebook and `sprint-status.yaml` are kept by the session that runs this workflow; leave both alone. All eight listening renders are at `build/<stem>-<rate>.wav` and Audio may be playing them: never write, move, or delete those files.
 
 ## Spec Change Log
@@ -145,6 +146,40 @@ Usage errors exit 2. Words (`approve`, `yes`, `no`, `full`) ignore case and oute
 - 2026-12-27, before approval: four independent reviews (requirements, code fit, gate evidence, session). Added the WAV hash in the notes, the fail-by-ear path, run and staleness rules, evidence retention, the tests that must hold after signing, command contracts, and Audio's three answers.
 
 ## Review Triage Log
+
+Review 1, 2026-12-28, diff bf13b8e to 134ab00. BH: blind hunter, EC: edge case hunter, VG: verification gap reviewer.
+
+| # | Finding | Verdict | Evidence | Route |
+| --- | --- | --- | --- | --- |
+| BH1 | Gate wants signer Audio, no document says so | medium | `SIGNER` in the gate; template says "your name", draft example "NAME" | patch (docs) |
+| BH2, EC4 | `--new-result` takes any file | medium | only hashes `--heard`; a mix-up shows after the full listen | patch (file name must be `<stem>-<rate>.wav`; Focus and Sleep have one length, so a length check would not tell them apart) |
+| BH3 | Withdrawing one rate leaves the other's record an orphan | medium | `load_manifests` reports a record or WAV without a signed entry | patch (docs) |
+| BH4, EC7 | Artifacts not tied to the run JSON | low | true; the operator runs both commands from one run ID, and binding them needs a new file in each artifact | reject the check; the procedure in BH13 uses one run ID and a new folder |
+| BH5 | "Covered by the green full run" printed for a run that is not green | low | printed always; direct wording fix | patch |
+| BH6 | Reasons in `COVERED` name test files nothing checks | low | all exist today, nothing keeps it so | patch (test only) |
+| BH7, EC8 | `MAY_CHANGE` comment is false | low | the spine and the design log are read by tests; the exemption itself is the spec's, and the gate reads the review live | patch (comment) |
+| BH8 | Ranges past the end count | medium | reproduced: `[[0, 999999]]` leaves no gap on Focus | patch |
+| BH9 | A UTF-8 BOM is rejected | medium | reproduced; PowerShell 5.1 writes one with `>` | patch |
+| BH10, EC3 | Other spellings of `--recipe` land in the notes | medium | only backslashes are replaced | patch |
+| BH11 | `--new-result` replaces committed notes of a signed render | low | needed for a new listen; git keeps the old file and `compare` fails loudly | reject |
+| BH12, EC5 | Old record hides a rejection or a finished new listen | low | the checklist withdraws the record; it does not say that this comes first | patch (docs) |
+| BH13 | Gate procedure in no operator document | medium | only in the docstring | patch (`docs/ci-setup.md`); `CLAUDE.md` deferred |
+| BH14 | Records behind the work | low | kept by this session; setup cut from 160 to 100 worker-seconds | done with the records |
+
+Fixes: a8a1c6d (tools and tests), d7964ab (documents). Full verification after them, 2026-12-28: ctest 4 of 4, pytest 5700 passed and 362 skipped (360 full tier only, 2 need the Android NDK), wording check clean.
+| EC1 | A row that starts with two pipes crashes `--status` | medium | reproduced: `first_cells` finds the item, `answer_rows` does not | patch |
+| EC2 | A range number of 309 digits crashes | low | true, not met in use | reject |
+| EC6 | Gate does not compare a record with its notes | medium | a hand-made record could show another date or coverage | patch |
+| EC9 | `--out` that cannot be written | false | fails loudly with exit 1, never a pass | reject |
+| VG1 | `compare` call untested | medium | filed evidence: removing it survived | patch (tests) |
+| VG2 | Notes about other bytes untested in the gate | medium | filed | patch (tests) |
+| VG3 | Starter with a binaural layer and no test, untested | medium | filed | patch (tests) |
+| VG4 | A crashed gate, untested | medium | filed | patch (tests) |
+| VG5 | A failing row could read pass | medium | filed | patch (tests) |
+| VG6 | Heard lines after a new render untested | medium | filed; acceptance criterion 1 | patch (tests) |
+| VG7 | Pipe in a note untested | medium | filed | patch (tests) |
+| VG8 | Upload order untested | medium | filed | patch (tests) |
+| VG9 | Refusals of `--new-result` and `--status` untested | medium | filed; the rest of the list is as cheap to add as the three named | patch (tests) |
 
 ## Verification
 
