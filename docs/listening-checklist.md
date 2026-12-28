@@ -139,8 +139,8 @@ Every new listen, for a changed render or by a second listener, starts from a fr
    uv run --locked python tools/golden_signoff.py --new-result --recipe RECIPE --rate <rate> --heard build/<stem>-<rate>.wav
    ```
 
-   It writes `docs/listening-results/<stem>-<rate>.md` from `docs/listening-results/TEMPLATE.md`, with the recipe, the rate, and `wav sha256`, the hash of the WAV, filled in. The hash ties the notes to those bytes, so leave the three lines alone. It refuses when the file is there with notes that are not committed. Result files never go under `golden/`.
-2. **Fill in the fields:** the listener, the date you finished this render, the equipment (headphones and earbuds used, playback software, and whether RX was used), and the coverage: `full`, or the time ranges heard in seconds as a JSON list, one per transition-list entry (entries at the same time share one range), such as `[[0, 10], [290, 310]]`. During a session, write down the ranges heard so far.
+   It writes `docs/listening-results/<stem>-<rate>.md` from `docs/listening-results/TEMPLATE.md`, with the recipe, the rate, and `wav sha256`, the hash of the WAV, filled in. The WAV must have the name shown, for that recipe and rate, so that you do not listen to the wrong one. The hash ties the notes to those bytes, so leave the three lines alone. It refuses when the file is there with notes that are not committed. Result files never go under `golden/`.
+2. **Fill in the fields:** the listener (the v0.1 gate accepts a provisional sign-off only when this is exactly `Audio`), the date you finished this render, the equipment (headphones and earbuds used, playback software, and whether RX was used), and the coverage: `full`, or the time ranges heard in seconds as a JSON list, one per transition-list entry (entries at the same time share one range), such as `[[0, 10], [290, 310]]`. During a session, write down the ranges heard so far.
 3. **Answer every item** with yes or no, with times in seconds as in the transition list, then give the verdict: approve, or the items that failed. To approve a render with a yes, say in that item's note why it is acceptable; the gate report lists each one. Do not write a `|` in a note.
 4. **Proposed changes:** "nothing needs changing" is a valid answer. Otherwise name the story that owns each change, and log it in `docs/design-log.md`.
 5. **See what is left**, at any time, such as after a break (operator):
@@ -158,11 +158,11 @@ Every new listen, for a changed render or by a second listener, starts from a fr
 6. **Write the sign-off draft** as a JSON file outside `golden/`, such as `build/<stem>-<rate>-draft.json`:
 
    ```
-   {"stage": "provisional", "signer": "NAME", "date": "YYYY-MM-DD", "coverage": "full",
+   {"stage": "provisional", "signer": "Audio", "date": "YYYY-MM-DD", "coverage": "full",
     "listening_result": "docs/listening-results/<stem>-<rate>.md"}
    ```
 
-   `stage` is `provisional` or `full` (a second listener). `signer`, `date`, and `coverage` are the listener, date, and coverage of the result file; the tool refuses a difference. At 48 kHz only `"full"` is accepted.
+   `stage` is `provisional` or `full` (a second listener). `signer`, `date`, and `coverage` are the listener, date, and coverage of the result file; the tool refuses a difference. For a provisional sign-off, listener and signer must both be exactly `Audio`, or the v0.1 gate report says NOT DONE; for `full`, they are the second listener's name. At 48 kHz only `"full"` is accepted.
 7. **Sign:**
 
    ```
@@ -176,4 +176,16 @@ Every new listen, for a changed render or by a second listener, starts from a fr
 
 **Changing signed notes.** A wording fix needs only step 7 again, since the record holds the hash of the file. A changed answer, coverage, or verdict needs a new listen of the parts concerned.
 
-**A render that fails by ear.** Commit the result file with its verdict and log the failure in `docs/design-log.md`. The fix goes on its own branch under the story that owns the cause, and is merged first. Then render again: only a render whose bytes changed loses its record and is heard again. If the render was already signed, withdraw its record in the same commit as the rejecting file, and set its manifest entry back to pending.
+**A render that fails by ear.** Commit the result file with its verdict and log the failure in `docs/design-log.md`. The fix goes on its own branch under the story that owns the cause, and is merged first. Then render again: only a render whose bytes changed is heard again.
+
+If the starter was already signed, withdraw it in the same commit as the rejecting file, and before you run `--new-result`. All of it goes together, because CI fails a record or a stored WAV without a signed entry, and an old record hides the state of the new listen:
+
+- set its entry in `golden/manifest.json` back to pending, as it was before it was signed;
+- delete the records of both rates, `golden/records/<stem>-44100.json` and `golden/records/<stem>-48000.json`;
+- delete the stored WAV, `golden/wav/<stem>-48000.wav`.
+
+After the fix, a rate whose new render has the SHA-256 in its old record does not need a new listen. Restore its record, and at 48 kHz its stored WAV, from git history, in the commit that signs the starter again. `<commit>` is the last commit before the withdrawal; leave out the WAV at 44.1 kHz:
+
+```
+git restore --source=<commit> -- golden/records/<stem>-48000.json golden/wav/<stem>-48000.wav
+```

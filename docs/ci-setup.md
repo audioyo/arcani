@@ -40,6 +40,54 @@ Do this after the first full run (step 2), so `verdict` shows up in the picker.
 
 After this, a pull request into `main` cannot merge unless the full tier passed. The full workflow also has a job called `windows-x64`; the `windows-x64` check required in step 3 is the fast one, and both must pass anyway.
 
+## v0.1 gate report
+
+Do this on the dev PC once all four starters are signed and merged. Run every block in one PowerShell window, from the repo root, with no uncommitted files.
+
+1. Start the full run on `main`:
+
+   ```powershell
+   git switch main
+   git pull
+   gh workflow run full.yml --ref main
+   gh run list --workflow full.yml --branch main --limit 3
+   ```
+
+2. When the run has finished, put its ID (from the list above) in `$id`, then download its evidence and save its data. Both commands use the same ID, because the gate cannot tell evidence of another run apart. The folder must be new, so the first command fails if it is there already:
+
+   ```powershell
+   $id = "RUN_ID"
+   $dir = "build/gate-$id"
+   New-Item -ItemType Directory -Path $dir -ErrorAction Stop
+   gh run download $id --dir "$dir/artifacts" --pattern "evidence-*"
+   gh run view $id --json workflowName,headBranch,headSha,event,conclusion,jobs | Out-File -Encoding utf8 "$dir/run.json"
+   ```
+
+3. Build, then render the four starters at both rates as the reference machine, which measures the render speed. Close other heavy programs first. The renders take about 4.6 GB, in a folder of their own, so the WAVs you listened to stay as they are:
+
+   ```powershell
+   powershell -File tools/dev.ps1 cmake --workflow --preset windows-clang-cl
+   New-Item -ItemType Directory -Path "$dir/renders"
+   $env:ARCANI_REFERENCE_MACHINE = "1"
+   foreach ($stem in "focus", "learn", "relax", "sleep") {
+     foreach ($rate in 44100, 48000) {
+       & "build/windows-clang-cl/cli/arcani-render.exe" "recipes/$stem.json" --out "$dir/renders/$stem-$rate.wav" --rate $rate --mode final
+       if ($LASTEXITCODE -ne 0) { Write-Warning "$stem at $rate Hz failed" }
+     }
+   }
+   Remove-Item Env:ARCANI_REFERENCE_MACHINE
+   ```
+
+4. Write the report:
+
+   ```powershell
+   uv run --locked python tools/gate_report.py --artifacts "$dir/artifacts" --run-json "$dir/run.json" --renders "$dir/renders" --out docs/gate-report-v0.1.md
+   ```
+
+   It prints `DONE` or `NOT DONE`, and the report lists every reason for the second. Commit the report, then delete the folder in `build/`.
+
+The `evidence-*` artifacts set no retention, so GitHub keeps them for the repo's default time, 90 days unless you changed it (**Settings**, **Actions**, **General**). After that, start a new full run.
+
 ## CI time estimates (Epic 5 retro action 2)
 
 Use these ratios to estimate how much a story adds to each job before it lands (design log 2026-12-15 (lll), (mmm)):

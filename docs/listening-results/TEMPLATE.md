@@ -10,7 +10,7 @@
 - equipment:
 - coverage:
 
-<!-- recipe, rate, and wav sha256 are filled in by the tool: leave them alone. listener: your name. date: the day you finished this render, YYYY-MM-DD. equipment: headphones and earbuds used, playback software, and whether RX was used (it is needed only for a suspected click). coverage: full, or at 44.1 kHz the heard time ranges in seconds as a JSON list, one per transition-list entry (entries at the same time share one range), such as [[0, 10], [290, 310]]. During a session, write down the ranges heard so far. -->
+<!-- recipe, rate, and wav sha256 are filled in by the tool: leave them alone. listener: your name; the v0.1 gate accepts a provisional sign-off only when this is exactly Audio. date: the day you finished this render, YYYY-MM-DD. equipment: headphones and earbuds used, playback software, and whether RX was used (it is needed only for a suspected click). coverage: full, or at 44.1 kHz the heard time ranges in seconds as a JSON list, one per transition-list entry (entries at the same time share one range), such as [[0, 10], [290, 310]]. During a session, write down the ranges heard so far. -->
 
 ## Answers
 
