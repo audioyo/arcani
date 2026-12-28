@@ -108,11 +108,11 @@ Usage errors exit 2. Words (`approve`, `yes`, `no`, `full`) ignore case and oute
 
 **Part 1, tooling:**
 - [x] tests named above, new `tests/python/test_gate_report.py` -- failing tests, one tests-only commit
-- [ ] `tools/check_listening_result.py`, `tools/golden_signoff.py`, `tools/golden_check.py` -- refusals, new result, status, hashes
-- [ ] `tests/cpp/CMakeLists.txt`, `.github/workflows/full.yml` -- evidence artifacts
-- [ ] `tools/gate_report.py` -- report and verdict
-- [ ] `docs/listening-results/TEMPLATE.md`, `docs/listening-checklist.md`, `docs/signal-spec.md`, `docs/project-plan.md` line 307, `spec-6-2-listening-checklist/` (SPEC and companion), `docs/design-log.md` -- match the tools and Audio's decisions; coverage example as JSON ranges
-- [ ] `ARCHITECTURE-SPINE.md` -- AD-20 title, with a design log line and memlog entry
+- [x] `tools/check_listening_result.py`, `tools/golden_signoff.py`, `tools/golden_check.py` -- refusals, new result, status, hashes
+- [x] `tests/cpp/CMakeLists.txt`, `.github/workflows/full.yml` -- evidence artifacts
+- [x] `tools/gate_report.py` -- report and verdict
+- [x] `docs/listening-results/TEMPLATE.md`, `docs/listening-checklist.md`, `docs/signal-spec.md`, `docs/project-plan.md` line 307, `spec-6-2-listening-checklist/` (SPEC and companion), `docs/design-log.md` -- match the tools and Audio's decisions; coverage example as JSON ranges
+- [x] `ARCHITECTURE-SPINE.md` -- AD-20 title, with a design log line and memlog entry
 - [ ] `deferred-work.md`, `sprint-status.yaml`, guidebook -- close the three 6.7 rows and the AD-20 row
 
 **Part 2, session:**
