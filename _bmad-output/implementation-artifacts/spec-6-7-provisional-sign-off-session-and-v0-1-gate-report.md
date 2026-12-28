@@ -107,7 +107,7 @@ Usage errors exit 2. Words (`approve`, `yes`, `no`, `full`) ignore case and oute
 ## Tasks & Acceptance
 
 **Part 1, tooling:**
-- [ ] tests named above, new `tests/python/test_gate_report.py` -- failing tests, one tests-only commit
+- [x] tests named above, new `tests/python/test_gate_report.py` -- failing tests, one tests-only commit
 - [ ] `tools/check_listening_result.py`, `tools/golden_signoff.py`, `tools/golden_check.py` -- refusals, new result, status, hashes
 - [ ] `tests/cpp/CMakeLists.txt`, `.github/workflows/full.yml` -- evidence artifacts
 - [ ] `tools/gate_report.py` -- report and verdict
@@ -130,6 +130,15 @@ Usage errors exit 2. Words (`approve`, `yes`, `no`, `full`) ignore case and oute
 - Checked by hand in review: a failed item follows the path under Always, and any changed default or threshold gets its own design log entry.
 
 ## Implementation Notes
+
+- Implementation run 1 covers Part 1 only. Part 2 needs Audio. Commit on this branch, do not push.
+- Tests-only commit 06cad8d (fresh-context QA agent). Make these tests pass; do not weaken or delete an assertion. The module docstrings hold the interface choices: field `wav sha256` after `rate`, record key `listening_result_sha256` after `listening_result`, report line content, Catch2 IDs `<case>/<starter>.json@<rate>`.
+- `test_gate_report.py` costs about 5 worker-minutes, and CI is slower. Cut its setup cost without dropping a case or an assertion, for example one prepared repo per worker that each test copies, and report the time before and after.
+- Tolerance mode: `ci/hash_tolerance.json` lists nothing today, and `evidence-golden` holds no WAVs to compare. When the list is not empty the gate says NOT DONE and names the entry; add a test, and a `deferred-work.md` row.
+- S0.5: read only the first verdict table of the review file; a later table repeats four of the decisions.
+- `--status` with `--new-result` is a usage error. `--new-result` is refused under CI like a sign-off; `--status` is not. Test both.
+- Catch2 does not create the folder of `junit::out=`, so configure must create it.
+- The guidebook and `sprint-status.yaml` are kept by the session that runs this workflow; leave both alone. All eight listening renders are at `build/<stem>-<rate>.wav` and Audio may be playing them: never write, move, or delete those files.
 
 ## Spec Change Log
 
