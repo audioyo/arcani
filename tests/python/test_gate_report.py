@@ -49,10 +49,12 @@ required jobs may come from the tool's own checkout.
 
 The mapped tests are named here from the modules that hold them, so a renamed
 or lost test or window fails here before a full run does. Every case runs on a
-temp git repo and evidence files doctored there. No test needs a build. The
-git tests skip without git.
+temp git repo and evidence files doctored there: one repo is prepared per
+worker, and each test doctors its own copy. No test needs a build. The git
+tests skip without git.
 """
 
+import copy
 import importlib.util
 import json
 import os
@@ -202,9 +204,20 @@ class Gate:
         self.meta = {"workflowName": "full", "headBranch": "main", "headSha": None, "event": "workflow_dispatch",
                      "conclusion": "success", "jobs": [{"name": j, "status": "completed", "conclusion": "success"}
                                                        for j in jobs]}
-        self.git("init", "-q")
+        self.git("init", "-q", "--template=")
         self.git("config", "core.autocrlf", "false")
         self.commit()
+
+    def copy(self, tmp):
+        """The same gate under another folder, nothing shared with this one."""
+        source = self.repo.parent
+        for name in ("repo", "artifacts", "renders"):
+            shutil.copytree(source / name, tmp / name)
+        new = copy.copy(self)
+        new.repo, new.artifacts, new.renders = tmp / "repo", tmp / "artifacts", tmp / "renders"
+        new.run_json, new.out = tmp / "run.json", new.repo / "docs" / "gate-report-v0.1.md"
+        new.made, new.cases, new.meta = (copy.deepcopy(x) for x in (self.made, self.cases, self.meta))
+        return new
 
     def path(self, rel):
         return self.repo / rel
@@ -286,9 +299,14 @@ class Gate:
         return r.returncode, text
 
 
+@pytest.fixture(scope="module")
+def prepared(tmp_path_factory):
+    return Gate(tmp_path_factory.mktemp("gate"))
+
+
 @pytest.fixture
-def gate(tmp_path):
-    return Gate(tmp_path)
+def gate(prepared, tmp_path):
+    return prepared.copy(tmp_path)
 
 
 def done(gate, **kw):
@@ -663,6 +681,34 @@ def test_an_extra_manifest_entry_is_named(gate):
         g.pointer_text(g.fake_sha(g.SELF_STEM, 48000), 288044).encode("ascii"))
     gate.commit()
     not_done(gate, "extra")
+
+
+@needs_git
+def test_a_tolerance_entry_is_not_done(gate):
+    # Tolerance mode compares WAVs, and evidence-golden holds none: the gate cannot judge such a platform.
+    g.write_tolerance(gate.path("ci/hash_tolerance.json"), [g.tolerance_entry("macos-arm64", "focus", 48000)])
+    gate.commit()
+    not_done(gate, "ci/hash_tolerance.json", "macos-arm64", "golden-focus-48000")
+
+
+@needs_git
+def test_a_record_over_a_result_file_that_does_not_approve_is_named(gate):
+    # The sign-off tool refuses such a file; a record made by hand is caught here.
+    gate.resign("learn", 48000, answers={"Loudness": "yes"})
+    gate.commit()
+    not_done(gate, "learn-48000.md", "Loudness", "note")
+
+
+@needs_git
+@pytest.mark.parametrize("change", ["added", "removed"])
+def test_a_threshold_row_in_neither_list_is_named(gate, change):
+    path = gate.path("tests/tables/thresholds.tsv")
+    text = path.read_text(encoding="utf-8")
+    line = next(x for x in text.splitlines(keepends=True) if x.startswith("click-level\t"))
+    new = text + line.replace("click-level", "brand-new-row", 1) if change == "added" else text.replace(line, "")
+    path.write_text(new, encoding="utf-8", newline="\n")
+    gate.commit()
+    not_done(gate, "thresholds.tsv", "brand-new-row" if change == "added" else "click-level")
 
 
 @needs_git
