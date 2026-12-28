@@ -166,7 +166,7 @@ Review 1, 2026-12-28, diff bf13b8e to 134ab00. BH: blind hunter, EC: edge case h
 | BH13 | Gate procedure in no operator document | medium | only in the docstring | patch (`docs/ci-setup.md`); `CLAUDE.md` deferred |
 | BH14 | Records behind the work | low | kept by this session; setup cut from 160 to 100 worker-seconds | done with the records |
 
-Fixes: a8a1c6d (tools and tests), d7964ab (documents). Full verification after them, 2026-12-28: ctest 4 of 4, pytest 5700 passed and 362 skipped (360 full tier only, 2 need the Android NDK), wording check clean.
+Fixes: a8a1c6d (tools and tests), d7964ab (documents). PR 39 run 1: fast green; full failed on macos-arm64 only (52250400254), the letter-case test of `--new-result`, which now runs on Windows alone, where the tool is used. Full verification after them, 2026-12-28: ctest 4 of 4, pytest 5700 passed and 362 skipped (360 full tier only, 2 need the Android NDK), wording check clean.
 | EC1 | A row that starts with two pipes crashes `--status` | medium | reproduced: `first_cells` finds the item, `answer_rows` does not | patch |
 | EC2 | A range number of 309 digits crashes | low | true, not met in use | reject |
 | EC6 | Gate does not compare a record with its notes | medium | a hand-made record could show another date or coverage | patch |

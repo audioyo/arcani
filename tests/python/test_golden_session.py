@@ -48,6 +48,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -194,8 +195,9 @@ SPELLINGS = {
 
 @pytest.mark.parametrize("how", list(SPELLINGS))
 def test_new_result_writes_the_recipe_path_of_the_repo(repo, how):
-    if how == "case" and not (repo / "RECIPES" / "FOCUS.JSON").is_file():
-        pytest.skip("the file system tells letter cases apart")
+    if how == "case" and sys.platform != "win32":
+        # The tool runs on the Windows dev PC only; path resolution gives the true case there, not on macOS or Linux.
+        pytest.skip("only Windows resolves a path to its true letter case")
     r = new_result(repo, recipe=SPELLINGS[how](repo))
     assert r.returncode == 0, g.output(r)
     assert [p.name for p in (repo / lc.RESULTS_REL).iterdir() if p.name != "TEMPLATE.md"] == ["focus-48000.md"]
