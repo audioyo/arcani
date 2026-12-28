@@ -18,6 +18,9 @@
 # WAV's SHA-256 against its sign-off record, that every stored golden is a
 # Git LFS pointer, and that no golden changed (docs/signal-spec.md, Golden
 # records). No job fetches a Git LFS object.
+# Story 6.7: windows-x64, scan-full-windows-x64, and hash-compare upload
+# evidence-* artifacts (per-test JUnit files, the golden manifests), which
+# the v0.1 gate report reads on the dev PC after a full run on main.
 # Tool versions and SHA-256s come from toolchain.json only. Every runner is
 # GitHub-hosted (design log 2026-11-02 (aa)).
 # Branch rule for main (applied by hand, see docs/ci-setup.md): require the
@@ -200,7 +203,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Python tests
-        run: uv run --locked pytest -n auto --dist worksteal
+        run: uv run --locked pytest -n auto --dist worksteal --junitxml=build/evidence/pytest.xml
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Story 6.7: per-test evidence for the v0.1 gate report, also after a
+        # failed test. ctest wrote catch2.xml (tests/cpp/CMakeLists.txt).
+        if: ${{ !cancelled() }}
+        with:
+          name: evidence-windows-x64
+          path: |
+            build/evidence/catch2.xml
+            build/evidence/pytest.xml
+          if-no-files-found: error
 
       - name: Hash probe
         run: |
@@ -1785,10 +1799,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Full-length render scans (every recipe but the 8 h fixture, both rates)
-        run: uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full -k test_full_sweep
+        run: uv run --locked pytest -n auto tests/python/test_render_scan.py --scan-tier full -k test_full_sweep --junitxml=build/evidence/sweep.xml
 
       - name: Full-length final renders of the starters (every report assertion, loudness included)
-        run: uv run --locked pytest -n auto tests/python/test_starters.py --scan-tier full -k test_full_length
+        run: uv run --locked pytest -n auto tests/python/test_starters.py --scan-tier full -k test_full_length --junitxml=build/evidence/starters.xml
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Story 6.7: per-test evidence for the v0.1 gate report, also after a failed test.
+        if: ${{ !cancelled() }}
+        with:
+          name: evidence-scan-full-windows-x64
+          path: |
+            build/evidence/sweep.xml
+            build/evidence/starters.xml
+          if-no-files-found: error
 
       - name: Recipes unchanged (no gain is stored in CI)
         if: always()
@@ -1845,6 +1869,15 @@ jobs:
         with:
           pattern: golden-*
           path: golden-artifacts
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Story 6.7: the four golden manifests for the v0.1 gate report. The
+        # golden-* artifacts are gone after a day; these keep the default.
+        if: ${{ !cancelled() }}
+        with:
+          name: evidence-golden
+          path: golden-artifacts/golden-*/manifest.json
+          if-no-files-found: error
 
       - name: Compare long-run segment hashes (shards on four platforms against the continuous render)
         run: |

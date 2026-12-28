@@ -3,7 +3,9 @@
 Contract:
 
 - In .github/workflows/fast.yml and full.yml, every job step named
-  "Python tests" runs exactly `uv run --locked pytest -n auto --dist worksteal`.
+  "Python tests" runs exactly `uv run --locked pytest -n auto --dist worksteal`,
+  and in full windows-x64 exactly that plus
+  `--junitxml=build/evidence/pytest.xml`, the v0.1 gate evidence (Story 6.7).
   The jobs that have one: fast linux-x64 and windows-x64; full windows-x64,
   windows-arm64, and macos-arm64.
 - pyproject.toml pins `pytest-xdist==3.8.0` in the dev dependency group.
@@ -32,6 +34,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 COMMAND = "uv run --locked pytest -n auto --dist worksteal"
+EVIDENCE = {("full.yml", "windows-x64"): " --junitxml=build/evidence/pytest.xml"}
 PYTEST_JOBS = [
     ("fast.yml", "linux-x64"),
     ("fast.yml", "windows-x64"),
@@ -53,7 +56,7 @@ def test_python_tests_step_runs_in_parallel(name, job_id):
     steps = load(name)["jobs"][job_id]["steps"]
     found = [s for s in steps if s.get("name") == "Python tests"]
     assert len(found) == 1, f"{name} {job_id}: {len(found)} steps named Python tests"
-    assert str(found[0].get("run", "")).strip() == COMMAND, found[0]
+    assert str(found[0].get("run", "")).strip() == COMMAND + EVIDENCE.get((name, job_id), ""), found[0]
 
 
 @pytest.mark.parametrize("name", ["fast.yml", "full.yml"])

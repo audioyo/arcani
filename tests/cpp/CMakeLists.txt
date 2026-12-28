@@ -67,7 +67,11 @@ add_dependencies(arcani_tests arcani-render)
 
 # One ctest entry runs every Catch2 test case. Per-case discovery is not used:
 # Catch2 reads a test name starting with "--" as a command-line option.
-add_test(NAME arcani_tests COMMAND arcani_tests)
+# Story 6.7: the JUnit file names each test case and section for the v0.1 gate
+# report (tools/gate_report.py). Catch2 does not create its folder.
+file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/build/evidence")
+add_test(NAME arcani_tests COMMAND arcani_tests --reporter console
+  --reporter "junit::out=${CMAKE_SOURCE_DIR}/build/evidence/catch2.xml")
 # Row usage file for tools/check_row_coverage.py (Story 0.3).
 set_tests_properties(arcani_tests PROPERTIES
   ENVIRONMENT "ARCANI_ROW_USAGE_FILE=${CMAKE_SOURCE_DIR}/build/row-usage/ctest.txt")

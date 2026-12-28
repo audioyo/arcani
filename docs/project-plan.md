@@ -304,7 +304,7 @@ In scope:
 
 Out of scope for v0.1: the desktop designer, mobile apps, the stem bed, the Orbit layer, accounts, analytics, payments, the content server, and encryption.
 
-Done when: every test passes in CI, all four starter renders have golden files, and Aaron signs off on each render after listening in Reaper and checking it in RX.
+Done when: every test passes in CI, all four starter renders have golden files, and Aaron signs off on each render after listening in Reaper, with RX used only for a suspected click.
 
 ## Test thresholds (provisional)
 

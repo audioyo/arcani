@@ -3,7 +3,8 @@
 Checks that the review closed: the architecture spine has no
 `[REVIEW PENDING]` tag left, the review file gives one verdict per decision,
 design log entry (ee) names the review file, and the spine's Open Questions
-row for the review is marked resolved.
+row for the review is marked resolved. The AD-20 title says what the code
+does (Story 6.7; Audio, 2026-12-27): wording only, the decision stays locked.
 
 Verdict table format (required in reviews/review-independent-s0-5.md):
 
@@ -124,3 +125,9 @@ def test_spine_open_question_for_review_is_resolved():
         assert "resolved" in row and "(ee)" in row, (
             f"independent review row is not marked resolved with (ee): {row.strip()}"
         )
+
+
+def test_ad_20_title_says_where_each_rule_comes_from():
+    titles = [line for line in read(SPINE).splitlines() if line.startswith("### AD-20:")]
+    assert titles == ["### AD-20: The spacing rule comes from one spectral component table; "
+                      "the carrier rule reads the recipe"], titles

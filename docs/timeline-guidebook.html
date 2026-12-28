@@ -275,8 +275,8 @@
    Update after every completed section plus commit and/or push.
    ===================================================================== */
 
-var LAST_UPDATED = "2026-12-26";
-var CURRENT = "6.6";   // story id being worked on
+var LAST_UPDATED = "2026-12-28";
+var CURRENT = "6.7";   // story id being worked on
 var NEXT    = "6.7";   // story id that comes next
 
 // Workflow step names, used by every story unless it lists its own "stepNames".
@@ -765,12 +765,12 @@ var EPICS = [
       ["x","Rationale and note checked; listed as awaiting sign-off"],
       ["x","Quick earbud listen by Audio, 0:00 to 3:00 (60 s fade-in, then full level), noted in the spec; not a sign-off"]
     ] },
-  { id:"6.7", title:"Provisional sign-off session and v0.1 gate report", status:"backlog",
+  { id:"6.7", title:"Provisional sign-off session and v0.1 gate report", status:"in-progress",
     plain:"Audio listens to every starter render against the checklist, signs the approved ones, and one report says whether v0.1 is done.",
     stepNames:["All eight starter renders ready (4 starters x 2 rates)","Full listen at 48 kHz per starter","44.1 kHz spot check of every transition-list entry","Sign-off records written and goldens committed","Gate report generated from full-tier CI artifacts","Gate report passes (all assertions, hashes, sign-offs, S0.5 outcome)","v0.1 declared done; sprint-status.yaml and guidebook updated"],
-    steps:S7(), acs:[
+    steps:[true,false,false,false,false,false,false], acs:[
       [" ","Each approved render gets a provisional sign-off bound to its SHA-256 and committed as golden; incomplete spot checks refused"],
-      [" ","Sign-off tool shows what is heard and what remains when a session resumes"],
+      ["x","Sign-off tool shows what is heard and what remains when a session resumes"],
       [" ","A failed checklist item is logged, fixed in its owning story, re-rendered, and heard again"],
       [" ","Gate report lists every assertion for all starters, rates, and platforms, the hashes, the eight goldens, and the S0.5 outcome"],
       [" ","v0.1 is done when everything passes and all eight goldens carry provisional sign-off"]
@@ -781,6 +781,9 @@ var EPICS = [
 
 // Running timeline: add newest entries at the TOP.
 var UPDATE_LOG = [
+  ["2026-12-28","d7964ab","6.7","Part 1 built and reviewed: sign-off refuses incomplete, not approving, or mismatched notes; --new-result ties notes to the exact WAV; --status shows what is heard and left; CI keeps per-test evidence; tools/gate_report.py writes the v0.1 report; AD-20 title corrected; three fresh-context code reviews, no high findings, fixes in; ctest 4 of 4, pytest 5700 passed; next: PR, CI, and the listening session"],
+  ["2026-12-27","06cad8d","6.7","Failing tests for part 1 by a fresh-context QA agent (tests only): stricter sign-off, progress view, result file hashes, gate report with a must-fail for each kind of missing evidence, CI evidence uploads; all eight starter renders made on the dev PC, hashes equal to CI, 140 times real time or faster; not pushed; next: implementation"],
+  ["2026-12-27","30c7878","6.7","Story 6.7 started: spec approved by Audio (spec-6-7-provisional-sign-off-session-and-v0-1-gate-report.md) after four fresh-context spec reviews; two pull requests, tools first, then the listening session; Audio decided: a yes answer can be approved with a note, RX only for a suspected click, a typo fix in signed notes needs no new listen, AD-20 title corrected; not pushed; next: failing tests by a fresh-context QA agent"],
   ["2026-12-26","8b98929","6.6","PR #38 merged (8b98929): Sleep renders agree on all four platforms at both rates; fast and full green on 549024c after a re-run of three macOS jobs that got no runner (no code failure); full windows-arm64 38.1 of 50 min (76 percent), full macos-arm64 33.1 of 40 (83 percent), fast windows-x64 34.3 of 50, fast linux-x64 28.5 of 35 (81 percent); all four starters are built and pending sign-off; next: Story 6.7, the sign-off session"],
   ["2026-12-26","c95bd43","6.6","PR #38 open and green on 4f666ec (full run on attempt 2: macos-arm64 got no runner at first): Sleep renders agree on all four platforms at both rates; full windows-arm64 39.0 of 45 min (87 percent), so its budget goes to 50 min as approved; earbud listen by Audio: fade-in feels right, both layers audible at good levels, no clicks (a quick check, not a sign-off); next: CI on this push, then merge"],
   ["2026-12-25","2645f18","6.6","Sleep built: recipes/sleep.json (stored gain -36.23 dB, 60 s fade-in), listed as pending so CI compares it on four platforms; code review 1 triaged in the spec, fixes in, none about the sound; ctest, full pytest, and the full-length renders pass after the fixes; Epic 4 retro item 2 closed; not pushed; next: PR, CI, and the earbud listen"],

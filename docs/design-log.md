@@ -96,6 +96,20 @@ Sources point to `docs/research-library.md`, a research run under `_bmad-output/
 
 ## Entries
 
+### 2026-12-27 (xxx): Stricter sign-off, session status, and the v0.1 gate report (S6.7)
+
+- **Sign-off reads the notes:** `tools/golden_signoff.py` refuses a result file unless every field is filled in, every item is answered yes or no, and the verdict is `approve`, and unless its listener, date, and coverage are the draft's. At 44.1 kHz the heard ranges, merged, must hold the whole window (row `spot-check-window`) of every transition-list entry.
+- **Notes are bound to bytes, and records to notes:** the result file holds the SHA-256 of the WAV heard (`wav sha256`, written by `--new-result`), and the record holds the SHA-256 of the result file (`listening_result_sha256`, line endings read as LF). The golden check fails when the file is missing or changed.
+- **Yes answers (Audio):** a render may be approved with a yes only when that item's note says why it is acceptable. The gate report lists each one.
+- **RX (Audio):** needed only for a suspected click; the equipment field says whether it was used. This narrows the plan's v0.1 "Done when" line.
+- **Signed notes (Audio):** a wording fix needs only a new run of the sign-off tool. A changed answer, coverage, or verdict needs a new listen of the parts concerned.
+- **AD-20 title (Audio):** now "The spacing rule comes from one spectral component table; the carrier rule reads the recipe". Wording only: the carrier rule has read the recipe fields since Story 3.1 (entry (ww)), and the decision stays locked.
+- **Gate evidence:** the full run uploads the Catch2 and pytest results of windows-x64, the two full-length test runs, and the four golden manifests as `evidence-*` artifacts. `tools/gate_report.py` reads them on the dev PC. Missing, skipped, or stale evidence is never a pass, and a tolerance-mode entry makes the report NOT DONE, since the evidence holds no WAVs.
+- **Unchanged:** no engine formula, sample, hash pin, recipe, threshold, or CI budget.
+- **Source:** Story 6.7 spec (`_bmad-output/implementation-artifacts/spec-6-7-provisional-sign-off-session-and-v0-1-gate-report.md`); entries (v), (ooo), (qqq), (ww).
+- **Decided by:** Audio, 2026-12-27.
+- **Status:** in force for the v0.1 sign-off session.
+
 ### 2026-12-25 (www): Sleep starter: 60 s fade-in, one end fade, stored gain (S6.6)
 
 - **Fade-in (new value):** the master gain rises from silence to full over the first 60 s. Earlier entries gave Sleep no fade-in, so it would have started at full level. Audio asked for "a much shorter fade in, around 1 minute" than the 5 min ramp-in of Focus and Learn. No study sets it.

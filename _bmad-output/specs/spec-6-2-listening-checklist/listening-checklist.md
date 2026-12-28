@@ -20,10 +20,10 @@ Per render, the checklist shows a table naming each layer by carrier, modulation
 
 ## Setup and coverage (CAP-3)
 
-- Reaper plays each render at full length; RX spectral view checks any suspected click.
+- Reaper plays each render at full length; RX spectral view checks a suspected click, and only that (Audio, 2026-12-27).
 - Headphones for the full 48 kHz listen, then a few minutes on earbuds at full level for carrier audibility, loudness, and one ear louder; the 44.1 kHz spot check is all on earbuds (Audio, 2026-12-19, clarified 2026-12-22).
 - Coverage per design log (v): the 48 kHz render in full; the 44.1 kHz render as a spot check of every entry in its transition list.
-- Spot check window: 10 s before to 10 s after each entry, clipped to the render (Audio, 2026-12-19); threshold row `spot-check-window`. Story 6.7's sign-off tool checks heard ranges against these windows.
+- Spot check window: 10 s before to 10 s after each entry, clipped to the render (Audio, 2026-12-19); threshold row `spot-check-window`. The sign-off tool checks heard ranges against these windows (Story 6.7).
 
 ## Result file (CAP-4, CAP-5)
 
@@ -32,14 +32,15 @@ One file per render at `docs/listening-results/<stem>-<rate>.md`, from `docs/lis
 | Field | Content |
 | --- | --- |
 | recipe, rate | the render heard |
-| listener, date | who and when |
-| equipment | earbuds and headphones used, playback software |
-| coverage | `full`, or the heard time ranges, one per transition-list entry |
-| answers | one per checklist item: yes or no, note, time |
+| wav sha256 | the SHA-256 of the WAV heard, written by `tools/golden_signoff.py --new-result` (Story 6.7) |
+| listener, date | who, and the day that render's listen was finished |
+| equipment | earbuds and headphones used, playback software, and whether RX was used |
+| coverage | `full`, or the heard time ranges in seconds as a JSON list, one per transition-list entry, such as `[[0, 10], [290, 310]]` |
+| answers | one per checklist item: yes or no, note, time; a yes needs a note to approve the render |
 | verdict | approve, or the items that failed; "nothing needs changing" is valid |
 | proposed changes | each routed to its owning story and logged in the design log |
 
-The sign-off draft gains `listening_result`, the repo-relative path of this file. The sign-off tool refuses a draft without it or whose file does not exist. Record field order places it after `coverage`. The golden check fails a record without it, except in the self-test directory `tests/data/golden-selftest/` (Audio, 2026-12-22), so the 6.1 self-test records stay unchanged; a link that is present is checked for form everywhere.
+The sign-off draft gains `listening_result`, the repo-relative path of this file. The sign-off tool refuses a draft without it or whose file does not exist. Record field order places it after `coverage`. The golden check fails a record without it, except in the self-test directory `tests/data/golden-selftest/` (Audio, 2026-12-22), so the 6.1 self-test records stay unchanged; a link that is present is checked for form everywhere. Since Story 6.7 the record also holds `listening_result_sha256`, the hash of the result file with line endings read as LF, and the sign-off tool refuses a file that is incomplete, does not approve, or whose `wav sha256` is not the heard WAV's.
 
 ## Transition list entries (CAP-6, CAP-7)
 

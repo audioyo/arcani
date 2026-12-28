@@ -22,7 +22,11 @@ Contract with `docs/listening-checklist.md`:
   modulation type, and rate read from the recipe (CLAUDE.md rules 2 and 5).
 - Result file section: a heading holding `Result file` that names
   `docs/listening-results/<stem>-<rate>.md`, `TEMPLATE.md`, the record field
-  `listening_result`, and the checker `tools/check_listening_result.py`.
+  `listening_result`, the checker `tools/check_listening_result.py`, and
+  (Story 6.7) `--new-result`, `--status`, and the field `wav sha256`; the
+  checklist no longer says that no tool reads the answers, the verdict, or
+  the draft's agreement with the file. The plan's v0.1 "Done when" line asks
+  for RX only for a suspected click.
 
 Must-fails, doctored here: a checklist text missing one item, an item asking
 about a feeling, and a window line with another number, each caught by the
@@ -206,8 +210,23 @@ def test_checklist_has_a_result_file_section():
     assert m, "no Result file heading"
     body = m.group(1)
     for needle in ("docs/listening-results/<stem>-<rate>.md", "TEMPLATE.md", "listening_result",
-                   "tools/check_listening_result.py"):
+                   "tools/check_listening_result.py", "--new-result", "--status", "wav sha256"):
         assert needle in body, needle
+
+
+def test_the_plan_asks_for_rx_only_for_a_suspected_click():
+    # Audio's decision for the sign-off session (Story 6.7): it narrows the plan's v0.1 "Done when" line.
+    plan = (lc.REPO_ROOT / "docs" / "project-plan.md").read_text(encoding="utf-8")
+    lines = [line for line in plan.splitlines() if line.startswith("Done when:") and "golden files" in line]
+    assert len(lines) == 1 and re.search(r"\bRX\b", lines[0]), lines
+    assert re.search(r"suspected click", lines[0]), lines
+
+
+def test_checklist_drops_what_the_sign_off_tool_now_checks():
+    text = " ".join(checklist_text().split())
+    for stale in ("No tool reads the answers or the verdict", "no tool compares them",
+                  "does not notice a result file that was changed"):
+        assert stale not in text, stale
 
 
 # ------------------------------------------------------------ must-fails, doctored here

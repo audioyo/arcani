@@ -185,7 +185,7 @@ Dependency direction: hosts depend on the C API; the C API depends on the engine
 - **Prevents:** engine and reference choosing different but reasonable formulas and failing the -100 dBFS match, or a test measuring something different from what the engine makes.
 - **Rule:** `docs/signal-spec.md` defines every formula evaluated per sample: envelope shapes and their 0 degree point, coupling depth function, bursts, per-layer AM and carrier laws, ramp and rate-curve laws, phase increment quantization and accumulator width, the seconds-to-samples rule, the sine, loop seam behavior, limiter, resampler, PRNG, internal block size, loudness measurement window, and the spectral component model per shape. For each transcendental it gives the ideal function, which the reference renders, and the engine algorithm with its error bound and pinned output bits (design log 2026-10-28 (o)). Engine and reference implement it; neither defines a formula of its own. A shape or stage not in the spec does not exist.
 
-### AD-20: Carrier and spacing rules come from one spectral component table
+### AD-20: The spacing rule comes from one spectral component table; the carrier rule reads the recipe
 
 - **Binds:** validator, test suite, carrier guard, 3D renderer (FR-8, FR-9, FR-25)
 - **Prevents:** the validator and the tests disagreeing on what collides; the carrier guard reading Core state at runtime.
