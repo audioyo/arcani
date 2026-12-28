@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import golden_check  # noqa: E402
 from check_listening_result import ITEMS, answer_of, cell, text_problems, values_of  # noqa: E402
 from ci_verdict import REQUIRED_JOBS  # noqa: E402
-from golden_signoff import result_text, signable_problems  # noqa: E402
+from golden_signoff import draft_mismatches, result_text, signable_problems  # noqa: E402
 from hash_compare import DEFAULT_PLATFORMS, DEFAULT_REFERENCE  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -58,7 +58,9 @@ RATES = golden_check.RATES
 SIGNER, STAGE = "Audio", "provisional"
 WORKFLOW, BRANCH, EVENTS = "full", "main", ("workflow_dispatch", "schedule")
 
-# Files that may differ from the run's commit: records and notes that no build or test of the run reads.
+# Files that may differ from the run's commit. The list is the Story 6.7 spec's: records written after the run. Tests of
+# the run do read some of them, such as the spine and the design log; the gate itself reads the S0.5 review and the
+# spine as they are now.
 MAY_CHANGE = ("docs/gate-report-v0.1.md", "docs/timeline-guidebook.html", "docs/design-log.md", "CLAUDE.md")
 MAY_CHANGE_FOLDERS = ("_bmad-output/", ".claude/", ".agents/")
 
@@ -173,7 +175,7 @@ class Unusable(Exception):
 
 def read_json(path, name, kind=dict):
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))  # PowerShell 5.1 writes a BOM
     except (OSError, ValueError) as exc:
         raise Unusable(f"{name} cannot be read: {exc}") from exc
     if not isinstance(data, kind):
@@ -314,6 +316,7 @@ def result_file(repo_root, recipe, rate, record):
         return [], problems + [f"{rel}: {p}" for p in found or [f"{recipe} is not an object"]]
     values, answers = values_of(text)
     problems += [f"{rel}: {p}" for p in signable_problems(values, answers, recipe_data, rate)]
+    problems += [f"{rel}: {p}" for p in draft_mismatches(values, record, "record")]
     if values["wav sha256"] != record["sha256"]:
         problems.append(f"{rel}: its wav sha256 is not the record's")
     return [(i, cell(answers[i], 1)) for i in ITEMS if answer_of(answers[i]) == "yes"], problems
@@ -558,10 +561,12 @@ def gate(args):
     """(done, report text)"""
     repo_root, artifacts = args.repo_root.resolve(), args.artifacts
     golden = repo_root / args.golden_dir
-    run = {}
+    run, green = {}, False
     try:
         run = read_json(args.run_json, args.run_json.name)
-        problems = run_problems(run) + stale_problems(repo_root, run.get("headSha"))
+        problems = run_problems(run)
+        green = not problems
+        problems += stale_problems(repo_root, run.get("headSha"))
     except Unusable as exc:
         problems = [f"run: {exc}"]
     problems += tolerance_problems(repo_root)
@@ -589,6 +594,7 @@ def gate(args):
     else:
         out += [f"The gate is still open. Reasons ({len(problems)}):", "",
                 *(f"- {' '.join(p.split())}" for p in problems)]
+    cover = "covered by the green full run" if green else "not shown, since the run given is not a green full run on main"
     hashes = "Each hash is the SHA-256 of the WAV heard."
     if done:
         hashes += (f" The renders on {', '.join(DEFAULT_PLATFORMS)} are compared with it in the rows `determinism` and "
@@ -607,7 +613,7 @@ def gate(args):
                    [[r.row, r.stem, r.rate, r.result, r.platform, r.evidence] for r in rows]),
             "", "## Other threshold rows", "",
             "These judge a tool, a fixture, or a formula, not a starter render.", "",
-            *(f"- `{r}`: covered by the green full run; it {COVERED[r]}." for r in values if r in COVERED),
+            *(f"- `{r}`: {cover}; it {COVERED[r]}." for r in values if r in COVERED),
             "", "## Sign-off records", "",
             hashes, "",
             *table(["Starter", "Rate (Hz)", "Stage", "Signer", "Date", "Heard", "SHA-256"],

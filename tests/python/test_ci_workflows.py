@@ -184,7 +184,8 @@ Gate evidence (Story 6.7), in full.yml and tests/cpp/CMakeLists.txt:
   `golden-*` uploads stay at 1 day (above).
 - An upload keeps the paths below the deepest folder its `path` entries
   share, so the entries are one folder, or files of one folder.
-- Must-fails, on synthetic jobs: no upload, a skipped upload, a retention
+- An upload comes after every step that writes one of its files.
+- Must-fails, on synthetic jobs: no upload, an upload before such a step, a skipped upload, a retention
   set, a missing or misnamed file, files of two folders, two runs writing
   one file, and golden WAVs in the evidence are each caught.
 
@@ -1335,6 +1336,15 @@ def catch2_problems(job, folder, cmake_text):
     return p
 
 
+def early_upload_problems(job, artifact, folder, catch2):
+    """The steps after the upload that write one of its files: a pytest run, and with catch2 the ctest run."""
+    steps = job.get("steps", [])
+    at = next(i for i, s in enumerate(steps) if (s.get("with") or {}).get("name") == artifact)
+    writes = [rf"--junit-?xml[ =]+['\"]?{re.escape(folder)}/"] + ([r"\bctest\b|--workflow\b"] if catch2 else [])
+    return [f"{artifact} is uploaded before the step that runs: {s['run'].strip()}" for s in steps[at + 1:]
+            if isinstance(s.get("run"), str) and re.search("|".join(writes), slashes(joined(s["run"])))]
+
+
 def pytest_evidence_problems(job, job_id, cmake_text=None):
     artifact, files = PYTEST_EVIDENCE[job_id]
     names = set(files) | ({"catch2.xml"} if cmake_text is not None else set())
@@ -1346,6 +1356,7 @@ def pytest_evidence_problems(job, job_id, cmake_text=None):
     outputs, without = junit_outputs(job)
     p += [f"no evidence file: {line}" for line in without]
     if folder is not None:
+        p += early_upload_problems(job, artifact, folder, cmake_text is not None)
         for name, module in files.items():
             line = outputs.pop(f"{folder}/{name}", None)
             if line is None:
@@ -1412,6 +1423,11 @@ def test_evidence_checks_catch_doctored_jobs():
     copied = cmake.replace("${CMAKE_SOURCE_DIR}/build/evidence", "${CMAKE_BINARY_DIR}")
     copy = {"run": "Copy-Item build/windows-clang-cl/catch2.xml build/evidence"}
     assert x64(copy, tests, evidence_step(name, "build/evidence"), text=copied) == []
+    ctest = {"run": "powershell -NoProfile -File tools/dev.ps1 cmake --workflow --preset windows-clang-cl"}
+    assert x64(ctest, tests, evidence_step(name, "build/evidence")) == []
+    # Must fail: an upload before pytest or before ctest.
+    assert x64(ctest, evidence_step(name, "build/evidence"), tests)
+    assert x64(tests, evidence_step(name, "build/evidence"), ctest)
     # Must fail: no upload, one skipped after a failure, a set retention, a file short, files of two folders.
     assert x64(tests)
     assert x64(tests, evidence_step(name, "build/evidence", **{"if": "success()"}))
@@ -1435,6 +1451,7 @@ def test_evidence_checks_catch_doctored_jobs():
     swapped = [{"run": s["run"].replace(a, b)} for s, a, b in ((sweep, "sweep.xml", "starters.xml"),
                                                                (starters, "starters.xml", "sweep.xml"))]
     twice = [sweep, {"run": starters["run"].replace("starters.xml", "sweep.xml")}]
+    assert pytest_evidence_problems({"steps": [sweep, evidence_step(scan, "build/e"), starters]}, SCAN_JOB)
     for steps in (swapped, twice, [sweep]):
         assert pytest_evidence_problems({"steps": [*steps, evidence_step(scan, "build/e")]}, SCAN_JOB), steps
 

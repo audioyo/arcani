@@ -38,8 +38,9 @@ WAV to lfs, so a 0.78 GB WAV never lands in history as a plain blob.
 
 --new-result starts a listen: it writes the result file from
 docs/listening-results/TEMPLATE.md with recipe, rate, and the SHA-256 of the
-WAV filled in. It refuses under CI, and when the file is there with content
-that is not committed.
+WAV filled in. It refuses under CI, when the WAV is not named
+<stem>-<rate>.wav for that recipe and rate, when the recipe is outside the
+repo, and when the file is there with content that is not committed.
 
 --status writes nothing: for each render of the golden manifest it prints one
 line `<stem> <rate>: <state>`, then what was heard, what remains, and what is
@@ -76,6 +77,7 @@ from golden_check import (  # noqa: E402
     draft_problems,
     entry_problems,
     file_sha256,
+    is_number,
     lf_sha256,
     link_problems,
     record_problems,
@@ -130,7 +132,7 @@ def load_draft(path, rate):
         raise Refused("no sign-off record: pass --record DRAFT (stage, signer, date, coverage, "
                       "listening_result)")
     try:
-        draft = json.loads(Path(path).read_text(encoding="utf-8"))
+        draft = json.loads(Path(path).read_text(encoding="utf-8-sig"))  # PowerShell 5.1 writes a BOM
     except OSError as exc:
         raise Refused(f"no sign-off record: cannot read {path}: {exc}") from exc
     except ValueError as exc:
@@ -203,18 +205,24 @@ def signable_problems(values, answers, recipe_data, rate):
             return problems + [f"the recipe's transition list cannot be read: {exc}"]
         if missed:
             problems.append("field coverage misses " + "; ".join(missed))
+        length_s = recipe_data.get("length_s")
+        past = [r for r in coverage if r[1] > length_s] if coverage != "full" and is_number(length_s) else []
+        if past:
+            problems.append(f"field coverage has {ranges_text(past)} s, past the end of the render, which is "
+                            f"{number_text(length_s)} s long")
     return problems
 
 
-def draft_mismatches(values, draft):
-    """The draft fields that say something else than the result file."""
+def draft_mismatches(values, draft, name="draft"):
+    """The fields of a draft, or of the record made from one, that say something else than the result file."""
     out = []
     for field, key in (("listener", "signer"), ("date", "date")):
         if values[field] and values[field] != draft[key]:
-            out.append(f"field {field} {values[field]!r} is not the draft's {key} {draft[key]!r}")
+            out.append(f"field {field} {values[field]!r} is not the {name}'s {key} {draft[key]!r}")
     coverage = parse_coverage(values["coverage"])
     if coverage is not None and coverage != draft["coverage"]:
-        out.append(f"field coverage {values['coverage']!r} is not the draft's coverage {json.dumps(draft['coverage'])}")
+        out.append(f"field coverage {values['coverage']!r} is not the {name}'s coverage "
+                   f"{json.dumps(draft['coverage'])}")
     return out
 
 
@@ -336,9 +344,17 @@ def signoff(args):
 def new_result(args):
     refuse_ci()
     repo_root = args.repo_root.resolve()
-    recipe = args.recipe.replace("\\", "/")
-    if not recipe.endswith(".json") or not (repo_root / recipe).is_file():
+    # resolve() also gives the true letter case on Windows, so the notes hold one spelling of the path.
+    recipe_path = (repo_root / args.recipe.replace("\\", "/")).resolve()
+    if not recipe_path.is_relative_to(repo_root):
+        raise Refused(f"recipe {args.recipe!r} is outside the repo {repo_root}")
+    recipe = recipe_path.relative_to(repo_root).as_posix()
+    if not recipe.endswith(".json") or not recipe_path.is_file():
         raise Refused(f"unknown recipe {recipe!r}: no such .json file under {repo_root}")
+    expected = f"{stem_of(recipe)}-{args.rate}.wav"
+    if Path(args.heard).name != expected:
+        raise Refused(f"the WAV {args.heard} is not named {expected}, the render of {recipe} at {args.rate} Hz; "
+                      "check that it is the one you are about to hear")
     rel = result_path(recipe, args.rate)
     path = repo_root / rel
     if path.exists():

@@ -407,3 +407,11 @@ def test_signal_spec_golden_records_names_the_listening_result_field():
     assert "docs/listening-results/<stem>-<rate>.md" in body
     signoff = re.search(r"\*\*Sign-off tool\.\*\*(.*?)(?=\n\*\*|\Z)", body, flags=re.S)
     assert signoff and "listening_result" in signoff.group(1), "the Sign-off tool paragraph does not name listening_result"
+
+
+def test_a_row_that_starts_with_two_pipes_is_a_missing_item(tmp_path):
+    # Its first cell is empty, so the reader of the answers would not find it either.
+    text = lc.result_text("recipes/focus.json", 48000).replace("| Loudness", "|| Loudness")
+    path = lc.write_result(tmp_path, "recipes/focus.json", 48000, text=text)
+    r = lc.check_result(path)
+    assert r.returncode == 1 and "item Loudness is missing" in lc.output(r), lc.output(r)

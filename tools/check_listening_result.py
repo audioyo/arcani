@@ -49,8 +49,14 @@ def field_values(text, field):
     return [v.strip() for v in re.findall(rf"^- {re.escape(field)}:(.*)$", text, flags=re.M)]
 
 
+def table_rows(text):
+    """The cells of every table row; a note may hold an escaped pipe."""
+    return [[c.strip() for c in re.split(r"(?<!\\)\|", line.strip()[1:])]
+            for line in text.splitlines() if line.startswith("|")]
+
+
 def first_cells(text):
-    return [line.strip("|").split("|")[0].strip() for line in text.splitlines() if line.startswith("|")]
+    return [cells[0] for cells in table_rows(text)]
 
 
 def word(text):
@@ -59,13 +65,11 @@ def word(text):
 
 
 def answer_rows(text):
-    """{item: cells after the name} of the item rows; a note may hold an escaped pipe."""
+    """{item: cells after the name} of the item rows."""
     rows = {}
-    for line in text.splitlines():
-        if line.startswith("|"):
-            name, *rest = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip()[1:])]
-            if name in ITEMS:
-                rows[name] = rest[:-1] if rest and not rest[-1] else rest
+    for name, *rest in table_rows(text):
+        if name in ITEMS:
+            rows[name] = rest[:-1] if rest and not rest[-1] else rest
     return rows
 
 

@@ -11,6 +11,10 @@ Contract with `tools/golden_signoff.py --new-result --recipe R --rate N
 - Refuses, exit 1, naming the file and leaving its bytes alone, when the file
   has uncommitted content: modified, staged, or untracked. Refuses, exit 1,
   when the WAV cannot be read. Writes nothing under `golden/`.
+- Refuses, exit 1, when the WAV is not named `<stem>-<rate>.wav` for the
+  recipe and rate given, naming both, and when the recipe is outside the
+  repo. The recipe is written repo-relative, with `/` and its true case,
+  however it was given.
 - `--recipe`, `--rate`, and `--heard` are required: without one, exit 2. So
   they are for a sign-off (`--record`).
 
@@ -163,10 +167,73 @@ def test_new_result_never_overwrites_uncommitted_notes(repo, state):
 
 
 def test_new_result_refuses_a_wav_that_cannot_be_read(repo):
-    r = new_result(repo, heard=repo / "build" / "no-such.wav")
+    r = new_result(repo, heard=repo / "no-such" / "focus-48000.wav")
     assert r.returncode == 1 and "Traceback" not in g.output(r), g.output(r)
-    assert "no-such.wav" in g.output(r), g.output(r)
+    assert "cannot read" in g.output(r) and "no-such" in g.output(r), g.output(r)
     assert not (repo / RESULT48).exists()
+
+
+@pytest.mark.parametrize("name", ["sleep-48000.wav", "focus-44100.wav", "take-1.wav"])
+def test_new_result_refuses_another_renders_wav(repo, name):
+    path = repo / "build" / name
+    if not path.exists():
+        shutil.copyfile(repo / "build" / "focus-48000.wav", path)
+    r = new_result(repo, heard=path)
+    assert r.returncode == 1 and "Traceback" not in g.output(r), g.output(r)
+    assert name in g.output(r) and "focus-48000.wav" in g.output(r), g.output(r)
+    assert not (repo / RESULT48).exists()
+
+
+SPELLINGS = {
+    "dot": lambda repo: f"./{FOCUS}",
+    "up-and-back": lambda repo: "docs/../recipes/focus.json",
+    "absolute": lambda repo: str(repo / "recipes" / "focus.json"),
+    "case": lambda repo: "Recipes/FOCUS.JSON",
+}
+
+
+@pytest.mark.parametrize("how", list(SPELLINGS))
+def test_new_result_writes_the_recipe_path_of_the_repo(repo, how):
+    if how == "case" and not (repo / "RECIPES" / "FOCUS.JSON").is_file():
+        pytest.skip("the file system tells letter cases apart")
+    r = new_result(repo, recipe=SPELLINGS[how](repo))
+    assert r.returncode == 0, g.output(r)
+    assert [p.name for p in (repo / lc.RESULTS_REL).iterdir() if p.name != "TEMPLATE.md"] == ["focus-48000.md"]
+    assert lc.field_lines((repo / RESULT48).read_text(encoding="utf-8"), "recipe") == [f" {FOCUS}"]
+
+
+@pytest.mark.parametrize("absolute", [True, False])
+def test_new_result_refuses_a_recipe_outside_the_repo(repo, absolute):
+    outside = repo.parent / "focus.json"
+    shutil.copyfile(repo / FOCUS, outside)
+    r = new_result(repo, recipe=outside if absolute else "../focus.json")
+    assert r.returncode == 1 and "Traceback" not in g.output(r), g.output(r)
+    assert "outside" in g.output(r), g.output(r)
+    assert not (repo / RESULT48).exists()
+
+
+def test_new_result_refuses_an_unknown_recipe(repo):
+    r = new_result(repo, recipe="recipes/no-such.json")
+    assert r.returncode == 1 and "Traceback" not in g.output(r), g.output(r)
+    assert "recipes/no-such.json" in g.output(r), g.output(r)
+
+
+def test_new_result_with_a_draft_is_a_usage_error(repo):
+    r = g.signoff(["--new-result", "--recipe", FOCUS, "--rate", 48000, "--heard", repo / "build" / "focus-48000.wav",
+                   "--record", "draft.json", "--repo-root", repo], cwd=repo)
+    assert r.returncode == 2 and "--record" in g.output(r), g.output(r)
+    assert not (repo / RESULT48).exists()
+
+
+def test_new_result_never_overwrites_git_ignored_notes(repo):
+    (repo / ".gitignore").write_text("build/\ndocs/listening-results/focus-*.md\n", encoding="utf-8")
+    commit(repo)
+    path = lc.write_result(repo, FOCUS, 48000)
+    before = path.read_bytes()
+    assert git(repo, "status", "--porcelain") == ""
+    r = new_result(repo)
+    assert r.returncode == 1 and "focus-48000.md" in g.output(r), g.output(r)
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("var", ["CI", "GITHUB_ACTIONS"])
@@ -347,12 +414,24 @@ def test_status_heard_with_answers_missing(repo, rate):
     assert [i for i in lc.ITEMS if i in b.parts["unanswered"]] == ["One ear louder"], b.text
 
 
-@pytest.mark.parametrize("change", [
-    {"values": {"equipment": ""}}, {"values": {"verdict": ""}}, {"answers": {"Loudness": "yes"}},
+@pytest.mark.parametrize("change, needle", [
+    ({"values": {"equipment": ""}}, "field equipment"), ({"values": {"verdict": ""}}, "field verdict"),
+    ({"answers": {"Loudness": "yes"}}, "item Loudness"),
 ], ids=["no-equipment", "no-verdict", "yes-without-a-note"])
-def test_status_is_not_ready_to_sign_when_sign_off_would_refuse(repo, change):
+def test_status_is_not_ready_to_sign_when_sign_off_would_refuse(repo, change, needle):
     notes(repo, **change)
-    assert status(repo)[("focus", 48000)].state == "heard, answers missing"
+    b = status(repo)[("focus", 48000)]
+    assert b.state == "heard, answers missing" and needle in b.text, b.text
+
+
+@pytest.mark.parametrize("rate", g.RATES)
+def test_status_clips_heard_ranges_past_the_end(repo, rate):
+    notes(repo, rate, values={"coverage": "[[0, 999999]]"})
+    b = status(repo)[("focus", rate)]
+    assert b.state == "heard, answers missing", b.text
+    assert "0 to 2700 of 2700 s" in b.parts["heard"] and b.ranges("remaining") == [], b.text
+    if rate == 44100:  # what blocks the sign-off
+        assert "0 to 999999" in b.text, b.text
 
 
 @pytest.mark.parametrize("rate", g.RATES)
@@ -409,9 +488,26 @@ def test_status_needs_a_new_listen_after_a_new_render(repo):
     assert status(repo)[("focus", 48000)].state == "needs a new listen"
 
 
+@pytest.mark.parametrize("sha", ["older bytes", "no hash"])
+@pytest.mark.parametrize("rate", g.RATES)
+def test_status_of_notes_about_other_bytes_counts_nothing_as_heard(repo, rate, sha):
+    path = notes(repo, rate)
+    if sha == "older bytes":
+        wav(repo, "focus", rate, salt=1)
+    else:
+        path.write_text(re.sub(r"^- wav sha256:.*$", "- wav sha256:", path.read_text(encoding="utf-8"), flags=re.M),
+                        encoding="utf-8", newline="\n")
+    b = status(repo)[("focus", rate)]
+    assert b.state == "needs a new listen", b.text
+    assert "nothing" in b.parts["heard"] and b.ranges("heard") == [], b.text
+    assert b.ranges("remaining") == ([(0, 2700)] if rate == 48000 else [tuple(w) for w in WINDOWS]), b.text
+    assert [i for i in lc.ITEMS if i in b.parts["unanswered"]] == list(lc.ITEMS), b.text
+
+
 BROKEN_NOTES = {
     "missing-field": ({"drop_field": "verdict"}, "verdict"),
     "doubled-item": ({"double_item": "Loudness"}, "Loudness"),
+    "doubled-pipe": ({}, "Loudness"),
     "coverage": ({"values": {"coverage": "the first half"}}, "coverage"),
 }
 
@@ -420,7 +516,10 @@ BROKEN_NOTES = {
 def test_status_unreadable_names_the_problem(repo, case):
     change, needle = BROKEN_NOTES[case]
     # Unreadable wins over an older render.
-    notes(repo, sha=lc.ANY_SHA, **change)
+    path = notes(repo, sha=lc.ANY_SHA, **change)
+    if case == "doubled-pipe":
+        path.write_text(path.read_text(encoding="utf-8").replace("| Loudness", "|| Loudness"), encoding="utf-8",
+                        newline="\n")
     found = status(repo)
     b = found[("focus", 48000)]
     assert b.state == "unreadable" and needle in b.text, b.text
@@ -433,6 +532,33 @@ def test_status_unreadable_record(repo):
     (repo / "golden" / "records" / "focus-48000.json").write_text("{not json", encoding="utf-8")
     b = status(repo)[("focus", 48000)]
     assert b.state == "unreadable" and "record" in b.text, b.text
+
+
+def test_status_names_what_is_wrong_with_a_record_that_parses(repo):
+    notes(repo)
+    record(repo)
+    path = repo / "golden" / "records" / "focus-48000.json"
+    g.write_json(path, {k: v for k, v in g.read_json(path).items() if k != "signer"})
+    b = status(repo)[("focus", 48000)]
+    assert b.state == "unreadable" and "focus-48000.json" in b.text and "signer" in b.text, b.text
+
+
+def test_status_names_the_lost_result_file_of_a_record(repo):
+    path = notes(repo)
+    record(repo)
+    path.unlink()
+    b = status(repo)[("focus", 48000)]
+    assert b.state == "unreadable" and RESULT48 in b.text, b.text
+
+
+def test_status_refuses_a_bad_manifest_entry(repo):
+    path = repo / "golden" / "manifest.json"
+    data = g.read_json(path)
+    data["entries"][1]["rates"] = [96000]
+    g.write_json(path, data)
+    r = g.signoff(["--status", "--repo-root", repo], cwd=repo)
+    assert r.returncode == 1 and "Traceback" not in g.output(r), g.output(r)
+    assert "learn" in g.output(r) and "96000" in g.output(r), g.output(r)
 
 
 def test_status_through_a_session_that_stops_and_resumes(repo):

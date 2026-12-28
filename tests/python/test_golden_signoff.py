@@ -590,6 +590,27 @@ def test_signoff_refuses_a_yes_without_a_note_and_accepts_one_with(render, heard
     signs(render, heard, repo, tmp_path, result(heard, answers={item: ("yes", "faint, and it stays below the tones")}))
 
 
+def test_signoff_refuses_a_bare_pipe_in_a_note_and_accepts_an_escaped_one(render, heard, repo, tmp_path):
+    bare = result(heard, answers={"Loudness": ("yes", "quiet | fine")})
+    out = refused_notes(render, heard, repo, tmp_path, bare, "item Loudness")
+    assert [i for i in lc.ITEMS if i != "Loudness" and i in out] == [], out
+    signs(render, heard, repo, tmp_path, result(heard, answers={"Loudness": ("yes", "quiet \\| fine")}))
+
+
+def test_signoff_refuses_a_heard_range_past_the_end(render, heard, repo, tmp_path):
+    past = [[0, 999999]]
+    refused_notes(render, heard, repo, tmp_path, result(heard, 44100, values={"coverage": json.dumps(past)}),
+                  "coverage", "0 to 999999", "1 s", rate=44100, coverage=past)
+
+
+def test_signoff_reads_a_draft_with_a_byte_order_mark(render, heard, repo, tmp_path):
+    # Windows PowerShell 5.1 writes one with -Encoding utf8.
+    path = draft(tmp_path)
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    r = sign(render, repo, 48000, heard[48000][0], path)
+    assert r.returncode == 0, g.output(r)
+
+
 def test_signoff_words_ignore_case_and_outer_spaces(render, heard, repo, tmp_path):
     text = result(heard, values={"verdict": "  Approve ", "coverage": " FULL  "},
                   answers={"Loudness": " No ", "One ear louder": ("YES", "the left earbud was loose")})

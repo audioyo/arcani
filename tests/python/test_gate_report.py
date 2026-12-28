@@ -269,11 +269,11 @@ class Gate:
     def job(self, name):
         return next(j for j in self.meta["jobs"] if j["name"] == name)
 
-    def resign(self, stem, rate, **change):
+    def resign(self, stem, rate, values=None, **change):
         """Another result file text for a signed render, with a record that holds its hash."""
         recipe = f"recipes/{stem}.json"
         path = lc.write_result(self.repo, recipe, rate, text=lc.result_text(recipe, rate, values={
-            "wav sha256": self.sha(stem, rate), "coverage": "full"}, **change))
+            "wav sha256": self.sha(stem, rate), "coverage": "full", **(values or {})}, **change))
         self.edit(self.record(stem, rate), lambda d: d.update(listening_result_sha256=g.lf_sha256(path)))
 
     def write_evidence(self):
@@ -324,7 +324,27 @@ def not_done(gate, *needles, **kw):
     return text
 
 
+def failing(text):
+    """{(row, stem, rate)} of the assertion table lines whose result is fail."""
+    cells = [[c.strip() for c in line.split("|")[1:5]] for line in text.splitlines() if line.startswith("| ")]
+    return {(c[0], c[1], int(c[2])) for c in cells if len(c) == 4 and c[3] == "fail"}
+
+
+def gate_module():
+    spec = importlib.util.spec_from_file_location("gate_report_for_tests", GATE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 # ------------------------------------------------------------ the mapped tests exist
+
+
+def test_every_test_file_named_as_cover_exists():
+    named = {name for reason in gate_module().COVERED.values() for name in re.findall(r"\w+\.(?:py|cpp)", reason)}
+    assert len(named) > 5, named
+    assert [n for n in sorted(named) if not (g.REPO_ROOT / "tests" / ("cpp" if n.endswith(".cpp") else "python")
+                                             / n).is_file()] == []
 
 
 def test_the_mapped_tests_and_rows_exist():
@@ -464,13 +484,13 @@ def test_pending_never_passes_the_gate_though_compare_alone_lets_it(gate):
 
 
 MAPPED_CASES = {
-    "window": (PYTEST, window_test("focus", 44100, "seam")),
-    "validator": (PYTEST, validator_test("learn", 48000)),
-    "full-length": (FULL_LENGTH, full_length_test("relax", 44100)),
-    "sweep": (SWEEP, sweep_test("sleep", 48000)),
-    "block-size": (CATCH2, f"{BLOCK_CASE}/focus.json@48000"),
-    "drift": (CATCH2, f"{DRIFT_CASE}/learn.json@44100"),
-    "isolation": (CATCH2, ISOLATION_CASE),
+    "window": (PYTEST, window_test("focus", 44100, "seam"), WINDOW_ROWS, [("focus", 44100)]),
+    "validator": (PYTEST, validator_test("learn", 48000), VALIDATOR_ROWS, [("learn", 48000)]),
+    "full-length": (FULL_LENGTH, full_length_test("relax", 44100), FULL_LENGTH_ROWS, [("relax", 44100)]),
+    "sweep": (SWEEP, sweep_test("sleep", 48000), SWEEP_ROWS, [("sleep", 48000)]),
+    "block-size": (CATCH2, f"{BLOCK_CASE}/focus.json@48000", ["block-size-invariance"], [("focus", 48000)]),
+    "drift": (CATCH2, f"{DRIFT_CASE}/learn.json@44100", ["drift-8h"], [("learn", 44100)]),
+    "isolation": (CATCH2, ISOLATION_CASE, ISOLATION_ROWS, [("sleep", 44100), ("sleep", 48000)]),
 }
 
 
@@ -478,9 +498,11 @@ MAPPED_CASES = {
 @pytest.mark.parametrize("state", [None, "skipped", "failure", "error"], ids=["absent", "skipped", "failed", "error"])
 @pytest.mark.parametrize("case", list(MAPPED_CASES))
 def test_a_mapped_test_that_did_not_pass_fails_its_row(gate, case, state):
-    file, name = MAPPED_CASES[case]
+    file, name, rows, renders = MAPPED_CASES[case]
     gate.set_case(file, name, state)
-    not_done(gate, name)
+    text = not_done(gate, name)
+    assert failing(text) == {(row, *render) for row in rows for render in renders}, text
+    assert COVERED in text, text  # the run itself was green
 
 
 @needs_git
@@ -556,7 +578,10 @@ BAD_RUNS = {
 def test_a_wrong_run_is_not_done(gate, case):
     change, needle = BAD_RUNS[case]
     gate.meta.update(change)
-    not_done(gate, needle)
+    text = not_done(gate, needle)
+    assert COVERED not in text, text
+    for row in set(threshold_ids()) - set(MAPPED):
+        assert row_lines(text, row), (row, text)
 
 
 @needs_git
@@ -592,6 +617,28 @@ def test_unreadable_run_data_is_not_done(gate, how):
     else:
         g.write_json(gate.run_json, {k: v for k, v in gate.meta.items() if k != "jobs"})
     not_done(gate, "jobs" if how == "no-jobs" else "run.json", write=False)
+
+
+@needs_git
+def test_run_data_with_a_byte_order_mark_is_read(gate):
+    # Windows PowerShell 5.1 writes one with -Encoding utf8.
+    gate.write_evidence()
+    gate.run_json.write_bytes(b"\xef\xbb\xbf" + gate.run_json.read_bytes())
+    done(gate, write=False)
+
+
+@needs_git
+def test_a_gate_that_breaks_is_not_done_and_still_writes_a_report(gate, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("doctored failure")
+
+    gate.write_evidence()
+    module = gate_module()
+    monkeypatch.setattr(module, "review_outcomes", broken)  # the last check, after all others passed
+    assert module.main([str(a) for a in gate.args()]) == 1
+    text = gate.out.read_text(encoding="utf-8")
+    assert "Verdict: NOT DONE" in text.splitlines() and "Verdict: DONE" not in text, text
+    assert "doctored failure" in text, text
 
 
 # ------------------------------------------------------------ stale runs
@@ -700,6 +747,57 @@ def test_a_record_over_a_result_file_that_does_not_approve_is_named(gate):
 
 
 @needs_git
+@pytest.mark.parametrize("change, needle", [
+    ({"signer": "Second listener"}, "listener"), ({"date": "2026-12-16"}, "date"), ({"coverage": [[0, 10]]}, "coverage"),
+], ids=["signer", "date", "coverage"])
+def test_a_record_unlike_its_result_file_is_named(gate, change, needle):
+    gate.edit(gate.record("learn", 44100), lambda d: d.update(change))
+    gate.commit()
+    not_done(gate, "learn-44100.md", f"field {needle}", "record")
+
+
+@needs_git
+def test_notes_about_other_bytes_than_the_record_are_named(gate):
+    # The record holds the right hash of these notes, so nothing else can catch it.
+    gate.resign("focus", 48000, values={"wav sha256": lc.ANY_SHA})
+    gate.commit()
+    not_done(gate, "focus-48000.md", "wav sha256")
+
+
+@needs_git
+def test_a_pipe_in_a_note_is_refused_bare_and_shown_whole_when_escaped(gate):
+    gate.resign("focus", 48000, answers={"Loudness": ("yes", "quiet | fine")})
+    gate.commit()
+    not_done(gate, "focus-48000.md", "item Loudness")
+    gate.resign("focus", 48000, answers={"Loudness": ("yes", "quiet \\| fine")})
+    gate.commit()
+    assert "| focus | 48000 | Loudness | quiet \\| fine |" in done(gate).splitlines()
+
+
+@needs_git
+def test_a_golden_pointer_with_another_hash_than_its_record_fails_compare(gate):
+    gate.path("golden/wav/focus-48000.wav").write_bytes(g.pointer_text(lc.ANY_SHA, 288044).encode("ascii"))
+    gate.commit()
+    not_done(gate, "golden compare", "focus-48000")
+
+
+@needs_git
+def test_an_orphan_record_fails_compare(gate):
+    shutil.copyfile(gate.record("focus", 44100), gate.record("orphan", 44100))
+    gate.commit()
+    not_done(gate, "golden compare", "orphan-44100")
+
+
+@needs_git
+def test_a_starter_with_a_binaural_layer_and_no_isolation_test_fails_both_rows(gate):
+    layer = g.read_json(gate.path("recipes/sleep.json"))["binaural"]
+    gate.edit(gate.path("recipes/focus.json"), lambda d: d.update(binaural=layer))
+    gate.commit()
+    text = not_done(gate, "binaural-isolation-master", "focus", "no test")
+    assert failing(text) == {(row, "focus", rate) for row in ISOLATION_ROWS for rate in g.RATES}, text
+
+
+@needs_git
 @pytest.mark.parametrize("change", ["added", "removed"])
 def test_a_threshold_row_in_neither_list_is_named(gate, change):
     path = gate.path("tests/tables/thresholds.tsv")
@@ -750,7 +848,8 @@ def test_a_differing_platform_hash_is_named(gate, platform):
         d["renders"][3]["sha256"] = g.fake_sha("learn", 48000, "other")
 
     gate.edit(gate.manifest(platform), change)
-    not_done(gate, "learn", "48000", platform)
+    text = not_done(gate, "learn", "48000", platform)
+    assert failing(text) == {(row, "learn", 48000) for row in HASH_ROWS}, text
 
 
 @needs_git
